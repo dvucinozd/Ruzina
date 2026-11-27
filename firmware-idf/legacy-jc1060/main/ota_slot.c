@@ -10,7 +10,9 @@
  * pending, and if it restarts before it is kept, the bootloader goes back to the previous
  * one. The Wi-Fi task keeps it (ruzina_ota_settle) once the Web Remote's server listens,
  * because the Web Remote is how a later image arrives; it rolls back at once if the
- * server cannot start. */
+ * server cannot start. Keeping erases a flash sector, which stalls the audio fill for
+ * about 30 ms, so it waits for a moment no deck plays; an image switched off before
+ * such a moment boots pending again and is rolled back. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>

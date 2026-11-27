@@ -55,6 +55,8 @@ extern size_t ruzina_web_stream_finish(int status, uint8_t *out, size_t out_len)
 extern bool ruzina_web_restart_due(void);
 extern void ruzina_ota_report(void);
 extern void ruzina_ota_settle(bool healthy);
+/* Whether a deck plays (rust-core/src/web_remote.rs). */
+extern bool ruzina_web_deck_playing(void);
 
 /* Called from ruzina_web_handle: the web task waits a moment for the USB task to answer a
  * load or a seek. At least one tick, so the USB task gets its turn. */
@@ -418,15 +420,35 @@ static void wifi_task(void *unused)
         vTaskDelete(NULL);
         return;
     }
-    for (unsigned reports = 1;; ++reports) {
-        vTaskDelay(pdMS_TO_TICKS(REPORT_PERIOD_MS));
-        lower_hosted_tasks("report");
-        /* A new image is kept once it has run 30 s with the server listening; it goes
-         * back if the server failed, or has not started within three reports. */
+    /* A new image is kept once it has run 30 s with the server listening, at the first
+     * second no deck plays: keeping it erases a flash sector for the OTA record, which
+     * stalls both cores, and so the audio fill, for about 30 ms (s213, s245p). It goes
+     * back if the server failed, or has not started within three reports. */
+    bool settled = false, waited = false;
+    for (unsigned seconds = 1;; ++seconds) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        const unsigned reports = seconds / (REPORT_PERIOD_MS / 1000);
         const int state = atomic_load(&server_state);
-        if (state != SERVER_STARTING || reports >= 3) ruzina_ota_settle(state == SERVER_LISTENING);
+        if (!settled && reports >= 1) {
+            if (state == SERVER_LISTENING) {
+                if (!ruzina_web_deck_playing()) {
+                    ruzina_ota_settle(true);
+                    settled = true;
+                } else if (!waited) {
+                    printf("ota keep waits: a deck plays
+");
+                    waited = true;
+                }
+            } else if (state == SERVER_FAILED || reports >= 3) {
+                ruzina_ota_settle(false);
+                settled = true;
+            }
+        }
+        if (seconds % (REPORT_PERIOD_MS / 1000) != 0) continue;
+        lower_hosted_tasks("report");
         static const char *const server_names[] = {"starting", "listening", "failed"};
-        printf("wifi_ap server=%s clients=%d requests=%u request_max_us=%u dropped=%u internal_free=%u\n",
+        printf("wifi_ap server=%s clients=%d requests=%u request_max_us=%u dropped=%u internal_free=%u
+",
                server_names[atomic_load(&server_state)], atomic_load(&clients), atomic_load(&requests),
                atomic_exchange(&request_max_us, 0),
                atomic_load(&dropped),
