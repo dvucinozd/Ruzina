@@ -435,8 +435,7 @@ static void wifi_task(void *unused)
                     ruzina_ota_settle(true);
                     settled = true;
                 } else if (!waited) {
-                    printf("ota keep waits: a deck plays
-");
+                    printf("ota keep waits: a deck plays\n");
                     waited = true;
                 }
             } else if (state == SERVER_FAILED || reports >= 3) {
@@ -447,8 +446,7 @@ static void wifi_task(void *unused)
         if (seconds % (REPORT_PERIOD_MS / 1000) != 0) continue;
         lower_hosted_tasks("report");
         static const char *const server_names[] = {"starting", "listening", "failed"};
-        printf("wifi_ap server=%s clients=%d requests=%u request_max_us=%u dropped=%u internal_free=%u
-",
+        printf("wifi_ap server=%s clients=%d requests=%u request_max_us=%u dropped=%u internal_free=%u\n",
                server_names[atomic_load(&server_state)], atomic_load(&clients), atomic_load(&requests),
                atomic_exchange(&request_max_us, 0),
                atomic_load(&dropped),
