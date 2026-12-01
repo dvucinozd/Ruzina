@@ -5,12 +5,13 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s244 (app `35c15656…`, version `s244`), in slot ota_1: this branch
-  (#191) on main `ac55e33`, the play image recipe with `--version s244`, sent from the
-  Web Remote. It has the ESP-Hosted host 2.12.11 to match the C6 (with its SDIO pool off)
-  and the Library's PLAYLIST button in place of BACK. The owner checked PLAYLIST and the
-  FLX4 on it ("Sve radi").
+- **On the board:** s247 (app `f8a868ce…`, version `s247`), in slot ota_0: this branch on
+  main `054fbad` (#192's Text heights and the OTA keep that waits for no deck playing),
+  the play image recipe with `--version s247`, sent from the Web Remote and kept 32 s
+  after boot with no fill over 2.1 ms.
 - **Before it:**
+  - s244 (`35c15656…`): main `ac55e33` (#191), ESP-Hosted host 2.12.11 and the Library's
+    PLAYLIST button; the owner checked both ("Sve radi").
   - s243 was the same host with the pool on: it asserted at boot
     (`sdio_mempool_create`) and the board went back to s242.
   - s242 (`922f8f08…`), main `763c656` (#186, the last step of

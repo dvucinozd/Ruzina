@@ -998,6 +998,15 @@ pub unsafe extern "C" fn ruzina_web_stream_finish(
         .unwrap_or(0)
 }
 
+/// Whether a deck plays, for the Wi-Fi task: it keeps a new image only while none does,
+/// since keeping it erases a flash sector, which stalls the audio fill for about 30 ms.
+#[unsafe(no_mangle)]
+pub extern "C" fn ruzina_web_deck_playing() -> bool {
+    crate::media_signal::playing()
+        .into_iter()
+        .any(|playing| playing)
+}
+
 /// The streamed body ended unfinished (the connection dropped or timed out).
 #[unsafe(no_mangle)]
 pub extern "C" fn ruzina_web_stream_cancel() {
