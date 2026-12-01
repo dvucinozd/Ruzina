@@ -138,7 +138,10 @@ them. The owner's listening checks are separate, shorter runs. The
      (`main/usb_msc.inc` binds one device). Needed: a second MSC device, two catalogs, a
      source choice in the Library (USB 1 / USB 2, as on a CDJ), loads from either, and one
      stick pulled out while the other plays. Several PRs.
-- **The RTC:** the Epson RX8025T at I2C 0x32 is on the board, not yet used.
+- **The RTC:** the Epson RX8025T answers at 0x32 on I2C0, the touch panel's bus (s248). The
+  deck reads it at start (`main/rtc.c`) and sets the system clock from a valid time. With
+  no backup battery it loses the time at power-off (`vlf=1`). Still to come: setting the
+  time from the Web Remote, then using it.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
 - **Other controllers on hardware:**
   - **Inpulse 500:** directly on the HS port, with no hub, since esp-usb has no

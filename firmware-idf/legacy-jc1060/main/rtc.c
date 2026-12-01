@@ -56,8 +56,12 @@ void ruzina_rtc_start(i2c_master_bus_handle_t bus)
     const bool lost = regs[REG_FLAG] & FLAG_VLF;
     const bool fields = seconds >= 0 && minutes >= 0 && hours >= 0 && day >= 0 && month >= 0 && year >= 0;
     const bool valid = !lost && fields;
-    printf("rtc found=1 vlf=%d vdet=%d valid=%d time=20%02d-%02d-%02dT%02d:%02d:%02d\n", lost,
-           (regs[REG_FLAG] & FLAG_VDET) != 0, valid, year, month, day, hours, minutes, seconds);
+    printf("rtc found=1 vlf=%d vdet=%d valid=%d", lost, (regs[REG_FLAG] & FLAG_VDET) != 0, valid);
+    /* After the clock lost its power the fields hold no date (s248: month 0, hour 39). */
+    if (fields)
+        printf(" time=20%02d-%02d-%02dT%02d:%02d:%02d\n", year, month, day, hours, minutes, seconds);
+    else
+        printf(" time=none\n");
     if (!valid) return;
     /* No TZ is set, so mktime reads the fields as UTC. */
     struct tm fields_tm = {.tm_sec = seconds, .tm_min = minutes, .tm_hour = hours,
