@@ -5,11 +5,11 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s247 (app `f8a868ce…`, version `s247`), in slot ota_0: this branch on
-  main `054fbad` (#192's Text heights and the OTA keep that waits for no deck playing),
-  the play image recipe with `--version s247`, sent from the Web Remote and kept 32 s
-  after boot with no fill over 2.1 ms.
+- **On the board:** s248 (app `9284ce54…`, version `s248`), in slot ota_1: this branch on
+  main `23ef930` (the RTC read at start), the play image recipe with `--version s248`,
+  sent from the Web Remote and kept. It logged `rtc found=1 vlf=1 valid=0`.
 - **Before it:**
+  - s247 (main `23ef930`, #192 and #193), kept 32 s after boot with no fill over 2.1 ms.
   - s244 (`35c15656…`): main `ac55e33` (#191), ESP-Hosted host 2.12.11 and the Library's
     PLAYLIST button; the owner checked both ("Sve radi").
   - s243 was the same host with the pool on: it asserted at boot
@@ -138,7 +138,10 @@ them. The owner's listening checks are separate, shorter runs. The
      (`main/usb_msc.inc` binds one device). Needed: a second MSC device, two catalogs, a
      source choice in the Library (USB 1 / USB 2, as on a CDJ), loads from either, and one
      stick pulled out while the other plays. Several PRs.
-- **The RTC:** the Epson RX8025T at I2C 0x32 is on the board, not yet used.
+- **The RTC:** the Epson RX8025T answers at 0x32 on I2C0, the touch panel's bus (s248). The
+  deck reads it at start (`main/rtc.c`) and sets the system clock from a valid time. With
+  no backup battery it loses the time at power-off (`vlf=1`). Still to come: setting the
+  time from the Web Remote, then using it.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
 - **Other controllers on hardware:**
   - **Inpulse 500:** directly on the HS port, with no hub, since esp-usb has no

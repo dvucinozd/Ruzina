@@ -614,6 +614,7 @@ fail:
 
 /* GT911 polling over I2C0 (GPIO7/8); the reset and IRQ lines stay untouched. */
 static i2c_master_bus_handle_t i2c;
+void ruzina_rtc_start(i2c_master_bus_handle_t bus);
 static i2c_master_dev_handle_t touch;
 static uint16_t touch_width, touch_height;
 
@@ -631,6 +632,8 @@ esp_err_t ruzina_touch_start(void)
     i2c_master_bus_config_t wire = {.i2c_port=0, .sda_io_num=7, .scl_io_num=8,
         .clk_source=I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt=7, .flags.enable_internal_pullup=true};
     TRY(i2c_new_master_bus(&wire, &i2c));
+    /* The real-time clock shares this bus (rtc.c). */
+    ruzina_rtc_start(i2c);
     uint16_t address = 0;
     if (i2c_master_probe(i2c, 0x5d, 100) == ESP_OK) address=0x5d;
     else if (i2c_master_probe(i2c, 0x14, 100) == ESP_OK) address=0x14;
