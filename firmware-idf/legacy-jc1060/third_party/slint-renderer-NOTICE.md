@@ -15,7 +15,8 @@ of the registry copy with `[patch.crates-io]`.
 
 ## The changes
 
-Two files, each change under a `Ruzina (JC1060 deck screen)` comment.
+Two files, each change under a `Ruzina (JC1060 deck screen)` comment (or a
+`Ruzina (JC1060 deck screen):` doc comment).
 
 ### Glyphs at their own size
 
@@ -35,6 +36,19 @@ comment: a fast path for a glyph drawn at its own size.
 On the host, at `opt-level = 3`:
 - a full Library page drew in about 660 µs instead of about 818 µs;
 - Settings drew in 150 µs instead of 174 µs.
+
+### A glyph's edge pixels
+
+Also in that fast path: a pixel a glyph only partly covers gets its color premultiplied
+by the coverage without `PremultipliedRgbaColor::premultiply`.
+- **How:** red and blue share one 32-bit multiply (a 16-bit half each), green takes its
+  own, and each division by 255 is `(x + 1 + (x >> 8)) >> 8`, exact for any product of
+  two bytes. The pixel then blends as before.
+- **Same pixels:** the test `glyph_edge_premultiply_is_exact` compares every color byte
+  and coverage with the division, and every coverage and alpha with `premultiply`; on the
+  host the deck's eight screens (`render_screens`) hashed the same with and without it.
+- **On the host:** a Library page turn's lines took about 234 µs instead of 281 µs
+  (medians of five alternating runs).
 
 ### Timing the scene's preparation
 

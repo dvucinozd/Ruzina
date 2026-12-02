@@ -15,6 +15,39 @@ use i_slint_core::lengths::{PointLengths, SizeLengths};
 #[allow(unused_imports)]
 use num_traits::Float;
 
+/// Ruzina (JC1060 deck screen): `x / 255` in each 16-bit half of `x`, for halves up to
+/// 255 * 255, as `(x + 1 + (x >> 8)) >> 8`; no half carries into the other.
+#[inline(always)]
+fn div255_lanes(x: u32) -> u32 {
+    ((x + 0x0001_0001 + ((x >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff
+}
+
+// Ruzina (JC1060 deck screen): the edge pixels' premultiply matches `premultiply`.
+#[test]
+fn glyph_edge_premultiply_is_exact() {
+    for color in 0..=255u32 {
+        for coverage in 0..=255u32 {
+            let other = color ^ 0x5a;
+            let lanes = div255_lanes((color | other << 16) * coverage);
+            assert_eq!(lanes & 0xff, color * coverage / 255);
+            assert_eq!(lanes >> 16, other * coverage / 255);
+        }
+    }
+    for alpha in 1..=255u8 {
+        for coverage in 1..=255u8 {
+            let effective = ((coverage as u16 * alpha as u16) / 255) as u8;
+            let color = Color::from_argb_u8(effective, 0xd7, 0x3c, 0x81);
+            let expected = PremultipliedRgbaColor::premultiply(color);
+            let c = effective as u32;
+            let red_blue = div255_lanes((0xd7 | 0x81 << 16) * c);
+            assert_eq!(expected.red, red_blue as u8);
+            assert_eq!(expected.blue, (red_blue >> 16) as u8);
+            assert_eq!(expected.green, div255_lanes(0x3c * c) as u8);
+            assert_eq!(expected.alpha, effective);
+        }
+    }
+}
+
 /// Draw one line of the texture in the line buffer
 ///
 pub(super) fn draw_texture_line(
@@ -64,6 +97,12 @@ pub(super) fn draw_texture_line(
         let in_row = (off_x.0 >> 8) as usize + extra_clip_begin as usize + len <= stride;
         if let Some(source) = data.get(first..first + len).filter(|_| in_row) {
             let solid = TargetPixel::from_rgb(colorize.red(), colorize.green(), colorize.blue());
+            // Ruzina (JC1060 deck screen): an edge pixel's color, premultiplied by its
+            // coverage as `PremultipliedRgbaColor::premultiply` does, with red and blue in
+            // one multiply and each division by 255 as adds and shifts (exact for every
+            // product of two bytes; see `glyph_edge_premultiply_is_exact`).
+            let red_blue = colorize.red() as u32 | (colorize.blue() as u32) << 16;
+            let green = colorize.green() as u32;
             for (pix, &a) in line_buffer.iter_mut().zip(source) {
                 if a == 0 {
                     continue;
@@ -72,12 +111,15 @@ pub(super) fn draw_texture_line(
                     *pix = solid;
                     continue;
                 }
-                pix.blend(PremultipliedRgbaColor::premultiply(Color::from_argb_u8(
-                    ((a as u16 * alpha as u16) / 255) as u8,
-                    colorize.red(),
-                    colorize.green(),
-                    colorize.blue(),
-                )));
+                let coverage =
+                    if alpha == 0xff { a as u32 } else { (a as u32 * alpha as u32) / 255 };
+                let red_blue = div255_lanes(red_blue * coverage);
+                pix.blend(PremultipliedRgbaColor {
+                    red: red_blue as u8,
+                    green: div255_lanes(green * coverage) as u8,
+                    blue: (red_blue >> 16) as u8,
+                    alpha: coverage as u8,
+                });
             }
             return;
         }
