@@ -32,6 +32,9 @@ struct Fake {
     /// What a new network password gets, and the passwords taken.
     password_outcome: Option<PasswordOutcome>,
     passwords: Vec<String>,
+    /// Whether the deck has a clock, and the clocks it took.
+    has_clock: bool,
+    clocks: Vec<u32>,
 }
 
 impl WebBackend for Fake {
@@ -116,6 +119,7 @@ impl WebBackend for Fake {
                 media: Media::Ready,
                 uptime_s: 61,
                 slot: "ota_1",
+                clock_unix: self.clocks.last().copied(),
             },
             profiles: &[
                 ControllerProfile {
@@ -146,6 +150,12 @@ impl WebBackend for Fake {
         }
         self.setting_changes.push(change);
         true
+    }
+    fn set_clock(&mut self, unix: u32) -> bool {
+        if self.has_clock {
+            self.clocks.push(unix);
+        }
+        self.has_clock
     }
     fn change_network_password(&mut self, password: &str) -> PasswordOutcome {
         let Some(outcome) = self.password_outcome else {
@@ -203,7 +213,7 @@ fn the_setup_page_reads_and_changes_the_decks_settings() {
 \"brightness\":{\"percent\":25,\"min\":10,\"max\":50,\"step\":5},\"trim_db\":3,\
 \"screensaver_min\":2,\"info\":{\"network\":\"Ruzina-AB2D\",\"firmware\":\"v1 \\\"test\\\"\",\
 \"built\":\"Nov 25 2026 12:00:00\",\"controller\":\"DDJ-FLX4\",\"tracks\":25,\
-\"media\":\"ready\",\"uptime_s\":61,\"slot\":\"ota_1\"},\"profiles\":[\
+\"media\":\"ready\",\"uptime_s\":61,\"slot\":\"ota_1\",\"clock\":null},\"profiles\":[\
 {\"name\":\"Pioneer DDJ-FLX4\",\"id\":\"2B73:0045\",\"tested\":true,\"active\":true},\
 {\"name\":\"Numark DJ2GO2 Touch\",\"id\":\"15E4:0050\",\"tested\":false,\"active\":false}]}"
     );
@@ -252,6 +262,58 @@ fn post_body(path: &str, body: &str) -> String {
 Origin: http://ruzina.local\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     )
+}
+
+#[test]
+fn the_page_sets_the_decks_clock_within_the_rtcs_century() {
+    let mut server = WebServer::new(1, AP);
+    let mut fake = Fake {
+        has_clock: true,
+        settings: Some((false, 20)),
+        ..Fake::default()
+    };
+    let set = exchange(
+        &mut server,
+        &mut fake,
+        &post_body("/api/clock", "{\"unix\":1764633600}"),
+    );
+    assert_eq!(status_line(&set), "HTTP/1.1 200 OK");
+    assert_eq!(fake.clocks, [1_764_633_600]);
+    let shown = exchange(
+        &mut server,
+        &mut fake,
+        "GET /api/settings HTTP/1.1\r\nHost: ruzina.local\r\n\r\n",
+    );
+    assert!(shown.contains("\"clock\":1764633600"), "{shown}");
+    // Before 2025, past 2099, not a number or without the marker: refused.
+    for request in [
+        post_body("/api/clock", "{\"unix\":1600000000}"),
+        post_body("/api/clock", "{\"unix\":4200000000}"),
+        post_body("/api/clock", "{\"unix\":\"now\"}"),
+        post_body("/api/clock", "{}"),
+    ] {
+        let refused = exchange(&mut server, &mut fake, &request);
+        assert_eq!(
+            status_line(&refused),
+            "HTTP/1.1 400 Bad Request",
+            "{request}"
+        );
+    }
+    let unmarked =
+        post_body("/api/clock", "{\"unix\":1764633600}").replace("X-DDJ-Control: 1\r\n", "");
+    assert_eq!(
+        status_line(&exchange(&mut server, &mut fake, &unmarked)),
+        "HTTP/1.1 403 Forbidden"
+    );
+    assert_eq!(fake.clocks.len(), 1);
+    // A deck without a clock.
+    fake.has_clock = false;
+    let none = exchange(
+        &mut server,
+        &mut fake,
+        &post_body("/api/clock", "{\"unix\":1764633600}"),
+    );
+    assert_eq!(status_line(&none), "HTTP/1.1 501 Not Implemented");
 }
 
 #[test]

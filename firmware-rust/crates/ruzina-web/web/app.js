@@ -436,6 +436,8 @@ function renderSettings(data) {
   $('#info-media').textContent = { ready: 'READY', reading: 'READING…', removed: 'REMOVED' }[info.media] || '—';
   $('#info-tracks').textContent = String(info.tracks ?? '—');
   $('#info-uptime').textContent = uptime(info.uptime_s);
+  $('#info-clock').textContent = typeof info.clock === 'number'
+    ? new Date(info.clock * 1000).toLocaleString() : 'not set';
   renderProfiles(data.profiles || []);
 }
 // The controller profiles the deck carries: the attached controller's marked ACTIVE, and
@@ -655,6 +657,24 @@ function bindControls() {
   if (['1', '2', 'dual', 'setup'].includes(view) && view !== 'dual') setView(view);
 }
 
+// The deck's network has no internet, so its clock comes from this page: sent once when
+// the deck's is unset or more than 5 s off this device's.
+async function syncClock() {
+  try {
+    const response = await fetch('/api/settings', { cache: 'no-store' });
+    if (!response.ok) return;
+    const clock = (await response.json()).info?.clock;
+    const now = Math.round(Date.now() / 1000);
+    if (typeof clock === 'number' && Math.abs(clock - now) <= 5) return;
+    await fetch('/api/clock', {
+      method: 'POST',
+      headers: { 'X-DDJ-Control': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unix: now }),
+    });
+  } catch (error) { /* the deck answers later; the next page load tries again */ }
+}
+
 bindControls();
 pollStatus();
+syncClock();
 if (typeof requestAnimationFrame === 'function') requestAnimationFrame(animate);

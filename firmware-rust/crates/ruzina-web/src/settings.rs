@@ -80,7 +80,13 @@ pub struct SettingsInfo<'a> {
     pub uptime_s: u32,
     /// The app slot the firmware runs from (`ota_0` or `ota_1`).
     pub slot: &'a str,
+    /// The deck's clock in seconds since 1970 (UTC), or `None` while it is not set.
+    pub clock_unix: Option<u32>,
 }
+
+/// The clocks the deck takes from a page: 2025-01-01 to 2099-12-31, the RTC's century.
+pub const CLOCK_MIN_UNIX: u32 = 1_735_689_600;
+pub const CLOCK_MAX_UNIX: u32 = 4_102_444_799;
 
 /// A controller profile the deck carries.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

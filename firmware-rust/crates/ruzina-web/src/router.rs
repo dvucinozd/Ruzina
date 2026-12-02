@@ -30,6 +30,8 @@ pub enum Route {
     SettingsChange,
     /// The SETUP page: a new password for the deck's own network.
     NetworkPassword,
+    /// The page's clock, sent when the deck's is unset or off: the deck sets its own.
+    Clock,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,6 +75,7 @@ const ROUTES: &[(&str, Method, Route)] = &[
     ("/api/settings", Method::Get, Route::Settings),
     ("/api/settings", Method::Post, Route::SettingsChange),
     ("/api/network", Method::Post, Route::NetworkPassword),
+    ("/api/clock", Method::Post, Route::Clock),
 ];
 
 pub fn route(method: Method, path: &str) -> Result<Route, RouteMiss> {
