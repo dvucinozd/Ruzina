@@ -49,6 +49,9 @@ by the coverage without `PremultipliedRgbaColor::premultiply`.
   host the deck's eight screens (`render_screens`) hashed the same with and without it.
 - **On the host:** a Library page turn's lines took about 234 µs instead of 281 µs
   (medians of five alternating runs).
+- **On the board:** a Library page turn's lines took 15.1 ms instead of 16.1 ms (means of
+  24 and 20 turns, s256p against s255p, ranges apart); the whole turn, about 43.8 ms,
+  barely moved, since preparing the scene and copying take the rest.
 
 ### Timing the scene's preparation
 
