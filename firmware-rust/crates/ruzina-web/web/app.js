@@ -676,5 +676,6 @@ async function syncClock() {
 
 bindControls();
 pollStatus();
-syncClock();
+// A second after the page's first requests, which keep their order.
+setTimeout(syncClock, 1000);
 if (typeof requestAnimationFrame === 'function') requestAnimationFrame(animate);

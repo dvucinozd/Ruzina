@@ -29,14 +29,14 @@ function harness() {
   const context=vm.createContext({document, URLSearchParams, Uint32Array, XMLHttpRequest,
     crypto:{getRandomValues:a=>a}, Date:{now:()=>now},
     setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length;},
-    fetch:url=>new Promise((resolve,reject)=>calls.push({url,resolve,reject}))});
+    fetch:(url,init)=>new Promise((resolve,reject)=>calls.push({url,init,resolve,reject}))});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../app.js'),'utf8')+
     '\nglobalThis.testApi={pollStatus,renderDeck,dragging,renderSettings,settingParams,passwordProblem,changePassword,firmwareProblem,installFirmware};',context);
   const status=(revision,boot=1)=>({stamp:{boot,sequence:calls.length,library_revision:revision},
     deck1:{state_text:'IDLE',pitch_percent:0},deck2:{state_text:'IDLE',pitch_percent:0},mixer:{}});
   const reply=(call,body)=>call.resolve({ok:true,json:async()=>body,text:async()=>''});
   const flush=async()=>{for(let i=0;i<12;i++) await Promise.resolve();};
-  return {document,calls,context,reply,flush,status,setNow:n=>{now=n},uploads};
+  return {document,calls,context,reply,flush,status,setNow:n=>{now=n},uploads,timers};
 }
 const track=(title='Old')=>({track_key:42,title,artist:'Artist',bpm:120,duration_ms:1000});
 test('old row cannot load with a new generation',async()=>{
@@ -210,4 +210,24 @@ test('a firmware bundle is checked, then sent whole with the control marker',()=
   assert.equal(h.document.querySelector('#firmware-progress').value,50);
   sent.status=409; sent.responseText='Conflict'; sent.onload();
   assert.equal(h.document.querySelector('#firmware-progress').hidden,true);
+});
+
+test('the page sends its clock a second after loading, only when the deck has none or is off',async()=>{
+  for (const [clock,sends] of [[null,true],[1000,false],[990,true]]) {
+    const h=harness(); h.setNow(1000*1000);
+    const timer=h.timers.find(t=>t.delay===1000);
+    assert.ok(timer,'the clock waits a second');
+    const before=h.calls.length;
+    timer.fn(); await h.flush();
+    const settings=h.calls[before];
+    assert.equal(settings.url,'/api/settings');
+    h.reply(settings,{info:{clock}}); await h.flush();
+    const sent=h.calls.slice(before+1).filter(c=>c.url==='/api/clock');
+    assert.equal(sent.length,sends?1:0,`clock ${clock}`);
+    if (sends) {
+      assert.equal(sent[0].init.method,'POST');
+      assert.equal(sent[0].init.headers['X-DDJ-Control'],'1');
+      assert.deepEqual(JSON.parse(sent[0].init.body),{unix:1000});
+    }
+  }
 });

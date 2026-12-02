@@ -23,6 +23,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -57,6 +58,8 @@ extern void ruzina_ota_report(void);
 extern void ruzina_ota_settle(bool healthy);
 /* Whether a deck plays (rust-core/src/web_remote.rs). */
 extern bool ruzina_web_deck_playing(void);
+/* The deck's clock once set (main/rtc.c). */
+extern bool ruzina_rtc_clock(uint32_t *unix);
 
 /* Called from ruzina_web_handle: the web task waits a moment for the USB task to answer a
  * load or a seek. At least one tick, so the USB task gets its turn. */
@@ -446,11 +449,20 @@ static void wifi_task(void *unused)
         if (seconds % (REPORT_PERIOD_MS / 1000) != 0) continue;
         lower_hosted_tasks("report");
         static const char *const server_names[] = {"starting", "listening", "failed"};
-        printf("wifi_ap server=%s clients=%d requests=%u request_max_us=%u dropped=%u internal_free=%u\n",
+        /* The deck's clock (main/rtc.c), so a log can be matched to the time: UTC, or none
+         * until the RTC or the Web Remote's page has set it. */
+        char clock[24] = "none";
+        uint32_t unix;
+        if (ruzina_rtc_clock(&unix)) {
+            const time_t seconds = unix;
+            struct tm utc;
+            if (gmtime_r(&seconds, &utc)) strftime(clock, sizeof clock, "%Y-%m-%dT%H:%M:%SZ", &utc);
+        }
+        printf("wifi_ap server=%s clients=%d requests=%u request_max_us=%u dropped=%u internal_free=%u clock=%s\n",
                server_names[atomic_load(&server_state)], atomic_load(&clients), atomic_load(&requests),
                atomic_exchange(&request_max_us, 0),
                atomic_load(&dropped),
-               (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+               (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT), clock);
     }
 }
 
