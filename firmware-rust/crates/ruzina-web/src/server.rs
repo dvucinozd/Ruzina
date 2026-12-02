@@ -125,6 +125,11 @@ pub trait WebBackend {
     fn change_network_password(&mut self, _password: &str) -> crate::settings::PasswordOutcome {
         crate::settings::PasswordOutcome::Unavailable
     }
+    /// The page's clock, in seconds since 1970 (UTC), within the RTC's century: the deck
+    /// sets its clock to it. False where it has none.
+    fn set_clock(&mut self, _unix: u32) -> bool {
+        false
+    }
 }
 
 pub struct WebServer {
@@ -365,6 +370,26 @@ impl WebServer {
                 text(status, body, out)
             }
             Route::Settings => settings(backend, out),
+            Route::Clock => {
+                use crate::settings::{CLOCK_MAX_UNIX, CLOCK_MIN_UNIX};
+                if !parse::body_length_allowed(parse::BodyKind::Json, request.content_length) {
+                    return text(HttpStatus::PayloadTooLarge, "Body too large", out);
+                }
+                let unix = bytes
+                    .get(request.head_len..)
+                    .filter(|body| body.len() == request.content_length)
+                    .and_then(|body| core::str::from_utf8(body).ok())
+                    .and_then(|body| parse::json_unsigned(body, "unix"))
+                    .filter(|unix| (CLOCK_MIN_UNIX..=CLOCK_MAX_UNIX).contains(unix));
+                let Some(unix) = unix else {
+                    return text(HttpStatus::BadRequest, "A clock from 2025 to 2099", out);
+                };
+                if backend.set_clock(unix) {
+                    text(HttpStatus::Ok, "Clock set", out)
+                } else {
+                    text(HttpStatus::NotImplemented, "Not implemented yet", out)
+                }
+            }
             Route::NetworkPassword => {
                 use crate::settings::PasswordOutcome;
                 // The password travels in the body only, never in a query or a log.

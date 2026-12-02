@@ -391,9 +391,15 @@ impl WebBackend for Backend<'_> {
                 media,
                 uptime_s: uptime_s as u32,
                 slot: crate::deck_ota::running_slot(),
+                clock_unix: rtc_clock(),
             },
             profiles: &self.profiles,
         })
+    }
+
+    fn set_clock(&mut self, unix: u32) -> bool {
+        // SAFETY: the C side takes a plain value; web task only, as ruzina_rtc_clock.
+        unsafe { ruzina_rtc_set(unix) }
     }
 
     fn upload_begin(
@@ -996,6 +1002,31 @@ pub unsafe extern "C" fn ruzina_web_stream_finish(
     };
     ruzina_web::response::write_response(&ruzina_web::response::Response::text(status, body), out)
         .unwrap_or(0)
+}
+
+#[cfg(not(test))]
+unsafe extern "C" {
+    /// The deck's clock (main/rtc.c): true with the seconds since 1970 (UTC) once set.
+    fn ruzina_rtc_clock(unix: *mut u32) -> bool;
+    /// Sets the system clock and writes the RTC; false for a time outside 2000 to 2099.
+    fn ruzina_rtc_set(unix: u32) -> bool;
+}
+
+/// Host tests: no clock.
+#[cfg(test)]
+unsafe fn ruzina_rtc_clock(_: *mut u32) -> bool {
+    false
+}
+#[cfg(test)]
+unsafe fn ruzina_rtc_set(_: u32) -> bool {
+    false
+}
+
+/// The deck's clock for the SETUP page, while it is set.
+fn rtc_clock() -> Option<u32> {
+    let mut unix = 0;
+    // SAFETY: writes one u32 through a valid pointer.
+    unsafe { ruzina_rtc_clock(&mut unix) }.then_some(unix)
 }
 
 /// Whether a deck plays, for the Wi-Fi task: it keeps a new image only while none does,

@@ -336,6 +336,11 @@ pub fn write_settings(
     json.unsigned(info.uptime_s)?;
     json.raw(",\"slot\":")?;
     json.string(info.slot)?;
+    json.raw(",\"clock\":")?;
+    match info.clock_unix {
+        Some(seconds) => json.unsigned(seconds)?,
+        None => json.raw("null")?,
+    }
     json.raw("},\"profiles\":[")?;
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     for (index, profile) in view.profiles.iter().enumerate() {

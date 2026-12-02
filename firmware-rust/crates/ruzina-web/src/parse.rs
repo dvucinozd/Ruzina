@@ -86,6 +86,13 @@ pub fn json_string<'a>(body: &'a str, key: &str, capacity: usize) -> Option<&'a 
     (!text.contains('\\') && text.len() <= capacity).then_some(text)
 }
 
+/// A JSON unsigned field `"key": 123`, at most `u32::MAX`, or nothing.
+pub fn json_unsigned(body: &str, key: &str) -> Option<u32> {
+    let value = json_value(body, key)?;
+    let digits = value.len() - value.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    value.get(..digits).filter(|d| !d.is_empty())?.parse().ok()
+}
+
 /// Whether a boolean field is present and `true`.
 pub fn json_true(body: &str, key: &str) -> bool {
     json_value(body, key).is_some_and(|value| value.starts_with("true"))
