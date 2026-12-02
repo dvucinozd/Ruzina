@@ -5,10 +5,13 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s254f (version `s254f`), in slot ota_1: main `e10cc54` with the
-  brightness cap at 100 % (a local load test build; this branch's cap), the play image
-  recipe otherwise, sent from the Web Remote and kept.
+- **On the board:** s257 (version `s257`), in slot ota_0: this branch on main `f5f88d5`
+  (a glyph's edge pixels premultiplied with adds and shifts), the play image recipe,
+  sent from the Web Remote and kept.
 - **Before it:**
+  - s256p and s255p (profile images of this branch and of main `f5f88d5`, Library page
+    turns: lines 15.1 against 16.1 ms).
+  - s254f (main `e10cc54` with the brightness cap at 100 %, the load test build).
   - s253 (main `54e2cb9` + #197, the decoders wait for a fill gap).
   - s252p and s251p (profile images of #197 and of main, for its measurement).
   - s250 (main `c4f6224`, the clock in the Wi-Fi report).
