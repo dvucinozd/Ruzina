@@ -74,6 +74,13 @@ static int gap_wakes;
 static TaskHandle_t xTaskGetCurrentTaskHandle(void) { return (void *)1; }
 static void xTaskNotifyGive(TaskHandle_t task) { assert(task);++gap_wakes; }
 static unsigned ulTaskNotifyTake(int clear,unsigned ticks) { (void)clear;(void)ticks;return 0; }
+/* The decoders' gap semaphore: counts gives and takes. */
+typedef void *SemaphoreHandle_t;
+typedef struct { int unused; } StaticSemaphore_t;
+static unsigned decoder_gives;
+static SemaphoreHandle_t xSemaphoreCreateBinaryStatic(StaticSemaphore_t *s) { return s; }
+static int xSemaphoreGive(SemaphoreHandle_t s) { assert(s);++decoder_gives;return 1; }
+static int xSemaphoreTake(SemaphoreHandle_t s,unsigned ticks) { assert(s);(void)ticks;return 0; }
 #endif
 #if UAC_TEST_TIMING
 static int64_t mock_time, fill_duration=200;
@@ -320,6 +327,13 @@ int main(void) {
         complete(uac_iso[0],USB_TRANSFER_STATUS_COMPLETED);
         assert(gap_wakes==1);uac_gap_waiter=NULL;
         assert(ruzina_uac_wait_gap(100000)==0 && uac_gap_waiter==NULL);
+        /* The decoders: their own semaphore, given at a fill's end only while they wait. */
+        assert(ruzina_uac_decoder_wait_gap(100000)==0 && !uac_decoder_waiting && uac_decoder_gap);
+        complete(uac_iso[0],USB_TRANSFER_STATUS_COMPLETED);
+        assert(decoder_gives==0);
+        uac_decoder_waiting=true;
+        complete(uac_iso[0],USB_TRANSFER_STATUS_COMPLETED);
+        assert(decoder_gives==1);uac_decoder_waiting=false;
     }
 #endif
     uac_report_pending=true;uac_report();assert(log_waiting==1);

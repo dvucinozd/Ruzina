@@ -185,6 +185,10 @@ them. The owner's listening checks are separate, shorter runs. The
     overview (s208p: 0.14 ms), about 58 frames a second; the lanes are copied at every
     refresh. A first run with a 48 kHz track and the Library open is not comparable
     (20.3 % over 3 ms, longest 4.74 ms).
+  - **s252p, profile image with the decoder gap** (8 minutes, 4 without Master Tempo and
+    4 with it; [decoder gap](reviews/2026-12-02-decoder-fill-gap.md)): Master Tempo fills
+    1.7 % over 3 ms (s251p, main: 15.1 %), longest 3727 µs (4036); 0/0 underruns. The
+    decoders now wait for a gap between fills, as the screen does.
 - **Screen:**
   - The lanes and the phase strip move at every refresh
     ([smooth lanes](reviews/2026-11-25-smooth-lanes.md)).
