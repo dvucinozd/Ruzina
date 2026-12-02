@@ -1,14 +1,17 @@
 # Current development status
 
-Updated 2026-11-27. This page is the one place that names the board's images; the other
+Updated 2026-12-02. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s250 (app `f5383bd3…`, version `s250`), in slot ota_1: this branch on
-  main `c4f6224` (the clock in the Wi-Fi report), the play image recipe with
-  `--version s250`, sent from the Web Remote and kept.
+- **On the board:** s254f (version `s254f`), in slot ota_1: main `e10cc54` with the
+  brightness cap at 100 % (a local load test build; this branch's cap), the play image
+  recipe otherwise, sent from the Web Remote and kept.
 - **Before it:**
+  - s253 (main `54e2cb9` + #197, the decoders wait for a fill gap).
+  - s252p and s251p (profile images of #197 and of main, for its measurement).
+  - s250 (main `c4f6224`, the clock in the Wi-Fi report).
   - s249 (main `4c21826` + the clock set from the Web Remote).
   - s248 (main `23ef930` + the RTC read), which logged `rtc found=1 vlf=1 valid=0`.
 
@@ -117,10 +120,15 @@ them. The owner's listening checks are separate, shorter runs. The
   FLX4 alone on the FS port, and a hub on the HS port for **two music sticks**. Today the
   FLX4 and one stick share a hub on the HS port. The console is already on UART0 (CN2,
   GPIO37/38, 921600 baud; see the [UART0 service link](boards/JC1060_UART0_SERVICE.md)).
-  With that power, the brightness cap (50 %) can rise. In order:
-  1. **Measure the current** with a USB meter: the board at full brightness, the FLX4, a
-     stick and the hub. Everything on either port's VBUS comes straight from `USB5V_IN`,
-     with no current limit ([USB topology](boards/JC1060_USB_TOPOLOGY.md#vbus-and-power)),
+  In order:
+  1. **The supply:** there is no USB meter, so it was checked by load instead. On
+     2026-12-02, s254f (`--full-brightness`) ran 17 minutes on the PC's USB power at 100 %
+     brightness with the FLX4 and a stick on the hub, both decks playing and tracks loading
+     from the stick: no reset, no brownout and no USB drop
+     ([review](reviews/2026-12-02-full-brightness.md)), so the 50 % brightness cap is gone.
+     Repeat the test once the power is on CN2. Everything on either port's VBUS comes
+     straight from `USB5V_IN`, with no current limit
+     ([USB topology](boards/JC1060_USB_TOPOLOGY.md#vbus-and-power)),
      and with power on CN2 it all runs through its MX1.25 connector, commonly rated about
      1 A a contact. The FLX4 asks for up to 500 mA, a stick 100 to 300 mA. The likely
      answer is a hub with its own supply for the sticks; first check with a multimeter that

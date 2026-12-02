@@ -260,7 +260,7 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
     press work. Owner: "Radi".
 - **Settings (2026-11-17):** [settings the deck keeps](reviews/2026-11-17-settings.md).
   - The Settings page sets LOAD LOCK, each deck's jog (VINYL/CDJ), the brightness
-    (10 to 50 %, capped while the board runs from the PC's USB) and the MAIN trim.
+    (10 to 100 %; capped at 50 % until the 2026-12-02 load test) and the MAIN trim.
   - They live in a new 16 KiB `settings` partition and are saved while no deck plays.
   - The `ruzina-settings` store now appends records within a sector, so a save erases
     nothing. s128's erasing saves had flashed the screen once and lost 2 USB packets.

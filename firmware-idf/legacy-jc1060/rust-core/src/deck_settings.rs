@@ -31,9 +31,10 @@ pub(crate) const BOARD_DEFAULT: ProductSettings = ProductSettings {
     ..ProductSettings::DEFAULT
 };
 
-/// The brightest the Settings page goes. The board still runs from the PC's USB port,
-/// and a saved brightness its supply cannot hold would come back at every boot.
-pub(crate) const BACKLIGHT_MAX_PERCENT: u8 = 50;
+/// The brightest the Settings page goes. It was 50 % until a load test on the PC's USB
+/// power (2026-12-02: 17 min at 100 % with the FLX4 and a stick on the hub) showed the
+/// supply holds full brightness.
+pub(crate) const BACKLIGHT_MAX_PERCENT: u8 = 100;
 /// One step of the brightness buttons.
 #[cfg(any(test, feature = "slint-ui"))]
 pub(crate) const BACKLIGHT_STEP_PERCENT: u8 = 5;
