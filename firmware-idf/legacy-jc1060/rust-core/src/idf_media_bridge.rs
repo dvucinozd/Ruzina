@@ -385,6 +385,37 @@ fn filesystem_device(client: ReadClient<Port>) -> Option<ReadClient<Port>> {
     Some(client)
 }
 
+/// The decoders and the USB audio fill (main/fill_gap.h): a decode turn waits for a gap
+/// between fills it fits, so the two do not compete for PSRAM. On s230p a decoder running
+/// during a Master Tempo fill took 3.9 % of them over 3 ms, and 40 % with a screen frame
+/// as well. A deck whose ring runs low decodes at once.
+#[cfg(feature = "idf-deck-mix")]
+mod decoder_gap {
+    use crate::deck_play::{RING_FRAMES, Ring};
+
+    /// A turn's longest run: the poll budget (1 ms) and one decode step after it.
+    const TURN_BUDGET_US: u32 = 1_800;
+    /// Below this many buffered frames, about 0.37 s at 44.1 kHz, a turn does not wait.
+    const LOW_FRAMES: u32 = 1 << 14;
+
+    #[cfg(not(test))]
+    unsafe extern "C" {
+        fn ruzina_uac_decoder_wait_gap(budget_us: u32) -> u32;
+    }
+    /// Host tests: no fills to wait for.
+    #[cfg(test)]
+    unsafe fn ruzina_uac_decoder_wait_gap(_: u32) -> u32 {
+        0
+    }
+
+    pub(super) fn wait(ring: &Ring) {
+        if RING_FRAMES - ring.free() >= LOW_FRAMES {
+            // SAFETY: called on the decoders' task only, which the C side expects.
+            unsafe { ruzina_uac_decoder_wait_gap(TURN_BUDGET_US) };
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -1500,6 +1531,9 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
             let Some(producer) = producers[deck].as_mut() else {
                 continue;
             };
+            // A decode turn keeps out of a USB audio fill, as the screen does.
+            #[cfg(feature = "idf-deck-mix")]
+            decoder_gap::wait(&RINGS[deck]);
             let mut files = VolumeFiles {
                 volume: &mut *volume,
                 current,

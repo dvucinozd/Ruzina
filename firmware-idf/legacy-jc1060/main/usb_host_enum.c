@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "usb/usb_host.h"
 #include "soc/usb_dwc_struct.h"
 #include "usb_fifo.h"

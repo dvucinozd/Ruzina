@@ -135,6 +135,10 @@ static void uac_start_poll(void)
  * the fill's end wakes it. */
 static _Atomic uint32_t uac_fill_edges, uac_fill_start_us, uac_fill_end_us, uac_fill_period_us;
 static _Atomic(TaskHandle_t) uac_gap_waiter;
+/* The decoders wait the same way, on a semaphore of their own: their task's notifications
+ * wake the Rust executor, and a wait here must not take those. */
+static _Atomic(SemaphoreHandle_t) uac_decoder_gap;
+static _Atomic bool uac_decoder_waiting;
 static void uac_fill_began(uint32_t now)
 {
     const uint32_t previous=atomic_load_explicit(&uac_fill_start_us,memory_order_relaxed);
@@ -150,6 +154,8 @@ static void uac_fill_ended(uint32_t now)
     atomic_fetch_add_explicit(&uac_fill_edges,1,memory_order_acq_rel);
     TaskHandle_t waiter=atomic_load_explicit(&uac_gap_waiter,memory_order_acquire);
     if (waiter) xTaskNotifyGive(waiter);
+    SemaphoreHandle_t decoder=atomic_load_explicit(&uac_decoder_gap,memory_order_acquire);
+    if (decoder && atomic_load_explicit(&uac_decoder_waiting,memory_order_acquire)) xSemaphoreGive(decoder);
 }
 static fill_gap_t uac_fill_gap(void)
 {
@@ -171,6 +177,27 @@ uint32_t ruzina_uac_wait_gap(uint32_t budget_us)
         (void)ulTaskNotifyTake(pdTRUE,1);
     }
     atomic_store_explicit(&uac_gap_waiter,NULL,memory_order_release);
+    return (uint32_t)esp_timer_get_time()-start;
+}
+/* The decoders' task only, before a decode turn of up to `budget_us`: as
+ * ruzina_uac_wait_gap. On s230p a decoder running during a Master Tempo fill took 3.9 % of
+ * them over 3 ms, and 40 % with a screen frame as well. */
+uint32_t ruzina_uac_decoder_wait_gap(uint32_t budget_us)
+{
+    static StaticSemaphore_t storage;
+    SemaphoreHandle_t gap=atomic_load_explicit(&uac_decoder_gap,memory_order_acquire);
+    if (!gap) {
+        gap=xSemaphoreCreateBinaryStatic(&storage);
+        atomic_store_explicit(&uac_decoder_gap,gap,memory_order_release);
+    }
+    const uint32_t start=(uint32_t)esp_timer_get_time();
+    for (unsigned turn=0;turn<3;++turn) {
+        (void)xSemaphoreTake(gap,0);
+        atomic_store_explicit(&uac_decoder_waiting,true,memory_order_release);
+        if (fill_gap_open(uac_fill_gap(),(uint32_t)esp_timer_get_time(),budget_us)) break;
+        (void)xSemaphoreTake(gap,1);
+    }
+    atomic_store_explicit(&uac_decoder_waiting,false,memory_order_release);
     return (uint32_t)esp_timer_get_time()-start;
 }
 #endif
