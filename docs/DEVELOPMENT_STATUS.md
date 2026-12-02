@@ -5,10 +5,11 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s249 (app `64b09ed3…`, version `s249`), in slot ota_0: this branch on
-  main `4c21826` (the clock set from the Web Remote), the play image recipe with
-  `--version s249`, sent from the Web Remote and kept.
+- **On the board:** s250 (app `f5383bd3…`, version `s250`), in slot ota_1: this branch on
+  main `c4f6224` (the clock in the Wi-Fi report), the play image recipe with
+  `--version s250`, sent from the Web Remote and kept.
 - **Before it:**
+  - s249 (main `4c21826` + the clock set from the Web Remote).
   - s248 (main `23ef930` + the RTC read), which logged `rtc found=1 vlf=1 valid=0`.
 
   - s247 (main `23ef930`, #192 and #193), kept 32 s after boot with no fill over 2.1 ms.
@@ -144,7 +145,7 @@ them. The owner's listening checks are separate, shorter runs. The
   deck reads it at start (`main/rtc.c`) and sets the system clock from a valid time. With
   no backup battery it loses the time at power-off (`vlf=1`). Since s249 the Web Remote's
   page sends its own clock when the deck's is unset or more than 5 s off, and SETUP shows
-  it; after a warm restart the RTC gave it back (`vlf=0 valid=1`). Still to come: using it.
+  it; after a warm restart the RTC gave it back (`vlf=0 valid=1`). Since s250 the Wi-Fi report (every 30 s) ends in `clock=` with the time in UTC, or `none`.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
 - **Other controllers on hardware:**
   - **Inpulse 500:** directly on the HS port, with no hub, since esp-usb has no
