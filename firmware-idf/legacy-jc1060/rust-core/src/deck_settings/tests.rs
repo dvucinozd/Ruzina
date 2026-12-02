@@ -93,7 +93,7 @@ fn the_brightness_stays_within_the_boards_range() {
     );
     // A record from a brighter setting comes back within range, and owes no save.
     publish_loaded(&ProductSettings {
-        backlight_percent: 80,
+        backlight_percent: 120,
         ..BOARD_DEFAULT
     });
     assert_eq!(current().backlight_percent, BACKLIGHT_MAX_PERCENT);
