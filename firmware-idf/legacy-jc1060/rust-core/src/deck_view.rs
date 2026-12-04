@@ -1191,6 +1191,12 @@ pub(crate) fn publish_stats(stats: [u32; 8]) {
     }
 }
 
+/// Tracks whose newest Hot Cues flash does not hold yet, for the Settings page. Written
+/// by the USB task.
+pub(crate) static HOT_CUES_UNSAVED: AtomicU32 = AtomicU32::new(0);
+/// Tracks whose new Hot Cues the engine dropped unsaved since the start, its queue full.
+pub(crate) static HOT_CUES_LOST: AtomicU32 = AtomicU32::new(0);
+
 /// Whether the Library page is open.
 pub(crate) fn library_open() -> bool {
     LIBRARY_OPEN.load(Ordering::Relaxed)

@@ -464,6 +464,7 @@ fn show_settings(models: &SettingsModels, uptime_ms: u64) {
             deck_view::clock((u64::from(stats[0]) * 1_000 / 48_000) as u32),
         ),
         line("Limiter", alloc::format!("{} samples", stats[7])),
+        line("Hot Cues", hot_cue_state()),
         line(
             "Uptime",
             deck_view::clock(uptime_ms.min(u64::from(u32::MAX)) as u32)
@@ -503,6 +504,25 @@ fn show_settings(models: &SettingsModels, uptime_ms: u64) {
     };
     sync_rows(&models.0, left);
     sync_rows(&models.1, right);
+}
+
+/// Whether flash holds the Hot Cues set on the decks: saves wait for both decks to stop,
+/// and a failed journal keeps them in memory until the next media session.
+fn hot_cue_state() -> alloc::string::String {
+    use core::sync::atomic::Ordering::Relaxed;
+    let unsaved = deck_view::HOT_CUES_UNSAVED.load(Relaxed);
+    let lost = deck_view::HOT_CUES_LOST.load(Relaxed);
+    let up = crate::deck_transport::HOT_CUE_STORE_UP.load(Relaxed);
+    let mut text = match (up, unsaved) {
+        (true, 0) => alloc::string::String::from("saved"),
+        (true, n) => alloc::format!("{n} waiting for a stop"),
+        (false, 0) => alloc::string::String::from("flash failed"),
+        (false, n) => alloc::format!("flash failed: {n} in memory"),
+    };
+    if lost > 0 {
+        text.push_str(&alloc::format!(", {lost} lost"));
+    }
+    text
 }
 
 /// The deck's own Wi-Fi network and its password, from the C6 probe.
