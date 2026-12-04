@@ -104,6 +104,7 @@ pub(crate) fn transport_live(live: bool) {
 
 /// A firmware update, before it writes flash: takes the transport in one step, only with
 /// no deck playing and no control that may start one in hand.
+#[cfg(any(test, feature = "web-remote"))]
 pub(crate) fn hold_for_update() -> bool {
     TRANSPORT
         .compare_exchange(0, TRANSPORT_HELD, Ordering::AcqRel, Ordering::Acquire)
@@ -111,6 +112,7 @@ pub(crate) fn hold_for_update() -> bool {
 }
 
 /// The update ended unfinished: the decks may start again.
+#[cfg(any(test, feature = "web-remote"))]
 pub(crate) fn release_update() {
     TRANSPORT.fetch_and(!TRANSPORT_HELD, Ordering::AcqRel);
 }
