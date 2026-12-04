@@ -381,11 +381,27 @@ pub(crate) enum FxTouch {
 const TOUCH_SLOTS: u32 = 16;
 
 /// Touch requests from the UI task to the USB task, oldest first. A full queue drops the
-/// newest request.
+/// newest request, but never a release whose press went in: each CUE or Hot Cue pad held
+/// down keeps a slot for its release, so a deck is never left holding a preview.
 pub(crate) struct TouchQueue {
     slots: [AtomicU32; TOUCH_SLOTS as usize],
     head: AtomicU32,
     tail: AtomicU32,
+    /// The producer's own: the CUE buttons and Hot Cue pads whose press went in and whose
+    /// release has not (bit `held_key`).
+    held: AtomicU32,
+}
+
+/// The bit a held CUE button or Hot Cue pad has in `TouchQueue::held`, and whether
+/// `control` presses it (`true`) or releases it.
+fn held_key(deck: usize, control: TouchControl) -> Option<(u32, bool)> {
+    match control {
+        TouchControl::Cue(down) => Some((1 << (deck & 1), down)),
+        TouchControl::HotCue { pad, down, .. } => {
+            Some((1 << (2 + (deck & 1) * 8 + usize::from(pad & 7)), down))
+        }
+        _ => None,
+    }
 }
 
 impl TouchQueue {
@@ -394,14 +410,31 @@ impl TouchQueue {
             slots: [const { AtomicU32::new(0) }; TOUCH_SLOTS as usize],
             head: AtomicU32::new(0),
             tail: AtomicU32::new(0),
+            held: AtomicU32::new(0),
         }
     }
 
-    /// The UI task's side: queues `control` for deck `deck` (0 or 1).
+    /// The UI task's side: queues `control` for deck `deck` (0 or 1). False when it was
+    /// dropped: the queue had no room, or it releases a press that was dropped.
     pub(crate) fn push(&self, deck: usize, control: TouchControl) -> bool {
         let head = self.head.load(Ordering::Relaxed);
-        if head.wrapping_sub(self.tail.load(Ordering::Acquire)) >= TOUCH_SLOTS {
-            return false;
+        let used = head.wrapping_sub(self.tail.load(Ordering::Acquire));
+        let held = self.held.load(Ordering::Relaxed);
+        let key = held_key(deck, control);
+        match key {
+            // A release fits in the slot its press kept.
+            Some((bit, false)) => {
+                if held & bit == 0 {
+                    return false;
+                }
+            }
+            // Anything else leaves the held releases their slots, and a press one more.
+            _ => {
+                let press = matches!(key, Some((bit, true)) if held & bit == 0);
+                if used + held.count_ones() + 1 + u32::from(press) > TOUCH_SLOTS {
+                    return false;
+                }
+            }
         }
         let word = (deck as u32 & 1)
             | match control {
@@ -428,14 +461,19 @@ impl TouchQueue {
             };
         self.slots[(head % TOUCH_SLOTS) as usize].store(word, Ordering::Relaxed);
         self.head.store(head.wrapping_add(1), Ordering::Release);
+        if let Some((bit, down)) = key {
+            let held = if down { held | bit } else { held & !bit };
+            self.held.store(held, Ordering::Relaxed);
+        }
         true
     }
 
-    /// The producer's side: how many requests still fit.
+    /// The producer's side: how many requests still fit, besides the held releases.
     #[cfg(feature = "web-remote")]
     pub(crate) fn free(&self) -> u32 {
         let head = self.head.load(Ordering::Relaxed);
-        TOUCH_SLOTS - head.wrapping_sub(self.tail.load(Ordering::Acquire))
+        let held = self.held.load(Ordering::Relaxed).count_ones();
+        TOUCH_SLOTS.saturating_sub(head.wrapping_sub(self.tail.load(Ordering::Acquire)) + held)
     }
 
     /// The USB task's side: the oldest request.

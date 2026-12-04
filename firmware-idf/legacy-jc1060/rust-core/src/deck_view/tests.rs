@@ -91,6 +91,42 @@ fn the_controller_meter_rises_at_once_and_falls_by_steps() {
 }
 
 #[test]
+fn a_held_cue_or_pad_keeps_a_slot_for_its_release() {
+    let queue = TouchQueue::new();
+    let pad = |pad, down| TouchControl::HotCue {
+        pad,
+        delete: false,
+        down,
+    };
+    assert!(queue.push(0, TouchControl::Cue(true)));
+    assert!(queue.push(1, pad(7, true)));
+    // Anything else fills the queue only up to the two held releases.
+    let mut pushed = 2;
+    while queue.push(0, TouchControl::Play) {
+        pushed += 1;
+    }
+    assert_eq!(pushed, TOUCH_SLOTS - 2);
+    assert!(!queue.push(0, pad(0, true)), "no slot for its release");
+    // The releases still go in, and fill the queue.
+    assert!(queue.push(1, pad(7, false)));
+    assert!(queue.push(0, TouchControl::Cue(false)));
+    assert!(!queue.push(0, TouchControl::Play));
+    // The USB task gets each press and its release.
+    assert_eq!(queue.pop(), Some((0, TouchControl::Cue(true))));
+    assert_eq!(queue.pop(), Some((1, pad(7, true))));
+    for _ in 2..TOUCH_SLOTS - 2 {
+        assert_eq!(queue.pop(), Some((0, TouchControl::Play)));
+    }
+    assert_eq!(queue.pop(), Some((1, pad(7, false))));
+    assert_eq!(queue.pop(), Some((0, TouchControl::Cue(false))));
+    assert_eq!(queue.pop(), None);
+    // With nothing held, the whole queue is free again.
+    for _ in 0..TOUCH_SLOTS {
+        assert!(queue.push(0, TouchControl::Play));
+    }
+}
+
+#[test]
 fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
     let queue = TouchQueue::new();
     assert!(queue.push(0, TouchControl::Play));
@@ -113,7 +149,14 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
     }
     assert!(!queue.push(1, TouchControl::Play), "full");
     assert_eq!(queue.pop(), Some((0, TouchControl::Play)));
-    assert!(queue.push(1, TouchControl::Cue(true)));
+    // A press needs a slot for its release too, so the last slot takes only a request
+    // that holds nothing; the release of a dropped press is dropped with it.
+    assert!(!queue.push(1, TouchControl::Cue(true)));
+    assert!(
+        !queue.push(1, TouchControl::Cue(false)),
+        "its press was dropped"
+    );
+    assert!(queue.push(1, TouchControl::Play));
     while queue.pop().is_some() {}
     assert!(queue.push(1, TouchControl::Load));
     assert_eq!(queue.pop(), Some((1, TouchControl::Load)));
@@ -130,7 +173,13 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
         assert!(queue.push(1, TouchControl::Fx(fx)));
         assert_eq!(queue.pop(), Some((1, TouchControl::Fx(fx))));
     }
-    for (pad, delete, down) in [(0, false, true), (7, true, false), (5, true, true)] {
+    for (pad, delete, down) in [
+        (0, false, true),
+        (0, false, false),
+        (7, true, true),
+        (7, true, false),
+        (5, true, true),
+    ] {
         let control = TouchControl::HotCue { pad, delete, down };
         assert!(queue.push(0, control));
         assert_eq!(queue.pop(), Some((0, control)));

@@ -687,7 +687,7 @@ mod settings_event {
 pub extern "C" fn ruzina_legacy_settings_service() {
     use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
     use settings_flash::Saved;
-    /// Saving failed; nothing more until the next boot.
+    /// Saving the settings failed; no more settings saves until the next boot.
     static FAILED: AtomicBool = AtomicBool::new(false);
     /// A save may have left the other sector to erase ahead.
     static SPARE: AtomicBool = AtomicBool::new(false);
@@ -701,9 +701,6 @@ pub extern "C" fn ruzina_legacy_settings_service() {
     // SAFETY: IDF's monotonic, task-safe clock; diagnostic telemetry passes three u32.
     let now_us = || unsafe { esp_timer_get_time() } as u64;
     let report = |event, value| unsafe { ruzina_bridge_load_report(0, event, value) };
-    if FAILED.load(Relaxed) {
-        return;
-    }
     let fills = crate::controller_audio::FILLS.load(Relaxed);
     let audio_still = FILLS.swap(fills, Relaxed) == fills;
     let started = now_us();
@@ -725,6 +722,10 @@ pub extern "C" fn ruzina_legacy_settings_service() {
         let result = unsafe { ruzina_wifi_change_password(pointer) };
         password.fill(0);
         report(settings_event::NETWORK, result as u32);
+    }
+    // A failed settings save stops the settings' saves, not the network password (NVS).
+    if FAILED.load(Relaxed) {
+        return;
     }
     if !crate::media_signal::playing().into_iter().any(|p| p)
         && let Some(settings) = crate::deck_settings::take_owed((started / 1_000) as u32)
