@@ -59,24 +59,38 @@ static int web_send(int sock, const uint8_t *buffer, size_t len)
 
 static void web_close(int sock) { socks[sock].closed = true; }
 
-/* The streamed body's taker: counts what it is fed, and refuses once `refuse_after` bytes
- * are in (0: never). */
+/* The streamed body's taker, as ruzina-web is: one upload at a time, held by the token its
+ * connection got. Counts what it is fed, and refuses once `refuse_after` bytes are in (0:
+ * never). */
 #define WEB_STREAM_MAX 100000
 static size_t streamed, refuse_after;
 static int opens, cancels;
-static int web_stream_open(const uint8_t *head, size_t len)
+static uint32_t held, next_token = 1;
+static int web_stream_open(const uint8_t *head, size_t len, uint32_t *token)
 {
     assert(memmem(head, len, "\r\n\r\n", 4) == head + len - 4);
     opens++;
+    if (held) return 503;
+    held = *token = next_token++;
     return 0;
 }
-static int web_stream_feed(const uint8_t *bytes, size_t len)
+static int web_stream_feed(uint32_t token, const uint8_t *bytes, size_t len)
 {
     assert(len <= REQUEST_MAX && bytes[0] == 'x');
+    if (token != held) return 409;
     streamed += len;
-    return refuse_after && streamed >= refuse_after ? 409 : 0;
+    if (refuse_after && streamed >= refuse_after) {
+        held = 0;
+        return 409;
+    }
+    return 0;
 }
-static void web_stream_cancel(void) { cancels++; }
+static void web_stream_cancel(uint32_t token)
+{
+    if (token == 0 || token != held) return;
+    held = 0;
+    cancels++;
+}
 
 #include "web_client.h"
 
@@ -90,6 +104,7 @@ static size_t answer(struct client *c)
     if (c->streaming) {
         c->streaming = false;
         finished = c->stream_status;
+        if (c->stream_token == held) held = 0;
         return CONTROL_BYTES;
     }
     return memmem(c->buffer, c->len, "GET /app.js", 11) ? ASSET_BYTES : CONTROL_BYTES;
@@ -186,7 +201,28 @@ int main(void)
     /* A body over WEB_STREAM_MAX is not taken. */
     struct client huge = open_client(1, "POST /api/ota/p4 HTTP/1.1\r\nContent-Length: 100001\r\n\r\nxx", 4096, 0);
     assert(client_step(&huge, true, false, 0, answer) == CLIENT_DROPPED && opens == 3);
-    puts("web_client_test streamed_ok refused_read_to_end stalled_dropped");
+
+    /* Two uploads at once: the second is refused and read to its end, and neither its bytes
+     * nor its end, answered or dropped, touch the first, which goes on to its end. */
+    streamed = 0;
+    upload[head + 5000] = 'x';
+    struct client first = open_client(0, upload, 4096, 0);
+    assert(client_step(&first, true, false, 0, answer) == CLIENT_WAITING);
+    const size_t first_part = streamed;
+    const uint32_t first_token = held;
+    assert(first_part > 0 && first_token == first.stream_token);
+    struct client second = open_client(2, upload, 4096, 0);
+    event = CLIENT_WAITING;
+    while (event == CLIENT_WAITING) event = client_step(&second, true, false, 0, answer);
+    assert(event == CLIENT_ANSWERED && finished == 503 && second.stream_token == 0);
+    struct client gone = open_client(3, upload, 4096, 0);
+    assert(client_step(&gone, true, false, 1000, answer) == CLIENT_WAITING);
+    assert(client_step(&gone, false, false, 1001 + STREAM_TIMEOUT_US, answer) == CLIENT_DROPPED);
+    assert(streamed == first_part && held == first_token && cancels == 1);
+    event = CLIENT_WAITING;
+    while (event == CLIENT_WAITING) event = client_step(&first, true, false, 0, answer);
+    assert(event == CLIENT_ANSWERED && streamed == 10000 && finished == 0 && held == 0);
+    puts("web_client_test streamed_ok refused_read_to_end stalled_dropped second_upload_apart");
     puts("web_client_test ok");
     return 0;
 }

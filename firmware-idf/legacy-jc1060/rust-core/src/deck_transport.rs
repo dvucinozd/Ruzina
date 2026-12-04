@@ -75,6 +75,54 @@ static HOT_CUE_SAVES_DONE: core::sync::atomic::AtomicU32 = core::sync::atomic::A
 pub(crate) static HOT_CUE_STORE_UP: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(true);
 
+/// The transport and a firmware update in one word, so neither starts under the other:
+/// [`TRANSPORT_LIVE`] while a deck plays or a control that may start one is handled,
+/// [`TRANSPORT_HELD`] while an update writes flash.
+static TRANSPORT: AtomicU8 = AtomicU8::new(0);
+const TRANSPORT_LIVE: u8 = 1;
+const TRANSPORT_HELD: u8 = 2;
+
+/// The engine, before a control that may start a deck (a press, a pad, a load): false
+/// while a firmware update holds the transport, and the control is dropped.
+pub(crate) fn claim_transport() -> bool {
+    TRANSPORT
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            (word & TRANSPORT_HELD == 0).then_some(word | TRANSPORT_LIVE)
+        })
+        .is_ok()
+}
+
+/// The engine, once a turn: whether a deck plays. A claim the turn's controls made is
+/// let go here when they started nothing.
+pub(crate) fn transport_live(live: bool) {
+    if live {
+        TRANSPORT.fetch_or(TRANSPORT_LIVE, Ordering::AcqRel);
+    } else {
+        TRANSPORT.fetch_and(!TRANSPORT_LIVE, Ordering::AcqRel);
+    }
+}
+
+/// A firmware update, before it writes flash: takes the transport in one step, only with
+/// no deck playing and no control that may start one in hand.
+#[cfg(any(test, feature = "web-remote"))]
+pub(crate) fn hold_for_update() -> bool {
+    TRANSPORT
+        .compare_exchange(0, TRANSPORT_HELD, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+}
+
+/// The update ended unfinished: the decks may start again.
+#[cfg(any(test, feature = "web-remote"))]
+pub(crate) fn release_update() {
+    TRANSPORT.fetch_and(!TRANSPORT_HELD, Ordering::AcqRel);
+}
+
+/// Host tests: no claim or hold left from another test.
+#[cfg(test)]
+pub(crate) fn reset_transport() {
+    TRANSPORT.store(0, Ordering::Release);
+}
+
 /// The SD owner is done with the bank it took: `saved` once flash holds it.
 pub(crate) fn hot_cue_save_done(saved: bool) {
     let _ = HOT_CUE_SAVES_DONE.fetch_update(Ordering::Release, Ordering::Relaxed, |word| {

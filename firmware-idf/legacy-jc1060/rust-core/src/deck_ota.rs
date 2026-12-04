@@ -169,9 +169,12 @@ impl Playback for Decks {
     /// With both decks stopped, the screen shows UPDATING FIRMWARE from here until the
     /// restart, or until the update ends unfinished.
     fn stop_for_update(&mut self) -> bool {
+        // The transport word settles it in one step with the engine: no deck plays and no
+        // press is in hand, and from here no input starts one.
         let stopped = !crate::media_signal::playing()
             .into_iter()
-            .any(|playing| playing);
+            .any(|playing| playing)
+            && crate::deck_transport::hold_for_update();
         if stopped {
             crate::screen_idle::set_updating(true);
         }
@@ -180,6 +183,7 @@ impl Playback for Decks {
 
     /// The update ended unfinished: the screen comes back. No deck was stopped.
     fn resume(&mut self) {
+        crate::deck_transport::release_update();
         crate::screen_idle::set_updating(false);
     }
 }
@@ -240,6 +244,7 @@ mod tests {
     fn the_screen_shows_the_update_while_it_is_written_and_comes_back_if_it_ends() {
         let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let before = crate::media_signal::playing();
+        crate::deck_transport::reset_transport();
         // A deck plays: refused, and the screen stays.
         crate::media_signal::playback([false, true], [0; 2]);
         assert!(!Decks.stop_for_update());
@@ -247,6 +252,12 @@ mod tests {
         crate::media_signal::playback([false; 2], [0; 2]);
         assert!(Decks.stop_for_update());
         assert!(crate::screen_idle::updating());
+        // The engine holds a press it is handling: refused too.
+        Decks.resume();
+        assert!(crate::deck_transport::claim_transport());
+        assert!(!Decks.stop_for_update());
+        crate::deck_transport::transport_live(false);
+        assert!(Decks.stop_for_update());
         Decks.resume();
         assert!(!crate::screen_idle::updating());
         crate::media_signal::playback(before, [0; 2]);

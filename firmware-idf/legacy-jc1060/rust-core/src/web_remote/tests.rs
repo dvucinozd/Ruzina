@@ -434,39 +434,71 @@ fn ota_head(len: usize, marker: bool) -> std::string::String {
     )
 }
 
-fn stream_finish(status: i32) -> std::string::String {
+fn stream_finish(token: u32, status: i32) -> std::string::String {
     let mut out = [0u8; 512];
     // SAFETY: `out` is valid for its length.
-    let len = unsafe { ruzina_web_stream_finish(status, out.as_mut_ptr(), out.len()) };
+    let len = unsafe { ruzina_web_stream_finish(token, status, out.as_mut_ptr(), out.len()) };
     std::string::String::from_utf8_lossy(&out[..len]).into_owned()
 }
+
+/// Opens a streamed upload from `head`: the status, and the token it gave.
+fn stream_open(head: &str) -> (i32, u32) {
+    let mut token = 0;
+    // SAFETY: the head and the token are valid for the call.
+    let status = unsafe { ruzina_web_stream_open(7, head.as_ptr(), head.len(), &mut token) };
+    (status, token)
+}
+
+fn stream_feed(token: u32, bytes: &[u8]) -> i32 {
+    // SAFETY: the bytes are valid for their length.
+    unsafe { ruzina_web_stream_feed(token, bytes.as_ptr(), bytes.len()) }
+}
+
+const SAMPLE: &[u8] = include_bytes!("../../tests/fixtures/ruz-001-sample.ddjota");
 
 #[test]
 fn a_streamed_firmware_upload_passes_the_guard_and_answers_what_ended_it() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-    const SAMPLE: &[u8] = include_bytes!("../../tests/fixtures/ruz-001-sample.ddjota");
-    let open = |head: &str| unsafe { ruzina_web_stream_open(7, head.as_ptr(), head.len()) };
     // Without the control marker, or longer than a slot, nothing starts.
-    assert_eq!(open(&ota_head(SAMPLE.len(), false)), 403);
-    assert_eq!(open(&ota_head(188 + 0x60_0001, true)), 413);
+    assert_eq!(stream_open(&ota_head(SAMPLE.len(), false)).0, 403);
+    assert_eq!(stream_open(&ota_head(188 + 0x60_0001, true)).0, 413);
     // A signed bundle starts; the host has no slot, so its header stops at the slot.
-    assert_eq!(open(&ota_head(SAMPLE.len(), true)), 0);
-    // SAFETY: the bytes are valid for their length.
-    let fed = unsafe { ruzina_web_stream_feed(SAMPLE.as_ptr(), 212) };
+    let (status, token) = stream_open(&ota_head(SAMPLE.len(), true));
+    assert_eq!((status, token != 0), (0, true));
+    let fed = stream_feed(token, &SAMPLE[..212]);
     assert_eq!(fed, 500);
-    let answer = stream_finish(fed);
+    let answer = stream_finish(token, fed);
     assert!(answer.starts_with("HTTP/1.1 500"), "{answer}");
     assert!(!ruzina_web_restart_due());
     // A dropped upload ends it, and the next one may start.
-    assert_eq!(open(&ota_head(SAMPLE.len(), true)), 0);
-    ruzina_web_stream_cancel();
-    assert_eq!(open(&ota_head(SAMPLE.len(), true)), 0);
-    // SAFETY: as above.
+    let (status, token) = stream_open(&ota_head(SAMPLE.len(), true));
+    assert_eq!(status, 0);
+    ruzina_web_stream_cancel(token);
+    let (status, token) = stream_open(&ota_head(SAMPLE.len(), true));
+    assert_eq!(status, 0);
     let tampered = [&SAMPLE[..100], &[SAMPLE[100] ^ 1], &SAMPLE[101..212]].concat();
-    assert_eq!(
-        unsafe { ruzina_web_stream_feed(tampered.as_ptr(), tampered.len()) },
-        400
-    );
-    assert!(stream_finish(400).starts_with("HTTP/1.1 400"));
-    assert!(stream_finish(0).starts_with("HTTP/1.1 409"));
+    assert_eq!(stream_feed(token, &tampered), 400);
+    assert!(stream_finish(token, 400).starts_with("HTTP/1.1 400"));
+    assert!(stream_finish(token, 0).starts_with("HTTP/1.1 409"));
+}
+
+#[test]
+fn a_second_upload_is_refused_and_leaves_the_first_alone() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let (status, first) = stream_open(&ota_head(SAMPLE.len(), true));
+    assert_eq!(status, 0);
+    // Another connection's upload is refused while the first runs.
+    let (status, second) = stream_open(&ota_head(SAMPLE.len(), true));
+    assert_eq!((status, second), (503, 0));
+    // Its bytes, its end or its drop do nothing to the first.
+    assert_eq!(stream_feed(second, &SAMPLE[..100]), 409);
+    ruzina_web_stream_cancel(second);
+    assert!(stream_finish(second, 503).starts_with("HTTP/1.1 503"));
+    // The first goes on: its header reaches the (missing) slot, as a lone upload's does.
+    assert_eq!(stream_feed(first, &SAMPLE[..212]), 500);
+    assert!(stream_finish(first, 500).starts_with("HTTP/1.1 500"));
+    // With it ended, the next upload may start.
+    let (status, next) = stream_open(&ota_head(SAMPLE.len(), true));
+    assert_eq!(status, 0);
+    ruzina_web_stream_cancel(next);
 }

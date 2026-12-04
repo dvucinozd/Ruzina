@@ -117,17 +117,27 @@ void ruzina_ota_report(void)
 
 /* Keeps a pending image once the Web Remote's server listens (`healthy`), or rolls back
  * to the previous image at once when it cannot start. Nothing for a kept image or one
- * written over USB. */
-void ruzina_ota_settle(bool healthy)
+ * written over USB (no state for its slot). False when the image's state could not be
+ * read or the keep was not written, so the caller tries again: a pending image left
+ * unkept goes back at the next restart. */
+bool ruzina_ota_settle(bool healthy)
 {
-    if (!pending()) return;
+    esp_ota_img_states_t state;
+    const esp_err_t read = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state);
+    if (read == ESP_ERR_NOT_FOUND || read == ESP_ERR_NOT_SUPPORTED) return true;
+    if (read != ESP_OK) {
+        printf("ota state slot=%s result=%s\n", ruzina_ota_running_slot(), esp_err_to_name(read));
+        return false;
+    }
+    if (state != ESP_OTA_IMG_PENDING_VERIFY) return true;
     if (healthy) {
-        printf("ota keep slot=%s result=%s\n", ruzina_ota_running_slot(),
-               esp_err_to_name(esp_ota_mark_app_valid_cancel_rollback()));
-        return;
+        const esp_err_t kept = esp_ota_mark_app_valid_cancel_rollback();
+        printf("ota keep slot=%s result=%s\n", ruzina_ota_running_slot(), esp_err_to_name(kept));
+        return kept == ESP_OK;
     }
     printf("ota rollback slot=%s\n", ruzina_ota_running_slot());
     /* Restarts into the previous image; returns only if there is none. */
     const esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
     printf("ota rollback result=%s\n", esp_err_to_name(err));
+    return true;
 }

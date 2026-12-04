@@ -301,6 +301,13 @@ impl Engine {
 
     /// One controller event through the deck engine.
     pub(crate) fn control(&mut self, event: &ControlEvent) {
+        // While a firmware update writes flash, nothing may start a deck: a press or a
+        // pad from any input is dropped (its release does nothing on its own).
+        let press = matches!(event.value, ControlValue::Pressed(true))
+            || matches!(event.value, ControlValue::PadAction(pad) if pad.pressed);
+        if press && !crate::deck_transport::claim_transport() {
+            return;
+        }
         if !self.connected {
             self.connected = true;
             for effects in self.deck.set_controller_connected(true) {
@@ -746,6 +753,9 @@ impl Engine {
     /// [`Self::request_load`], saying why the engine refused.
     pub(crate) fn try_load(&mut self, deck: DeckId, catalog_index: u32) -> Result<(), LoadRefused> {
         self.transport();
+        if !crate::deck_transport::claim_transport() {
+            return Err(LoadRefused::Busy);
+        }
         let i = index(deck);
         if self.pending_load[i].is_some() {
             self.refused_loads = self.refused_loads.wrapping_add(1);
@@ -1218,6 +1228,7 @@ impl Engine {
         }
         let pitch = core::array::from_fn(|i| self.nudge[i].apply_centipercent(self.pitch[i]));
         crate::media_signal::playback(self.playing, pitch);
+        crate::deck_transport::transport_live(self.playing.into_iter().any(|playing| playing));
         (
             core::array::from_fn(|i| {
                 self.playing[i] && self.seeking[i].is_none() && self.cushion[i].is_none()

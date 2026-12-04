@@ -49,13 +49,13 @@ extern size_t ruzina_web_handle(uint32_t boot, const uint8_t *request, size_t re
                                 size_t out_len);
 extern size_t ruzina_web_largest_asset(void);
 extern void ruzina_web_set_name(const uint8_t *name, size_t len);
-extern int ruzina_web_stream_open(uint32_t boot, const uint8_t *head, size_t len);
-extern int ruzina_web_stream_feed(const uint8_t *bytes, size_t len);
-extern void ruzina_web_stream_cancel(void);
-extern size_t ruzina_web_stream_finish(int status, uint8_t *out, size_t out_len);
+extern int ruzina_web_stream_open(uint32_t boot, const uint8_t *head, size_t len, uint32_t *token);
+extern int ruzina_web_stream_feed(uint32_t token, const uint8_t *bytes, size_t len);
+extern void ruzina_web_stream_cancel(uint32_t token);
+extern size_t ruzina_web_stream_finish(uint32_t token, int status, uint8_t *out, size_t out_len);
 extern bool ruzina_web_restart_due(void);
 extern void ruzina_ota_report(void);
-extern void ruzina_ota_settle(bool healthy);
+extern bool ruzina_ota_settle(bool healthy);
 /* Whether a deck plays (rust-core/src/web_remote.rs). */
 extern bool ruzina_web_deck_playing(void);
 /* The deck's clock once set (main/rtc.c). */
@@ -270,26 +270,52 @@ static uint32_t boot;
 /* A firmware bundle streams to ruzina-web (deck_ota.rs): the signed header and up to a
  * slot's 6 MiB. */
 #define WEB_STREAM_MAX (188 + 0x600000)
-static int web_stream_open(const uint8_t *head, size_t len) { return ruzina_web_stream_open(boot, head, len); }
-static int web_stream_feed(const uint8_t *bytes, size_t len) { return ruzina_web_stream_feed(bytes, len); }
-static void web_stream_cancel(void) { ruzina_web_stream_cancel(); }
+static int web_stream_open(const uint8_t *head, size_t len, uint32_t *token)
+{
+    return ruzina_web_stream_open(boot, head, len, token);
+}
+static int web_stream_feed(uint32_t token, const uint8_t *bytes, size_t len)
+{
+    return ruzina_web_stream_feed(token, bytes, len);
+}
+static void web_stream_cancel(uint32_t token) { ruzina_web_stream_cancel(token); }
 #include "web_client.h"
 
 /* Connections the server serves at once. */
 #define CLIENTS 4
+/* After a new image is set to boot, the longest the restart waits for the install's
+ * answer to reach its client. */
+#define RESTART_WAIT_US 3000000
 
 static atomic_uint dropped;
 static size_t response_cap;
+/* When the restart is due at the latest, once an install has set a new image to boot; 0
+ * before. */
+static int64_t restart_by;
 
 /* A complete request's answer, from ruzina-web, into the connection's own buffer. A
- * streamed body is finished there (or its refusal answered). */
+ * streamed body is finished there (or its refusal answered); the one that sets a new
+ * image to boot is the answer the restart waits for. */
 static size_t answer(struct client *c)
 {
     if (c->streaming) {
         c->streaming = false;
-        return ruzina_web_stream_finish(c->stream_status, c->out, response_cap);
+        const size_t len = ruzina_web_stream_finish(c->stream_token, c->stream_status, c->out, response_cap);
+        if (ruzina_web_restart_due() && restart_by == 0) {
+            c->restarts = true;
+            restart_by = esp_timer_get_time() + RESTART_WAIT_US;
+        }
+        return len;
     }
     return ruzina_web_handle(boot, c->buffer, c->len, c->out, response_cap);
+}
+
+/* A new image is in its slot and set to boot: restarts into it. */
+static void ota_restart(void)
+{
+    printf("ota restart\n");
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    esp_restart();
 }
 
 /* One task serves up to CLIENTS connections at once. It answers each as soon as its
@@ -368,6 +394,7 @@ static void server_task(void *unused)
                         conns[i].len = 0;
                         conns[i].want = 0;
                         conns[i].start = now;
+                        conns[i].restarts = false;
                         break;
                     }
                 }
@@ -383,18 +410,22 @@ static void server_task(void *unused)
                     const unsigned took = (unsigned)(esp_timer_get_time() - c->start);
                     atomic_fetch_add(&requests, 1);
                     if (took > atomic_load(&request_max_us)) atomic_store(&request_max_us, took);
-                    /* A new image is in its slot and set to boot: the answer has gone. */
-                    if (ruzina_web_restart_due()) {
-                        printf("ota restart\n");
-                        vTaskDelay(pdMS_TO_TICKS(1000));
-                        esp_restart();
-                    }
+                    /* The install's answer has gone: restart into the new image. */
+                    if (c->restarts) ota_restart();
                     break;
                 }
-                case CLIENT_DROPPED: atomic_fetch_add(&dropped, 1); break;
+                case CLIENT_DROPPED:
+                    atomic_fetch_add(&dropped, 1);
+                    /* The install's client went before its answer did: the image is set
+                     * to boot all the same. */
+                    if (c->restarts) ota_restart();
+                    break;
                 case CLIENT_WAITING: break;
             }
         }
+        /* Another connection's answer never restarts the deck; a slow install's client
+         * holds the restart up only so long. */
+        if (restart_by != 0 && esp_timer_get_time() >= restart_by) ota_restart();
     }
 }
 
@@ -428,6 +459,9 @@ static void wifi_task(void *unused)
      * stalls both cores, and so the audio fill, for about 30 ms (s213, s245p). It goes
      * back if the server failed, or has not started within three reports. */
     bool settled = false, waited = false;
+    /* A keep that failed (its flash write, or reading the image's state) is tried again
+     * each second no deck plays, this many times. */
+    unsigned keep_tries = 10;
     for (unsigned seconds = 1;; ++seconds) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         const unsigned reports = seconds / (REPORT_PERIOD_MS / 1000);
@@ -435,8 +469,8 @@ static void wifi_task(void *unused)
         if (!settled && reports >= 1) {
             if (state == SERVER_LISTENING) {
                 if (!ruzina_web_deck_playing()) {
-                    ruzina_ota_settle(true);
-                    settled = true;
+                    settled = ruzina_ota_settle(true) || --keep_tries == 0;
+                    if (!settled) printf("ota keep retry left=%u\n", keep_tries);
                 } else if (!waited) {
                     printf("ota keep waits: a deck plays\n");
                     waited = true;
