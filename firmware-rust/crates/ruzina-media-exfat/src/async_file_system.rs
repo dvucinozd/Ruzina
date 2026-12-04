@@ -46,7 +46,10 @@ struct ExFatAllocationCursor {
     data_length: Option<u64>,
     position: u64,
     no_fat_chain: bool,
-    cluster_hops: u32,
+    /// The chain's cluster at the last power-of-two index walked (the first cluster at
+    /// index 0). A chain that comes back to it loops (Brent's cycle check): a loop is
+    /// found within about twice its tail and length, with two words per open chain.
+    loop_mark: u32,
 }
 
 impl ExFatAllocationCursor {
@@ -58,7 +61,7 @@ impl ExFatAllocationCursor {
             data_length,
             position: 0,
             no_fat_chain,
-            cluster_hops: 0,
+            loop_mark: first_cluster,
         }
     }
 }
@@ -183,18 +186,22 @@ where
         if target_index < cursor.current_cluster_index {
             cursor.current_cluster = cursor.first_cluster;
             cursor.current_cluster_index = 0;
-            cursor.cluster_hops = 0;
+            cursor.loop_mark = cursor.first_cluster;
         }
 
         while cursor.current_cluster_index < target_index {
             let Some(next) = self.next_cluster(cursor.current_cluster).await? else {
                 return Ok(None);
             };
-            cursor.current_cluster = next;
-            cursor.current_cluster_index = cursor.current_cluster_index.saturating_add(1);
-            cursor.cluster_hops = cursor.cluster_hops.saturating_add(1);
-            if cursor.cluster_hops > self.boot_info().cluster_count {
+            // A cluster appears once in a sound chain: meeting the mark again is a loop,
+            // which would repeat data (a file) or read on without end (a directory).
+            if next == cursor.loop_mark {
                 return Err(ExFatAsyncFsError::ClusterLoop);
+            }
+            cursor.current_cluster = next;
+            cursor.current_cluster_index += 1;
+            if cursor.current_cluster_index.is_power_of_two() {
+                cursor.loop_mark = next;
             }
         }
 
@@ -616,6 +623,8 @@ mod tests {
     #[derive(Debug)]
     struct MemoryOwnedDevice {
         bytes: [u8; 64 * 512],
+        /// Block reads so far.
+        reads: usize,
     }
 
     impl OwnedBlockDevice for MemoryOwnedDevice {
@@ -642,6 +651,7 @@ mod tests {
             {
                 return Err(((), buffer));
             }
+            self.reads += 1;
             let start = first_block as usize * 512;
             let len = buffer.len();
             buffer.copy_from_slice(&self.bytes[start..start + len]);
@@ -720,6 +730,43 @@ mod tests {
     }
 
     fn filesystem() -> ExFatAsyncVolume<MemoryOwnedDevice> {
+        volume(image())
+    }
+
+    fn volume(bytes: [u8; 64 * 512]) -> ExFatAsyncVolume<MemoryOwnedDevice> {
+        let scratch = [0u8; 512];
+        let device = MemoryOwnedDevice { bytes, reads: 0 };
+        ExFatAsyncVolume::new(device, scratch, boot(), lease()).unwrap()
+    }
+
+    /// Sets the FAT entry of `cluster` to `next`.
+    fn set_fat(bytes: &mut [u8; 64 * 512], cluster: u32, next: u32) {
+        let at = 24 * 512 + cluster as usize * 4;
+        bytes[at..at + 4].copy_from_slice(&next.to_le_bytes());
+    }
+
+    /// The image with chain.bin `clusters` clusters long.
+    fn chain_of(clusters: u64) -> [u8; 64 * 512] {
+        let mut bytes = image();
+        let length = clusters * 512;
+        let chained = file_entry_set("chain.bin", 9, length, length, false);
+        for (index, entry) in chained.into_iter().enumerate() {
+            let offset = 25 * 512 + (3 + index) * 32;
+            bytes[offset..offset + 32].copy_from_slice(&entry);
+        }
+        bytes
+    }
+
+    fn read_chain(
+        filesystem: &mut ExFatAsyncVolume<MemoryOwnedDevice>,
+        output: &mut [u8],
+    ) -> Result<usize, ExFatAsyncFsError<()>> {
+        let mut file =
+            block_on_ready(AsyncFileSystem::open_read(filesystem, "/chain.bin")).unwrap();
+        block_on_ready(AsyncFileSystem::read(filesystem, &mut file, output))
+    }
+
+    fn image() -> [u8; 64 * 512] {
         let mut bytes = [0u8; 64 * 512];
 
         let fat = 24 * 512;
@@ -740,9 +787,7 @@ mod tests {
         bytes[31 * 512..32 * 512].fill(b'B');
         bytes[32 * 512..33 * 512].fill(b'C');
         bytes[34 * 512..35 * 512].fill(b'D');
-
-        let scratch = [0u8; 512];
-        ExFatAsyncVolume::new(MemoryOwnedDevice { bytes }, scratch, boot(), lease()).unwrap()
+        bytes
     }
 
     #[test]
@@ -782,6 +827,81 @@ mod tests {
         );
         assert!(output[..512].iter().all(|byte| *byte == b'C'));
         assert!(output[512..].iter().all(|byte| *byte == b'D'));
+    }
+
+    #[test]
+    fn a_chain_back_to_its_own_cluster_is_a_loop() {
+        // 9 -> 9: the second cluster would repeat the first.
+        let mut bytes = chain_of(2);
+        set_fat(&mut bytes, 9, 9);
+        let mut output = [0u8; 1024];
+        assert_eq!(
+            read_chain(&mut volume(bytes), &mut output),
+            Err(ExFatAsyncFsError::ClusterLoop)
+        );
+    }
+
+    #[test]
+    fn a_looping_chain_ends_in_an_error_after_few_reads() {
+        // 9 -> 11 -> 12 -> 13 -> 11: a tail of one and a loop of three, under a file
+        // twelve clusters long, which would otherwise read the loop four times over.
+        let mut bytes = chain_of(12);
+        set_fat(&mut bytes, 11, 12);
+        set_fat(&mut bytes, 12, 13);
+        set_fat(&mut bytes, 13, 11);
+        let mut filesystem = volume(bytes);
+        let mut output = [0u8; 12 * 512];
+        assert_eq!(
+            read_chain(&mut filesystem, &mut output),
+            Err(ExFatAsyncFsError::ClusterLoop)
+        );
+        // Found within twice the tail and loop: eight hops at most, each a FAT and a
+        // data read, besides opening the file.
+        let reads = filesystem.device().reads;
+        assert!(reads <= 2 + 2 * 8, "{reads} block reads");
+    }
+
+    #[test]
+    fn a_long_sound_chain_is_not_a_loop_and_reads_after_a_seek() {
+        // 9 -> 11 -> 12 -> ... -> 17: eight clusters, each named by its own letter.
+        let mut bytes = chain_of(8);
+        let clusters = [9u32, 11, 12, 13, 14, 15, 16, 17];
+        for (pair, letter) in clusters.windows(2).zip(b'E'..) {
+            set_fat(&mut bytes, pair[0], pair[1]);
+            let sector = 25 + pair[1] as usize - 2;
+            bytes[sector * 512..(sector + 1) * 512].fill(letter);
+        }
+        set_fat(&mut bytes, 17, 0xffff_ffff);
+        let mut filesystem = volume(bytes);
+        let mut file =
+            block_on_ready(AsyncFileSystem::open_read(&mut filesystem, "/chain.bin")).unwrap();
+        let mut output = [0u8; 8 * 512];
+        assert_eq!(
+            block_on_ready(AsyncFileSystem::read(
+                &mut filesystem,
+                &mut file,
+                &mut output
+            )),
+            Ok(8 * 512)
+        );
+        let letters: std::vec::Vec<u8> = output.chunks(512).map(|cluster| cluster[0]).collect();
+        assert_eq!(letters, b"CEFGHIJK");
+        // Back to the third cluster, and on from there: the walk starts again from the
+        // first cluster, and its loop check with it.
+        for (cluster, letter) in [(2u64, b'F'), (7, b'K'), (1, b'E')] {
+            block_on_ready(AsyncFileSystem::seek_absolute(
+                &mut filesystem,
+                &mut file,
+                cluster * 512,
+            ))
+            .unwrap();
+            let mut one = [0u8; 1];
+            assert_eq!(
+                block_on_ready(AsyncFileSystem::read(&mut filesystem, &mut file, &mut one)),
+                Ok(1)
+            );
+            assert_eq!(one[0], letter);
+        }
     }
 
     #[test]
