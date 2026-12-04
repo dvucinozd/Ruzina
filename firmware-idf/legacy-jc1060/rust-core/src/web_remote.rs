@@ -876,8 +876,20 @@ pub unsafe extern "C" fn ruzina_web_set_name(name: *const u8, len: usize) {
 struct Web {
     server: WebServer,
     state: WebState,
-    lease: Option<ruzina_web::upload::UploadLease>,
+    /// The upload in progress: the token its connection holds, and its lease.
+    lease: Option<(u32, ruzina_web::upload::UploadLease)>,
+    /// The token the next upload's connection gets.
+    next_token: u32,
     upload: Option<crate::deck_ota::Upload>,
+}
+
+impl Web {
+    /// The upload's lease, for the connection holding `token` only.
+    fn lease_of(&self, token: u32) -> Option<ruzina_web::upload::UploadLease> {
+        self.lease
+            .filter(|&(held, _)| held == token)
+            .map(|(_, lease)| lease)
+    }
 }
 
 struct Server(UnsafeCell<Option<Web>>);
@@ -898,6 +910,7 @@ unsafe fn web(boot: u32) -> &'static mut Web {
         server: WebServer::new(boot, AP_IPV4),
         state: WebState::default(),
         lease: None,
+        next_token: 1,
         upload: None,
     })
 }
@@ -914,26 +927,36 @@ fn push_status(error: crate::deck_ota::PushError) -> HttpStatus {
 }
 
 /// Starts a streamed body from its request head (`head`, `len` bytes): 0 when a firmware
-/// upload takes it, else the HTTP status refusing it.
+/// upload takes it, with the connection's token in `token`, else the HTTP status refusing
+/// it. One upload at a time: another connection's upload is refused while one runs, and
+/// the one running is left as it is.
 ///
 /// # Safety
-/// `head` must be valid for `len` reads. Web task only.
+/// `head` must be valid for `len` reads and `token` for one write. Web task only.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ruzina_web_stream_open(boot: u32, head: *const u8, len: usize) -> i32 {
-    if head.is_null() {
+pub unsafe extern "C" fn ruzina_web_stream_open(
+    boot: u32,
+    head: *const u8,
+    len: usize,
+    token: *mut u32,
+) -> i32 {
+    if head.is_null() || token.is_null() {
         return i32::from(HttpStatus::BadRequest.code());
     }
     // SAFETY: the caller hands over the head for this call; the web task is the only one
     // to hold the server.
     let (head, web) = unsafe { (core::slice::from_raw_parts(head, len), web(boot)) };
-    if let Some(lease) = web.lease.take() {
-        let mut backend = upload_backend(&web.state, &mut web.upload);
-        web.server.cancel_body(lease, &mut backend);
+    if web.lease.is_some() {
+        return i32::from(HttpStatus::ServiceUnavailable.code());
     }
     let mut backend = upload_backend(&web.state, &mut web.upload);
     match web.server.begin_body(head, &mut backend) {
         Ok(Some(lease)) => {
-            web.lease = Some(lease);
+            let held = web.next_token;
+            web.next_token = web.next_token.wrapping_add(1).max(1);
+            web.lease = Some((held, lease));
+            // SAFETY: the caller's pointer, valid for one write.
+            unsafe { token.write(held) };
             0
         }
         // Not an upload: no other request carries a body this long.
@@ -942,15 +965,16 @@ pub unsafe extern "C" fn ruzina_web_stream_open(boot: u32, head: *const u8, len:
     }
 }
 
-/// Hands on `len` bytes of the streamed body: 0, else the HTTP status that ended it.
+/// Hands on `len` bytes of the streamed body of the connection holding `token`: 0, else
+/// the HTTP status that ended it.
 ///
 /// # Safety
 /// `bytes` must be valid for `len` reads. Web task only.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ruzina_web_stream_feed(bytes: *const u8, len: usize) -> i32 {
+pub unsafe extern "C" fn ruzina_web_stream_feed(token: u32, bytes: *const u8, len: usize) -> i32 {
     // SAFETY: as `ruzina_web_stream_open`.
     let web = unsafe { web(0) };
-    let Some(lease) = web.lease else {
+    let Some(lease) = web.lease_of(token) else {
         return i32::from(HttpStatus::Conflict.code());
     };
     if bytes.is_null() {
@@ -968,13 +992,15 @@ pub unsafe extern "C" fn ruzina_web_stream_feed(bytes: *const u8, len: usize) ->
     }
 }
 
-/// The streamed body is all in: finishes the upload (or, with `status` not 0, answers the
-/// refusal) and writes the answer to `out`. Returns its length.
+/// The streamed body of the connection holding `token` is all in: finishes the upload
+/// (or, with `status` not 0, answers the refusal) and writes the answer to `out`. Returns
+/// its length.
 ///
 /// # Safety
 /// `out` must be valid for `out_len` writes. Web task only.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ruzina_web_stream_finish(
+    token: u32,
     status: i32,
     out: *mut u8,
     out_len: usize,
@@ -984,7 +1010,11 @@ pub unsafe extern "C" fn ruzina_web_stream_finish(
     }
     // SAFETY: as `ruzina_web_stream_open`; the caller hands over `out` for this call.
     let (web, out) = unsafe { (web(0), core::slice::from_raw_parts_mut(out, out_len)) };
-    let status = match (status, web.lease.take()) {
+    let lease = web.lease_of(token);
+    if lease.is_some() {
+        web.lease = None;
+    }
+    let status = match (status, lease) {
         (0, Some(lease)) => {
             let mut backend = upload_backend(&web.state, &mut web.upload);
             match web.server.finish_body(lease, &mut backend) {
@@ -1047,12 +1077,14 @@ pub extern "C" fn ruzina_web_deck_playing() -> bool {
         .any(|playing| playing)
 }
 
-/// The streamed body ended unfinished (the connection dropped or timed out).
+/// The streamed body of the connection holding `token` ended unfinished (the connection
+/// dropped or timed out). Another connection's upload goes on.
 #[unsafe(no_mangle)]
-pub extern "C" fn ruzina_web_stream_cancel() {
+pub extern "C" fn ruzina_web_stream_cancel(token: u32) {
     // SAFETY: web task only, as the other stream functions.
     let web = unsafe { web(0) };
-    if let Some(lease) = web.lease.take() {
+    if let Some(lease) = web.lease_of(token) {
+        web.lease = None;
         let mut backend = upload_backend(&web.state, &mut web.upload);
         web.server.cancel_body(lease, &mut backend);
     }

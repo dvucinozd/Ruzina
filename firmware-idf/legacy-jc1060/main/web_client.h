@@ -10,14 +10,17 @@
  *
  * A body too long for REQUEST_MAX (a firmware bundle) is streamed when the includer also
  * defines WEB_STREAM_MAX, the longest streamed body, and:
- *   int web_stream_open(const uint8_t *head, size_t len);  0 to take the body, else the
- *                                                           HTTP status refusing it
- *   int web_stream_feed(const uint8_t *bytes, size_t len); 0, else the status refusing it
- *   void web_stream_cancel(void);                          the stream ends unfinished
+ *   int web_stream_open(const uint8_t *head, size_t len, uint32_t *token);
+ *       0 to take the body, with the connection's token in `token`, else the HTTP
+ *       status refusing it
+ *   int web_stream_feed(uint32_t token, const uint8_t *bytes, size_t len);
+ *       0, else the status refusing it
+ *   void web_stream_cancel(uint32_t token);  the stream ends unfinished
  * The body then goes to web_stream_feed as it arrives, at most REQUEST_MAX bytes at a
  * time, and the request counts as complete once all of it is in. A refused body is still
- * read to its end, so the answer reaches the client: `answer` sees `c->streaming` and
- * `c->stream_status`. */
+ * read to its end, so the answer reaches the client: `answer` sees `c->streaming`,
+ * `c->stream_status` and `c->stream_token`. The token ties each call to the connection
+ * whose body it is, so one connection never feeds or ends another's upload. */
 #ifndef RUZINA_WEB_CLIENT_H
 #define RUZINA_WEB_CLIENT_H
 
@@ -59,6 +62,10 @@ struct client {
     bool streaming;
     size_t stream_left;
     int stream_status;
+    /* The token web_stream_open gave this connection's body; 0 for none. */
+    uint32_t stream_token;
+    /* For the includer: this connection's answer is the one a restart waits for. */
+    bool restarts;
 };
 
 /* What a step ended in, for the server's counts. */
@@ -69,7 +76,7 @@ static void client_close(struct client *c)
 #ifdef WEB_STREAM_MAX
     if (c->streaming) {
         c->streaming = false;
-        web_stream_cancel();
+        web_stream_cancel(c->stream_token);
     }
 #endif
     web_close(c->sock);
@@ -105,7 +112,7 @@ static size_t content_length(const uint8_t *head, size_t len)
 static int stream_take(struct client *c, const uint8_t *bytes, size_t len)
 {
     if (len > c->stream_left) len = c->stream_left;
-    if (len && c->stream_status == 0) c->stream_status = web_stream_feed(bytes, len);
+    if (len && c->stream_status == 0) c->stream_status = web_stream_feed(c->stream_token, bytes, len);
     c->stream_left -= len;
     return c->stream_left == 0 ? 1 : 0;
 }
@@ -142,7 +149,8 @@ static int client_read(struct client *c)
         if (body > REQUEST_MAX - head && body <= WEB_STREAM_MAX) {
             c->streaming = true;
             c->stream_left = body;
-            c->stream_status = web_stream_open(c->buffer, head);
+            c->stream_token = 0;
+            c->stream_status = web_stream_open(c->buffer, head, &c->stream_token);
             return stream_take(c, c->buffer + head, c->len - head);
         }
 #endif

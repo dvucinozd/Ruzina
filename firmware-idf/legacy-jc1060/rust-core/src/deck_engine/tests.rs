@@ -1705,6 +1705,60 @@ fn turning_each_beat_fx_on_and_off_does_not_click() {
     }
 }
 
+#[test]
+fn nothing_starts_a_deck_while_an_update_holds_the_transport() {
+    use crate::deck_transport::{
+        claim_transport, hold_for_update, release_update, reset_transport,
+    };
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    reset_transport();
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    SEEK_REQUESTS[0].take();
+    SEEK_RESULTS[0].take();
+    serve(0);
+    post_load(
+        &mut mix,
+        LoadFixture {
+            ready: true,
+            index: 12,
+            bpm_x100: 12_000,
+            track_id: [12; 16],
+        },
+    );
+    run(&mut mix, 3);
+
+    // A control in hand keeps the update out until the engine's turn ends.
+    assert!(claim_transport());
+    assert!(!hold_for_update());
+    run(&mut mix, 1);
+    assert!(hold_for_update());
+
+    // While the update holds it, no input starts the deck: PLAY, a CUE preview, a pad
+    // or a load.
+    press(&mut mix, SemanticControl::Play, true);
+    press(&mut mix, SemanticControl::Cue, true);
+    mix.control(&hot_cue_pad(0, true));
+    run(&mut mix, 3);
+    assert_eq!(mix.engine().playing(), [false, false]);
+    press(&mut mix, SemanticControl::Cue, false);
+    mix.control(&hot_cue_pad(0, false));
+    assert_eq!(
+        mix.engine().try_load(DeckId::Two, 3),
+        Err(LoadRefused::Busy)
+    );
+
+    // An update that ends unfinished gives the decks back.
+    release_update();
+    press(&mut mix, SemanticControl::Play, true);
+    run(&mut mix, 3);
+    assert_eq!(mix.engine().playing(), [true, false]);
+    assert!(!hold_for_update(), "a deck plays");
+    press(&mut mix, SemanticControl::Play, true);
+    run(&mut mix, 3);
+}
+
 /// What the flash owner does after each bank it saved.
 fn save_done() {
     crate::deck_transport::hot_cue_save_done(true);
