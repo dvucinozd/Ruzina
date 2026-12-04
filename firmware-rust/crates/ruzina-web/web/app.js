@@ -194,7 +194,7 @@ function drawWave(deck) {
   const color = getComputedStyle(wave).getPropertyValue('--deck').trim() || '#ff5f1f';
   context.clearRect(0, 0, width, height);
   const middle = height / 2;
-  const peaks = state.peaks && data.track_key === state.key ? state.peaks : null;
+  const peaks = state.peaks && state.load && state.load === state.wantLoad ? state.peaks : null;
   const head = Math.round(fraction * width);
   if (peaks && peaks.length) {
     const bar = Math.max(1, Math.round(2 * ratio));
@@ -227,8 +227,8 @@ function animate() {
   requestAnimationFrame(animate);
 }
 
-// The overview of the track a deck has: fetched once per track, again after a miss.
-async function loadWave(deck, key) {
+// The overview of the track a deck has: fetched once per load, again after a miss.
+async function loadWave(deck, key, load) {
   const state = decks[deck];
   if (state.waveInFlight || Date.now() < (state.waveRetryAt || 0)) return;
   state.waveInFlight = true;
@@ -240,7 +240,7 @@ async function loadWave(deck, key) {
     const hex = String(body.peaks || '');
     const peaks = new Uint8Array(hex.length >> 1);
     for (let i = 0; i < peaks.length; i++) peaks[i] = parseInt(hex.substr(i * 2, 2), 16);
-    state.key = key;
+    state.load = load;
     state.peaks = peaks;
     drawWave(deck);
   } catch (error) {
@@ -268,6 +268,16 @@ async function pollStatus() {
     }
     if (supersedes(status.stamp, applied)) {
       applied = status.stamp;
+      // A deck's load is its track key within this boot and load generation: the same
+      // catalog row on another stick, or loaded again, is another load, so a deck never
+      // shows the overview of the track it had before.
+      for (const deck of [1, 2]) {
+        const key = status[`deck${deck}`].track_key;
+        const generation = (status.stamp.load_generations || [])[deck - 1];
+        decks[deck].wantLoad = Number.isInteger(key) && key > 0
+          ? `${status.stamp.boot}:${generation}:${key}` : null;
+        if (decks[deck].wantLoad === null) { decks[deck].load = null; decks[deck].peaks = null; }
+      }
       renderDeck(1, status.deck1, status.mixer);
       renderDeck(2, status.deck2, status.mixer);
       // Each deck's load generation goes with its seeks, so a seek meant for a track
@@ -275,8 +285,8 @@ async function pollStatus() {
       for (const deck of [1, 2]) {
         const generation = (status.stamp.load_generations || [])[deck - 1];
         waveOf(deck).dataset.generation = generation === undefined ? '' : String(generation);
-        const key = status[`deck${deck}`].track_key;
-        if (Number.isInteger(key) && key > 0 && key !== decks[deck].key) loadWave(deck, key);
+        const load = decks[deck].wantLoad;
+        if (load !== null && load !== decks[deck].load) loadWave(deck, status[`deck${deck}`].track_key, load);
       }
       renderMixer(status.mixer, status);
       const identity = {boot: status.stamp.boot, revision: status.stamp.library_revision};

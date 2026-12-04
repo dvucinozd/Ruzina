@@ -33,6 +33,8 @@ pub(crate) fn activate(lease: MediaLease) {
 pub(crate) fn revoke() {
     ACTIVE.store(false, Ordering::SeqCst);
     PLAYING.store(0, Ordering::Release);
+    #[cfg(feature = "web-remote")]
+    crate::deck_view::revoke_web_library();
 }
 #[cfg(feature = "deck-engine")]
 pub(crate) fn current(lease: MediaLease) -> bool {

@@ -365,6 +365,43 @@ fn the_page_lists_the_library_and_loads_a_track_without_the_screens_selection() 
 }
 
 #[test]
+fn a_catalog_goes_from_the_page_with_its_media() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let row = |title: &str| deck_view::LibraryRow {
+        title: title.into(),
+        ..deck_view::LibraryRow::default()
+    };
+    deck_view::publish_library(std::vec![row("Alpha"), row("Beta")]);
+    let listed = revision();
+    assert!(get("/api/library").contains("\"Alpha\""));
+
+    // The stick comes out: no revision, no rows, and a load from the old list is refused
+    // before it reaches the engine.
+    crate::media_signal::revoke();
+    let status = get("/api/status");
+    assert!(status.contains("\"library_revision\":null"), "{status}");
+    assert!(!get("/api/library").contains("\"Alpha\""));
+    no_usb_task();
+    let stale = load(1, listed, 1);
+    assert!(stale.starts_with("HTTP/1.1 404"), "{stale}");
+    assert!(WEB_LOAD[0].take().is_none(), "never reached the engine");
+
+    // A list read before the stick came out, which the page had not taken yet, stays out.
+    crate::media_signal::reset();
+    deck_view::publish_library(std::vec![row("Late")]);
+    crate::media_signal::revoke();
+    assert!(get("/api/status").contains("\"library_revision\":null"));
+
+    // The next stick's list comes in under a new revision.
+    deck_view::publish_library(std::vec![row("Gamma")]);
+    assert_ne!(revision(), listed);
+    let library = get("/api/library");
+    assert!(library.contains("\"Gamma\""), "{library}");
+    assert!(!library.contains("\"Late\""), "{library}");
+    crate::media_signal::reset();
+}
+
+#[test]
 fn the_status_shows_the_loaded_tracks_title_and_duration() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let mut track = deck_view::LoadedTrack::none();
