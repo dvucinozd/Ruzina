@@ -547,9 +547,12 @@ impl WebBackend for Backend<'_> {
         if deck_view::WEB.free() < needed {
             return ControlOutcome::Busy;
         }
+        // A press keeps a slot for its release, so it may still not fit. A release whose
+        // press was dropped is dropped too: it has nothing to release.
         for (deck, control) in requests.into_iter().flatten() {
-            if let Some(control) = control {
-                deck_view::WEB.push(deck, control);
+            let Some(control) = control else { continue };
+            if !deck_view::WEB.push(deck, control) && control != TouchControl::Cue(false) {
+                return ControlOutcome::Busy;
             }
         }
         ControlOutcome::Applied
