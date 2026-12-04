@@ -136,6 +136,23 @@ test('the overview is fetched once per track and a stale answer is dropped',asyn
   h.context.testApi.pollStatus(); h.reply(h.calls[5],fresh()); await h.flush();
   assert.equal(h.calls.length,6);
 });
+test('the same track key on another load fetches its own overview',async()=>{
+  const h=harness();
+  // Row 1 of the first stick, then row 1 of the next: the key repeats, the load does not.
+  const loaded=(generation,key=1)=>{const s=h.status(null);
+    s.stamp.load_generations=[generation,0];
+    s.deck1={state_text:'READY',pitch_percent:0,duration_ms:1000,track_key:key}; return s;};
+  h.reply(h.calls[0],loaded(1)); await h.flush();
+  assert.equal(h.calls[1].url,'/api/wave?deck=1');
+  h.reply(h.calls[1],{track_key:1,peaks:'00ff'}); await h.flush();
+  h.context.testApi.pollStatus(); h.reply(h.calls[2],loaded(1)); await h.flush();
+  assert.equal(h.calls.length,3,'the same load asks once');
+  // The deck empties (stick out), then loads row 1 of the new stick.
+  h.context.testApi.pollStatus(); h.reply(h.calls[3],loaded(2,0)); await h.flush();
+  assert.equal(h.calls.length,4);
+  h.context.testApi.pollStatus(); h.reply(h.calls[4],loaded(3)); await h.flush();
+  assert.equal(h.calls[5].url,'/api/wave?deck=1');
+});
 const deckSettings=()=>({load_lock:false,jog:['vinyl','cdj'],brightness:{percent:25,min:10,max:50,step:5},
   trim_db:3,screensaver_min:2,info:{network:'Ruzina-AB2D',firmware:'v1',built:'Nov 25 2026 12:00:00',controller:'',tracks:25,media:'removed',uptime_s:3725,slot:'ota_1'},
   profiles:[{name:'Pioneer DDJ-FLX4',id:'2B73:0045',tested:true,active:true},{name:'Numark DJ2GO2 Touch',id:'15E4:0050',tested:false,active:false}]});

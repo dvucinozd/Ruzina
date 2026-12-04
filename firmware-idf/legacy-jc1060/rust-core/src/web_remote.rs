@@ -215,6 +215,15 @@ impl WebState {
         if let Some(library) = deck_view::take_web_library() {
             self.library = Some(library);
         }
+        // A catalog of media that has gone: the status then has no revision, the page
+        // empties its list and a load from it is refused.
+        if self
+            .library
+            .as_deref()
+            .is_some_and(|library| !deck_view::web_library_current(library))
+        {
+            self.library = None;
+        }
         for (deck, track) in self.tracks.iter_mut().enumerate() {
             if let Some(new) = deck_view::take_web_track(deck) {
                 *track = Some(new);

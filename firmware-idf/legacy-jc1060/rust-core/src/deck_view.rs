@@ -911,6 +911,7 @@ pub(crate) fn publish_library(rows: Vec<LibraryRow>) {
             .fetch_add(1, Ordering::Relaxed)
             .wrapping_add(1)
             .max(1),
+        media: WEB_MEDIA.load(Ordering::Acquire),
         rows: rows.clone(),
     }));
     LIBRARY.put(Box::new(Library { rows }));
@@ -921,6 +922,8 @@ pub(crate) fn publish_library(rows: Vec<LibraryRow>) {
 #[cfg(feature = "web-remote")]
 pub(crate) struct WebLibrary {
     pub(crate) revision: u32,
+    /// The media session it was read in, as [`WEB_MEDIA`] counts them.
+    media: u32,
     pub(crate) rows: Vec<LibraryRow>,
 }
 
@@ -928,6 +931,23 @@ pub(crate) struct WebLibrary {
 static WEB_LIBRARY: Mailbox<WebLibrary> = Mailbox::new();
 #[cfg(feature = "web-remote")]
 static WEB_REVISION: AtomicU32 = AtomicU32::new(0);
+/// Media sessions ended since boot: a catalog read in an earlier one is gone.
+#[cfg(feature = "web-remote")]
+static WEB_MEDIA: AtomicU32 = AtomicU32::new(0);
+
+/// The media went away: the Web Remote stops listing its catalog at once, rather than
+/// until the next one is read, and a load from that list is refused.
+#[cfg(feature = "web-remote")]
+pub(crate) fn revoke_web_library() {
+    WEB_MEDIA.fetch_add(1, Ordering::Release);
+    WEB_REVISION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Whether `library` belongs to the media in use now.
+#[cfg(feature = "web-remote")]
+pub(crate) fn web_library_current(library: &WebLibrary) -> bool {
+    library.media == WEB_MEDIA.load(Ordering::Acquire)
+}
 
 /// The catalog for the Web Remote, if a new list arrived since the last call. Web task.
 #[cfg(feature = "web-remote")]
