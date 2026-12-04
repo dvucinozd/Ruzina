@@ -1705,9 +1705,16 @@ fn turning_each_beat_fx_on_and_off_does_not_click() {
     }
 }
 
-/// What the flash owner does after each bank.
+/// What the flash owner does after each bank it saved.
 fn save_done() {
-    crate::deck_transport::HOT_CUE_SAVES_DONE.fetch_add(1, core::sync::atomic::Ordering::Release);
+    crate::deck_transport::hot_cue_save_done(true);
+}
+
+/// What the flash owner does when its journal fails on a bank: it stops taking banks
+/// for the session and reports this one unsaved.
+fn save_failed() {
+    crate::deck_transport::HOT_CUE_STORE_UP.store(false, core::sync::atomic::Ordering::Release);
+    crate::deck_transport::hot_cue_save_done(false);
 }
 
 fn hot_cue_pad(pad: u8, pressed: bool) -> ControlEvent {
@@ -1730,6 +1737,7 @@ fn mix_with_cues(track: u8, source: HotCueBank, persisted: Option<HotCueBank>) -
     SEEK_REQUESTS[0].take();
     SEEK_RESULTS[0].take();
     crate::deck_transport::HOT_CUE_SAVES.take();
+    crate::deck_transport::HOT_CUE_STORE_UP.store(true, core::sync::atomic::Ordering::Release);
     serve(0);
     post_load_with_cues(
         &mut mix,
@@ -1845,6 +1853,7 @@ fn a_new_cue_waits_for_the_flash_owner_and_a_reload_keeps_it() {
     for track in 0..17 {
         mix.engine().queue_hot_cues(waiting(track));
     }
+    assert_eq!(mix.engine().hot_cues_lost, 1, "track 0, dropped");
     mix.engine().flush_hot_cues();
     assert_eq!(saves.take().unwrap().track_id(), MediaTrackId([200; 16]));
     mix.engine().flush_hot_cues();
@@ -1860,6 +1869,91 @@ fn a_new_cue_waits_for_the_flash_owner_and_a_reload_keeps_it() {
     }
     mix.engine().flush_hot_cues();
     assert!(saves.take().is_none());
+}
+
+#[test]
+fn a_bank_flash_did_not_take_stays_for_a_reload_and_goes_in_the_next_session() {
+    use core::sync::atomic::Ordering::Relaxed;
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let saves = &crate::deck_transport::HOT_CUE_SAVES;
+    let id = MediaTrackId([23; 16]);
+    let mut mix = mix_with_cues(23, HotCueBank::empty(id), None);
+    let reload = |mix: &mut Mix| {
+        post_load_with_cues(
+            mix,
+            LoadFixture {
+                ready: true,
+                index: 23,
+                bpm_x100: 12_000,
+                track_id: [23; 16],
+            },
+            HotCueBank::empty(id),
+            None,
+        );
+        run(mix, 3);
+    };
+
+    // A cue goes to the owner, whose journal fails on it.
+    mix.control(&hot_cue_pad(0, true));
+    mix.control(&hot_cue_pad(0, false));
+    mix.engine().flush_hot_cues();
+    assert_eq!(saves.take().expect("offered").exists_mask(), 1);
+    save_failed();
+
+    // The engine keeps it, offers nothing while the journal is down, and says so.
+    mix.engine().flush_hot_cues();
+    assert!(saves.take().is_none());
+    assert!(mix.engine().hot_cue_in_flight.is_none());
+    assert_eq!(crate::deck_view::HOT_CUES_UNSAVED.load(Relaxed), 1);
+
+    // A reload in this session still gets it, flash's copy being older.
+    reload(&mut mix);
+    assert_eq!(mix.engine().hot_cue_masks(), [1, 0]);
+
+    // A change meanwhile replaces it in the queue.
+    mix.control(&hot_cue_pad(2, true));
+    mix.control(&hot_cue_pad(2, false));
+    mix.engine().flush_hot_cues();
+    assert!(saves.take().is_none());
+    assert_eq!(crate::deck_view::HOT_CUES_UNSAVED.load(Relaxed), 1);
+
+    // The next media session opens the journal again: the newest bank goes, and is
+    // let go only once flash holds it.
+    crate::deck_transport::HOT_CUE_STORE_UP.store(true, core::sync::atomic::Ordering::Release);
+    mix.engine().flush_hot_cues();
+    assert_eq!(saves.take().expect("offered again").exists_mask(), 0b101);
+    save_done();
+    mix.engine().flush_hot_cues();
+    assert!(mix.engine().hot_cue_in_flight.is_none());
+    assert_eq!(crate::deck_view::HOT_CUES_UNSAVED.load(Relaxed), 0);
+    assert_eq!(mix.engine().hot_cues_lost, 0);
+}
+
+#[test]
+fn a_failed_bank_gives_way_to_a_newer_one_of_its_track() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let saves = &crate::deck_transport::HOT_CUE_SAVES;
+    let id = MediaTrackId([24; 16]);
+    let mut mix = mix_with_cues(24, HotCueBank::empty(id), None);
+    mix.control(&hot_cue_pad(0, true));
+    mix.control(&hot_cue_pad(0, false));
+    mix.engine().flush_hot_cues();
+    assert_eq!(saves.take().expect("offered").exists_mask(), 1);
+    // A newer bank of the track waits while the older one is with the owner.
+    mix.control(&hot_cue_pad(1, true));
+    mix.control(&hot_cue_pad(1, false));
+    save_failed();
+    mix.engine().flush_hot_cues();
+    crate::deck_transport::HOT_CUE_STORE_UP.store(true, core::sync::atomic::Ordering::Release);
+    mix.engine().flush_hot_cues();
+    assert_eq!(saves.take().expect("the newer bank").exists_mask(), 0b11);
+    save_done();
+    mix.engine().flush_hot_cues();
+    assert!(
+        saves.take().is_none(),
+        "the older bank is not offered again"
+    );
+    assert!(mix.engine().hot_cue_saves.iter().all(Option::is_none));
 }
 
 #[test]

@@ -67,9 +67,26 @@ pub(crate) struct LoadResult {
 }
 /// The next bank for the flash journal, for the SD owner.
 pub(crate) static HOT_CUE_SAVES: Slot<ruzina_hot_cues::HotCueBank> = Slot::new();
-/// Banks the SD owner finished with, saved or not.
-pub(crate) static HOT_CUE_SAVES_DONE: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
+/// The SD owner's word on the banks it finished with: their count times two, plus 1 when
+/// the last one reached flash. The engine keeps a bank until flash holds it.
+static HOT_CUE_SAVES_DONE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Whether the SD owner's flash journal takes banks: cleared when it fails, set again
+/// when the next media session opens it. The engine offers none while it is down.
+pub(crate) static HOT_CUE_STORE_UP: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(true);
+
+/// The SD owner is done with the bank it took: `saved` once flash holds it.
+pub(crate) fn hot_cue_save_done(saved: bool) {
+    let _ = HOT_CUE_SAVES_DONE.fetch_update(Ordering::Release, Ordering::Relaxed, |word| {
+        Some((word & !1).wrapping_add(2) | u32::from(saved))
+    });
+}
+
+/// How many banks the SD owner finished with, and whether flash holds the last one.
+pub(crate) fn hot_cue_saves_done() -> (u32, bool) {
+    let word = HOT_CUE_SAVES_DONE.load(Ordering::Acquire);
+    (word >> 1, word & 1 == 1)
+}
 pub(crate) static GATES: [DeckLoadGate; 2] = [DeckLoadGate::new(), DeckLoadGate::new()];
 pub(crate) static LOAD_REQUESTS: [Slot<LoadRequest>; 2] = [Slot::new(), Slot::new()];
 pub(crate) static LOAD_RESULTS: [Slot<LoadResult>; 2] = [Slot::new(), Slot::new()];

@@ -1371,8 +1371,11 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
         let _ = crate::deck_transport::MEDIA.take();
         let _ = crate::deck_transport::MEDIA.put(lease);
     }
+    // The journal takes banks again in each media session, even after one failed.
     #[cfg(feature = "idf-deck-engine")]
     let mut hot_cues = Some(hot_cue_flash::store());
+    #[cfg(feature = "idf-deck-engine")]
+    crate::deck_transport::HOT_CUE_STORE_UP.store(true, Ordering::Release);
     // USB audio fills as last seen, and when they last moved; whether spare journal
     // sectors may still hold data.
     #[cfg(feature = "idf-deck-engine")]
@@ -1427,17 +1430,19 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
             }
             .now_us()
             .saturating_sub(now);
-            crate::deck_transport::HOT_CUE_SAVES_DONE.fetch_add(1, Ordering::Release);
             // A rotation may have left a spare with data.
             spares_left = true;
             match saved {
                 Some(true) => report(load_event::HOT_CUES_SAVED, took as u32),
                 Some(false) => {
                     hot_cues = None;
+                    crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
                     report(load_event::HOT_CUES_FAILED, 2);
                 }
                 None => {}
             }
+            // The engine keeps a bank flash did not take, for the next session.
+            crate::deck_transport::hot_cue_save_done(saved == Some(true));
         }
         // Erasing a flash sector stalls everything running from flash and PSRAM for
         // tens of milliseconds, the USB audio fill included. With no audio flowing
@@ -1462,6 +1467,7 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
                     Some(Ok(None)) | None => spares_left = false,
                     Some(Err(HotCueJournalError::Flash(()) | HotCueJournalError::OutOfBounds)) => {
                         hot_cues = None;
+                        crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
                         report(load_event::HOT_CUES_FAILED, 3);
                     }
                     Some(Err(_)) => spares_left = false,
@@ -1599,6 +1605,7 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
                         Some(Ok(bank)) => bank,
                         Some(Err(_)) => {
                             hot_cues = None;
+                            crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
                             report(load_event::HOT_CUES_FAILED, 1);
                             None
                         }

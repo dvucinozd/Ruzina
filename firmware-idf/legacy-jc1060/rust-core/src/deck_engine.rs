@@ -198,6 +198,8 @@ pub(crate) struct Engine {
     /// The bank offered to the flash owner until it reports the save done, and
     /// the owner's count of finished saves at that moment.
     hot_cue_in_flight: Option<(HotCueBank, u32)>,
+    /// Banks dropped unsaved, the queue full.
+    hot_cues_lost: u32,
     #[cfg(feature = "soak-autoplay")]
     auto: crate::soak_autoplay::AutoPlay,
 }
@@ -240,6 +242,7 @@ impl Engine {
             sampler: [false; 2],
             hot_cue_saves: [None; HOT_CUE_SAVES_QUEUED],
             hot_cue_in_flight: None,
+            hot_cues_lost: 0,
             #[cfg(feature = "soak-autoplay")]
             auto: crate::soak_autoplay::AutoPlay::new(),
         }
@@ -880,7 +883,8 @@ impl Engine {
     }
 
     /// Keeps `bank` for the flash journal: it replaces the track's waiting
-    /// bank, or joins the queue, dropping the oldest when the queue is full.
+    /// bank, or joins the queue, dropping the oldest (and counting it lost)
+    /// when the queue is full.
     fn queue_hot_cues(&mut self, bank: HotCueBank) {
         let queue = &mut self.hot_cue_saves;
         if let Some(waiting) = queue
@@ -894,30 +898,64 @@ impl Engine {
         if queue[HOT_CUE_SAVES_QUEUED - 1].is_some() {
             queue.copy_within(1.., 0);
             queue[HOT_CUE_SAVES_QUEUED - 1] = None;
+            self.hot_cues_lost = self.hot_cues_lost.saturating_add(1);
         }
         if let Some(free) = queue.iter_mut().find(|slot| slot.is_none()) {
             *free = Some(bank);
         }
     }
 
-    /// Offers the oldest waiting bank to the SD owner, outside the audio fill.
-    pub(crate) fn flush_hot_cues(&mut self) {
-        use crate::deck_transport::{HOT_CUE_SAVES, HOT_CUE_SAVES_DONE};
-        let done = HOT_CUE_SAVES_DONE.load(core::sync::atomic::Ordering::Acquire);
-        if let Some((_, offered_at)) = self.hot_cue_in_flight {
-            if offered_at == done {
-                return;
-            }
-            self.hot_cue_in_flight = None;
-        }
-        let Some(bank) = self.hot_cue_saves[0] else {
+    /// Puts back a bank flash did not take, at the head of the queue: it is the oldest.
+    /// A newer bank of its track already waiting replaces it; a full queue drops it.
+    fn requeue_hot_cues(&mut self, bank: HotCueBank) {
+        let queue = &mut self.hot_cue_saves;
+        if queue
+            .iter()
+            .flatten()
+            .any(|waiting| waiting.track_id() == bank.track_id())
+        {
             return;
-        };
-        if HOT_CUE_SAVES.put(bank).is_ok() {
+        }
+        if queue[HOT_CUE_SAVES_QUEUED - 1].is_some() {
+            self.hot_cues_lost = self.hot_cues_lost.saturating_add(1);
+            return;
+        }
+        queue.copy_within(..HOT_CUE_SAVES_QUEUED - 1, 1);
+        queue[0] = Some(bank);
+    }
+
+    /// Offers the oldest waiting bank to the SD owner, outside the audio fill.
+    /// A bank stays the engine's until the owner reports flash holds it: one
+    /// it could not save goes back to the queue, and none is offered while
+    /// the owner's journal is down, so a reload in this session still gets it.
+    pub(crate) fn flush_hot_cues(&mut self) {
+        use crate::deck_transport::{HOT_CUE_SAVES, HOT_CUE_STORE_UP, hot_cue_saves_done};
+        use core::sync::atomic::Ordering;
+        let (done, saved) = hot_cue_saves_done();
+        let mut offer = true;
+        if let Some((bank, offered_at)) = self.hot_cue_in_flight {
+            if offered_at == done {
+                offer = false;
+            } else {
+                self.hot_cue_in_flight = None;
+                if !saved {
+                    self.requeue_hot_cues(bank);
+                }
+            }
+        }
+        if offer
+            && HOT_CUE_STORE_UP.load(Ordering::Acquire)
+            && let Some(bank) = self.hot_cue_saves[0]
+            && HOT_CUE_SAVES.put(bank).is_ok()
+        {
             self.hot_cue_in_flight = Some((bank, done));
             self.hot_cue_saves.copy_within(1.., 0);
             self.hot_cue_saves[HOT_CUE_SAVES_QUEUED - 1] = None;
         }
+        let unsaved = self.hot_cue_saves.iter().flatten().count()
+            + usize::from(self.hot_cue_in_flight.is_some());
+        crate::deck_view::HOT_CUES_UNSAVED.store(unsaved as u32, Ordering::Relaxed);
+        crate::deck_view::HOT_CUES_LOST.store(self.hot_cues_lost, Ordering::Relaxed);
     }
 
     /// The newest bank of `id` that flash may not hold yet.
