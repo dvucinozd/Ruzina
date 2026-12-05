@@ -1,2 +1,6 @@
 CONFIG_USB_HOST_HUBS_SUPPORTED=y
 CONFIG_RUZINA_MEDIA_USB_STICK=y
+# A USB 3 stick behind the hub needs more than the default 30 ms after its port
+# reset: at 30 ms a SanDisk Ultra Luxe failed CHECK_SHORT_DEV_DESC on s263-2,
+# at 100 ms it bound on s264d (2026-12-05).
+CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS=100

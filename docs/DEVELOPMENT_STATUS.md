@@ -156,10 +156,19 @@ them. The owner's listening checks are separate, shorter runs. The
      UAC code already chooses by speed (`ruzina_legacy_uac_select`), but the FLX4 has only
      run at high speed so far. Measure fills and underruns. On its own controller its audio
      is apart from the stick's reads, and the boot drop (`Enqueue URB error`) may go.
-  4. **Two sticks:** today one stick, one media session and one Rekordbox catalog
-     (`main/usb_msc.inc` binds one device). Needed: a second MSC device, two catalogs, a
-     source choice in the Library (USB 1 / USB 2, as on a CDJ), loads from either, and one
-     stick pulled out while the other plays. Several PRs.
+  4. **Two sticks:** started on today's layout, with the FLX4 and both sticks on the
+     powered hub (it puts no 5 V back on its USB-C, measured 2026-12-05). The sticks must
+     be high-speed: a full-speed one behind the hub has no transaction translator. In
+     order, one PR each:
+     1. Two slots in `main/usb_msc.inc`: each stick its own device, transfers and
+        semaphores, the first plugged in USB 1; a stick never taken as the controller.
+        USB 2 is only opened and reported.
+     2. A transport per source: an owner task and a read queue for each slot.
+     3. A mount and a Rekordbox catalog per source; each deck decodes from its own
+        track's stick, and a stick pulled out stops only the decks playing from it.
+     4. The screen's Library: USB 1 / USB 2, as on a CDJ, with each stick's playlists.
+     5. The Web Remote: the source in its library, status and loads.
+     6. On the board: one stick pulled out while the other plays.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
 - **Other controllers on hardware:**
   - **Inpulse 500:** directly on the HS port, with no hub, since esp-usb has no
