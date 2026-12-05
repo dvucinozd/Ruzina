@@ -3,7 +3,10 @@
  *
  * Each stick has a slot (MSC_SLOTS): its device, transfers, semaphores and state. A stick
  * takes the lowest free slot as it binds, so the first stick plugged in is slot 0 (USB 1),
- * and a stick put back takes the slot that is free again. The API below names its slot.
+ * and a stick put back takes the slot that is free again. Each bind gives the slot a new
+ * generation: the API below names a stick by its slot and the generation ruzina_msc_open
+ * returned, so a stick unplugged and replaced between two calls is never taken for the
+ * one that was opened.
  *
  * Two tasks share each slot:
  * - the USB client task binds and unbinds the stick (msc_bind, msc_unbind) and runs the
@@ -90,6 +93,9 @@ typedef struct {
     usb_transfer_t *_Atomic awaited;
     /* A stick went away from this slot in this run. */
     bool lost;
+    /* Counts this slot's binds: which stick it holds. Changes only in msc_bind, while no
+     * command runs (the last stick was closed only once idle). */
+    _Atomic uint32_t generation;
     uint32_t tag;
     uint32_t commands, errors, stalls, resets, retries;
 } msc_slot_t;
@@ -124,11 +130,11 @@ static msc_slot_t *msc_slot(uint32_t slot)
     return slot < MSC_SLOTS ? &msc[slot] : NULL;
 }
 
-/* Owner task: whether the slot's stick is still attached. */
-bool ruzina_msc_present(uint32_t slot)
+/* Owner task: whether the stick opened as `generation` is still attached to its slot. */
+bool ruzina_msc_present(uint32_t slot, uint32_t generation)
 {
     const msc_slot_t *s = msc_slot(slot);
-    return s && s->present;
+    return s && s->present && s->generation == generation;
 }
 
 static void msc_transfer_done(usb_transfer_t *transfer)
@@ -239,6 +245,7 @@ static bool msc_bind(usb_device_handle_t dev, const usb_config_desc_t *config)
     s->in = in;
     s->out = out;
     s->mps_in = mps;
+    s->generation++;
     s->present = true;
     printf("usb_msc bound slot=%d interface=%u in=%02x out=%02x mps=%u again=%d\n", (int)(s - msc), interface, in,
            out, mps, (int)s->lost);
@@ -462,12 +469,16 @@ static msc_result_t msc_command_run(msc_slot_t *s, const uint8_t *cdb, uint8_t c
     return r;
 }
 
-/* Owner task: one command, with the device handle kept open until it ends. Busy is set
- * before presence is read; the client marks the stick gone before it reads busy. */
-static msc_result_t msc_command(msc_slot_t *s, const uint8_t *cdb, uint8_t cdb_len, uint8_t *data, uint32_t len)
+/* Owner task: one command to the stick opened as `generation`, with the device handle kept
+ * open until it ends. Busy is set before presence is read; the client marks the stick gone
+ * before it reads busy, and binds another only after closing it. */
+static msc_result_t msc_command(msc_slot_t *s, uint32_t generation, const uint8_t *cdb, uint8_t cdb_len,
+                                uint8_t *data, uint32_t len)
 {
     s->busy = true;
-    const msc_result_t r = s->present && !s->stuck ? msc_command_run(s, cdb, cdb_len, data, len) : MSC_GONE;
+    const msc_result_t r = s->present && s->generation == generation && !s->stuck
+                               ? msc_command_run(s, cdb, cdb_len, data, len)
+                               : MSC_GONE;
     s->busy = false;
     return r;
 }
@@ -483,41 +494,42 @@ static esp_err_t msc_err(msc_result_t r)
 }
 
 /* Asks the stick why the last command failed, and logs it. */
-static void msc_sense(msc_slot_t *s, const char *what)
+static void msc_sense(msc_slot_t *s, uint32_t generation, const char *what)
 {
     uint8_t sense[18] = {0};
     const uint8_t request_sense[6] = {0x03, 0, 0, 0, sizeof sense, 0};
-    if (msc_command(s, request_sense, sizeof request_sense, sense, sizeof sense) == MSC_OK)
+    if (msc_command(s, generation, request_sense, sizeof request_sense, sense, sizeof sense) == MSC_OK)
         printf("usb_msc sense slot=%d after=%s key=%x asc=%02x ascq=%02x\n", (int)(s - msc), what, sense[2] & 0x0f,
                sense[12], sense[13]);
 }
 
-/* Owner task: waits for a stick in `slot`, makes it ready and returns its 512-byte sector
- * count. */
-esp_err_t ruzina_msc_open(uint32_t slot, uint32_t *sectors)
+/* Owner task: waits for a stick in `slot`, makes it ready and returns its generation and
+ * its 512-byte sector count. */
+esp_err_t ruzina_msc_open(uint32_t slot, uint32_t *generation, uint32_t *sectors)
 {
     msc_slot_t *s = msc_slot(slot);
     if (!s) return ESP_ERR_INVALID_ARG;
     while (!msc_ready) vTaskDelay(pdMS_TO_TICKS(100));
     xSemaphoreTake(s->bound, portMAX_DELAY);
+    const uint32_t g = *generation = s->generation;
     uint8_t buffer[36];
     const uint8_t inquiry[6] = {0x12, 0, 0, 0, sizeof buffer, 0};
-    msc_result_t r = msc_command(s, inquiry, sizeof inquiry, buffer, sizeof buffer);
+    msc_result_t r = msc_command(s, g, inquiry, sizeof inquiry, buffer, sizeof buffer);
     if (r != MSC_OK) return msc_err(r);
     printf("usb_msc inquiry slot=%" PRIu32 " type=%02x removable=%u vendor=\"%.8s\" product=\"%.16s\"\n", slot,
            buffer[0] & 0x1f, buffer[1] >> 7, (const char *)buffer + 8, (const char *)buffer + 16);
     /* A stick may need a moment after attach: TEST UNIT READY until it reports ready. */
     const uint8_t ready[6] = {0};
     for (int attempt = 0;; attempt++) {
-        r = msc_command(s, ready, sizeof ready, NULL, 0);
+        r = msc_command(s, g, ready, sizeof ready, NULL, 0);
         if (r == MSC_OK) break;
         if (r == MSC_GONE || attempt >= 20) return msc_err(r);
-        if (r == MSC_FAILED) msc_sense(s, "test_unit_ready");
+        if (r == MSC_FAILED) msc_sense(s, g, "test_unit_ready");
         vTaskDelay(pdMS_TO_TICKS(100));
     }
     uint8_t capacity[8];
     const uint8_t read_capacity[10] = {0x25};
-    r = msc_command(s, read_capacity, sizeof read_capacity, capacity, sizeof capacity);
+    r = msc_command(s, g, read_capacity, sizeof read_capacity, capacity, sizeof capacity);
     if (r != MSC_OK) return msc_err(r);
     const uint32_t last = (uint32_t)capacity[0] << 24 | capacity[1] << 16 | capacity[2] << 8 | capacity[3];
     const uint32_t block = (uint32_t)capacity[4] << 24 | capacity[5] << 16 | capacity[6] << 8 | capacity[7];
@@ -529,9 +541,9 @@ esp_err_t ruzina_msc_open(uint32_t slot, uint32_t *sectors)
     return ESP_OK;
 }
 
-/* Owner task: reads `count` 512-byte sectors from `first` of the slot's stick into `data`,
- * trying again after a failed or recovered attempt. */
-esp_err_t ruzina_msc_read(uint32_t slot, uint32_t first, uint32_t count, uint8_t *data)
+/* Owner task: reads `count` 512-byte sectors from `first` of the stick opened as
+ * `generation` into `data`, trying again after a failed or recovered attempt. */
+esp_err_t ruzina_msc_read(uint32_t slot, uint32_t generation, uint32_t first, uint32_t count, uint8_t *data)
 {
     msc_slot_t *s = msc_slot(slot);
     const uint32_t len = count * 512u;
@@ -541,9 +553,9 @@ esp_err_t ruzina_msc_read(uint32_t slot, uint32_t first, uint32_t count, uint8_t
     msc_result_t r = MSC_RECOVER;
     for (int attempt = 0; attempt < MSC_READ_ATTEMPTS; attempt++) {
         if (attempt) s->retries++;
-        r = msc_command(s, read10, sizeof read10, data, len);
+        r = msc_command(s, generation, read10, sizeof read10, data, len);
         if (r == MSC_OK || r == MSC_GONE) break;
-        if (r == MSC_FAILED) msc_sense(s, "read");
+        if (r == MSC_FAILED) msc_sense(s, generation, "read");
         printf("usb_msc read_retry slot=%" PRIu32 " first=%" PRIu32 " count=%" PRIu32 " attempt=%d result=%d\n",
                slot, first, count, attempt + 1, (int)r);
         fflush(stdout);

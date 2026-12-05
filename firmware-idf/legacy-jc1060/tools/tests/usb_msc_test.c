@@ -210,7 +210,7 @@ int main(void)
     const usb_config_desc_t *desc = (const usb_config_desc_t *)config;
     usb_device_handle_t dev = &fake_device;
     uint8_t data[1024];
-    uint32_t sectors = 0;
+    uint32_t sectors = 0, stick_1 = 0, stick_2 = 0;
     msc_slot_t *const first = &msc[0], *const second = &msc[1];
 
     /* Finding 2: nothing binds before the semaphores exist, every failure point leaves the
@@ -231,15 +231,16 @@ int main(void)
     claim_fails = false;
     assert(msc_bind(dev, desc));
     assert(first->present && first->dev == dev && first->bound->count == 1 && !second->dev);
-    assert(ruzina_msc_present(0) && !ruzina_msc_present(1) && !ruzina_msc_present(2));
-    assert(ruzina_msc_open(0, &sectors) == ESP_OK && sectors == 1001);
-    assert(ruzina_msc_read(0, 0, 2, data) == ESP_OK && stick.reads == 1 && data[1023] == 0x5a);
-    assert(ruzina_msc_read(2, 0, 2, data) == ESP_ERR_INVALID_ARG);
+    assert(ruzina_msc_open(0, &stick_1, &sectors) == ESP_OK && sectors == 1001);
+    assert(ruzina_msc_present(0, stick_1) && !ruzina_msc_present(0, stick_1 + 1));
+    assert(!ruzina_msc_present(1, 0) && !ruzina_msc_present(2, 0));
+    assert(ruzina_msc_read(0, stick_1, 0, 2, data) == ESP_OK && stick.reads == 1 && data[1023] == 0x5a);
+    assert(ruzina_msc_read(2, 0, 0, 2, data) == ESP_ERR_INVALID_ARG);
 
     /* Finding 3: a Reset Recovery whose every step succeeds lets the read try again. */
     stick.reads = 0;
     stick.bad_csw = 1;
-    assert(ruzina_msc_read(0, 0, 2, data) == ESP_OK);
+    assert(ruzina_msc_read(0, stick_1, 0, 2, data) == ESP_OK);
     assert(stick.reads == 2 && first->resets == 1 && !first->stuck);
 
     /* One failed step gives the stick up: the read stops after its first attempt, and
@@ -260,9 +261,9 @@ int main(void)
         stick.stall_clear_out = cases[i].stall_clear_out;
         stick.host_clear_in = cases[i].host_clear_in;
         const int resets = stick.resets;
-        assert(ruzina_msc_read(0, 0, 2, data) == ESP_ERR_NOT_FOUND);
+        assert(ruzina_msc_read(0, stick_1, 0, 2, data) == ESP_ERR_NOT_FOUND);
         assert(stick.reads == 1 && stick.resets == resets + 1 && first->stuck);
-        assert(ruzina_msc_read(0, 0, 2, data) == ESP_ERR_NOT_FOUND);
+        assert(ruzina_msc_read(0, stick_1, 0, 2, data) == ESP_ERR_NOT_FOUND);
         assert(stick.reads == 1 && stick.resets == resets + 1);
         printf("usb_msc_test case=\"%s\" given_up=1\n", cases[i].what);
         first->stuck = false;
@@ -276,15 +277,15 @@ int main(void)
     assert(msc_bind(dev_2, desc) && second->dev == dev_2 && second->present);
     assert(!msc_bind(dev_3, desc) && first->dev == dev && second->dev == dev_2);
     assert(msc_slot_of(dev) == first && msc_slot_of(dev_2) == second && !msc_slot_of(dev_3));
-    assert(ruzina_msc_open(1, &sectors) == ESP_OK && sectors == 1001);
+    assert(ruzina_msc_open(1, &stick_2, &sectors) == ESP_OK && sectors == 1001);
     stick.reads = 0;
-    assert(ruzina_msc_read(1, 0, 2, data) == ESP_OK && stick.reads == 1 && second->commands > 0);
+    assert(ruzina_msc_read(1, stick_2, 0, 2, data) == ESP_OK && stick.reads == 1 && second->commands > 0);
 
     /* USB 1 goes: its handle waits for its command to end, USB 2 stays. A stick plugged
      * in then takes slot 0 again. */
     msc_gone(first);
-    assert(!ruzina_msc_present(0) && ruzina_msc_present(1) && msc_closing());
-    assert(ruzina_msc_read(0, 0, 2, data) == ESP_ERR_NOT_FOUND);
+    assert(!ruzina_msc_present(0, stick_1) && ruzina_msc_present(1, stick_2) && msc_closing());
+    assert(ruzina_msc_read(0, stick_1, 0, 2, data) == ESP_ERR_NOT_FOUND);
     first->busy = true;
     assert(!msc_idle(first));
     first->busy = false;
@@ -292,7 +293,16 @@ int main(void)
     msc_unbind(first);
     assert(!first->dev && !msc_closing() && first->lost && second->dev == dev_2);
     assert(msc_bind(dev_3, desc) && first->dev == dev_3 && first->present);
-    puts("usb_msc_test two_slots=1 third_unused=1 slot_taken_again=1");
+
+    /* The stick that replaced USB 1 is another one: the old session sees its stick gone and
+     * reads nothing from the new one, which opens as a new generation. */
+    stick.reads = 0;
+    assert(!ruzina_msc_present(0, stick_1));
+    assert(ruzina_msc_read(0, stick_1, 0, 2, data) == ESP_ERR_NOT_FOUND && stick.reads == 0);
+    uint32_t stick_3 = 0;
+    assert(ruzina_msc_open(0, &stick_3, &sectors) == ESP_OK && stick_3 != stick_1);
+    assert(ruzina_msc_present(0, stick_3) && ruzina_msc_read(0, stick_3, 0, 2, data) == ESP_OK);
+    puts("usb_msc_test two_slots=1 third_unused=1 slot_taken_again=1 replacement_apart=1");
     puts("usb_msc_test ok");
     return 0;
 }
