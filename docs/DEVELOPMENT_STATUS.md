@@ -1,14 +1,21 @@
 # Current development status
 
-Updated 2026-12-02. This page is the one place that names the board's images; the other
+Updated 2026-12-05. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s257 (version `s257`), in slot ota_0: this branch on main `f5f88d5`
-  (a glyph's edge pixels premultiplied with adds and shifts), the play image recipe,
-  sent from the Web Remote and kept.
+- **On the board:** s262 (app `01e1e68e…`, version `s262`), in slot ota_1: main
+  `1ac216f`, the play image recipe, sent from the Web Remote and kept. On it a load
+  while the other deck plays was measured, and the RTC's battery checked
+  ([review fixes](reviews/2026-12-04-review-fixes.md)).
 - **Before it:**
+  - s258 to s261, the images of the fixes from the outside review of main `52b23ad`
+    (#200 to #203), each checked on the board before its merge: s258 (`01553124…`),
+    s259 (`551db677…`), s260 (`41677079…`), s261 (`8c85ebd0…`)
+    ([review fixes](reviews/2026-12-04-review-fixes.md)).
+  - s257 (`c15ed2bb…`), main `52b23ad` (a glyph's edge pixels premultiplied with adds and
+    shifts).
   - s256p and s255p (profile images of this branch and of main `f5f88d5`, Library page
     turns: lines 15.1 against 16.1 ms).
   - s254f (main `e10cc54` with the brightness cap at 100 %, the load test build).
@@ -74,7 +81,7 @@ documents link here.
   - **s184p, s185p and s186p:** the redesign's frame rate
     ([redesign on the fill gap](reviews/2026-11-22-redesign-on-fill-gap.md)).
 - **Where this comes from:** the dated reviews and the board log in
-  `D:\BoardEvidence\JC1060-20261030-COM3` (`FLX4-DAY.md`), as of 2026-11-27.
+  `D:\BoardEvidence\JC1060-20261030-COM3` (`FLX4-DAY.md`), as of 2026-12-05.
   - This page does not read the flash: what is on the board right now is whatever its
     boot log's app hash says.
   - The handoff lists the older images and where each flash backup is kept.
@@ -99,10 +106,10 @@ them. The owner's listening checks are separate, shorter runs. The
 | Storage and speed | A read-ahead: 8 KiB per stick read, up to 16 sectors from an SD card; QIO 80 MHz flash; 200 MHz PSRAM | [SD reads](reviews/2026-11-04-sd-multisector.md), [flash](reviews/2026-11-04-flash-qio80.md), [PSRAM](reviews/2026-11-04-psram-200m.md) |
 | Seeks | Indexed MP3 seeks, untagged VBR included | [MP3 index](reviews/2026-11-04-mp3-seek-index.md), [VBR](reviews/2026-11-05-untagged-vbr-seek.md) |
 | Long runs | Soaks of 35 to 42 minutes, and 45 minutes of scripted gestures, 0/0 underruns; logs and counters only, nobody listened | [soak](reviews/2026-11-04-soak-autoplay.md), [every control](reviews/2026-11-06-full-control-soak.md), [stick soak](reviews/2026-11-19-stick-soak.md) |
-| Music from a USB stick | exFAT stick behind a hub on the HS port, with the FLX4; MEDIA REMOVED when pulled out, read again from the start when put back, with no restart; no SD card | [stick behind a hub](reviews/2026-11-19-usb-stick-hub.md), [8 KiB reads](reviews/2026-11-19-stick-8k-reads.md), [put back](reviews/2026-11-25-stick-reinsert.md) |
+| Music from a USB stick | exFAT stick behind a hub on the HS port, with the FLX4; MEDIA REMOVED when pulled out, read again from the start when put back, with no restart; no SD card. A track loads onto one deck while the other plays: the decoders stop for at most 326 ms of a 1.49 s reserve, 0/0 underruns over 14 loads (s262). A cluster chain that loops ends in an error | [stick behind a hub](reviews/2026-11-19-usb-stick-hub.md), [8 KiB reads](reviews/2026-11-19-stick-8k-reads.md), [put back](reviews/2026-11-25-stick-reinsert.md), [review fixes](reviews/2026-12-04-review-fixes.md) |
 | Loops and scratch | From a played-audio history, with 5.8 ms crossfades | [loops](reviews/2026-11-05-loops.md), [scratch](reviews/2026-11-05-scratch.md) |
 | Beat FX and Pad FX | In the render graph, Delay and the channel switch included (s203); FX page by touch; the Overview's FX column in the effect's colour | [FX](reviews/2026-11-05-fx.md), [FX by touch](reviews/2026-11-12-fx-touch.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md) |
-| Hot Cues | From Rekordbox, own ones in a flash journal, erased ahead | [Hot Cues](reviews/2026-11-06-hot-cues.md), [erase ahead](reviews/2026-11-13-hot-cue-erase-ahead.md), [page](reviews/2026-11-12-hot-cues-page.md) |
+| Hot Cues | From Rekordbox, own ones in a flash journal, erased ahead; a bank stays queued until the flash holds it, and a failed save is reported | [Hot Cues](reviews/2026-11-06-hot-cues.md), [erase ahead](reviews/2026-11-13-hot-cue-erase-ahead.md), [page](reviews/2026-11-12-hot-cues-page.md), [review fixes](reviews/2026-12-04-review-fixes.md) |
 | Memory cues | Rekordbox memory cues on the lane, the HOT CUES page and the SAMPLER pads | [memory cues](reviews/2026-11-17-memory-cues.md) |
 | FLX4 LEDs | Pad modes, SYNC, PFL, Smart buttons, Beat FX ON | [LEDs](reviews/2026-11-06-controller-leds.md) |
 | SYNC and Quantize | Beat sync, continuous SYNC, Quantize | [beat sync](reviews/2026-11-11-beat-sync.md), [continuous](reviews/2026-11-13-continuous-sync.md), [Quantize](reviews/2026-11-12-quantize.md) |
@@ -115,7 +122,8 @@ them. The owner's listening checks are separate, shorter runs. The
 | Controllers | The FLX4, checked again on every image from s235 to s242 (2026-11-27). DDJ-400, DJ2GO2 Touch, S2 MK3 and Inpulse 500 profiles are chosen by VID:PID; they are untested on this hardware. Audio for the Inpulse 500 (UAC1 at 44.1 kHz with explicit feedback, native headphones) and the S2 MK3 (UAC2 at high speed, clock negotiated, 125 µs packets) is written and host-tested against their captured descriptors, but has not played on this board. When the deck refuses a controller's audio it logs why. The Web Remote's SETUP lists the profiles | [profiles](reviews/2026-11-21-controller-profiles.md), [in SETUP](reviews/2026-11-25-profiles-and-polish.md), [S2 and Inpulse audio](reviews/2026-11-26-s2-inpulse-audio.md) |
 | Boot screen and screensaver | The owner's wordmark with a shine sliding across it; the screensaver on black with one of the owner's sayings each minute; a press only wakes it | [screensaver](reviews/2026-11-21-screensaver.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Wi-Fi and Web Remote | The deck's own network (C6 via ESP-Hosted, 2.12.11 on both sides since s244). A console page that works upright and sideways: overviews, meters, Hot Cues 1–8, EQ knobs, mixer, library, four connections, soft takeover; a SETUP view for the deck's settings and information, the network's password, the controller profiles and firmware updates | [network](reviews/2026-11-15-wifi-in-the-deck-image.md), [takeover](reviews/2026-11-15-fader-takeover.md), [connections](reviews/2026-11-16-web-connections.md), [console](reviews/2026-11-22-web-remote-console.md), [SETUP](reviews/2026-11-25-web-remote-setup.md), [password](reviews/2026-11-25-web-remote-network.md) |
-| Firmware updates | A `.ddjota` bundle signed with the owner's Ruzina key (`ruz-001`), sent from SETUP into the app slot the deck is not running (two 6 MiB slots); kept once its Web Remote listens again, else the bootloader goes back. Upload, keep and rollback tried on s210 to s213; UPDATING FIRMWARE stands still on screen while the slot is written | [OTA](reviews/2026-11-25-web-remote-ota.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
+| Clock (RTC) | The Epson RX8025T at 0x32 on I2C0, the touch panel's bus, with a CR1220 backup battery since 2026-12-05: it keeps the time switched off (`vlf=0 valid=1`). The deck sets its clock from it at start; the Web Remote's page sends its own time when the deck's is unset or more than 5 s off, SETUP shows it, and the Wi-Fi report (every 30 s) ends in `clock=` with the time in UTC, or `none` | [review fixes](reviews/2026-12-04-review-fixes.md) |
+| Firmware updates | A `.ddjota` bundle signed with the owner's Ruzina key (`ruz-001`), sent from SETUP into the app slot the deck is not running (two 6 MiB slots); kept once its Web Remote listens again, else the bootloader goes back. Upload, keep and rollback tried on s210 to s213; UPDATING FIRMWARE stands still on screen while the slot is written. Since s260 an update holds the decks, a second upload at once is refused, and the restart waits for the install's answer | [OTA](reviews/2026-11-25-web-remote-ota.md), [GUI pass](reviews/2026-11-26-gui-pass.md), [review fixes](reviews/2026-12-04-review-fixes.md) |
 
 ## Still to come
 
@@ -152,11 +160,6 @@ them. The owner's listening checks are separate, shorter runs. The
      (`main/usb_msc.inc` binds one device). Needed: a second MSC device, two catalogs, a
      source choice in the Library (USB 1 / USB 2, as on a CDJ), loads from either, and one
      stick pulled out while the other plays. Several PRs.
-- **The RTC:** the Epson RX8025T answers at 0x32 on I2C0, the touch panel's bus (s248). The
-  deck reads it at start (`main/rtc.c`) and sets the system clock from a valid time. With
-  no backup battery it loses the time at power-off (`vlf=1`). Since s249 the Web Remote's
-  page sends its own clock when the deck's is unset or more than 5 s off, and SETUP shows
-  it; after a warm restart the RTC gave it back (`vlf=0 valid=1`). Since s250 the Wi-Fi report (every 30 s) ends in `clock=` with the time in UTC, or `none`.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
 - **Other controllers on hardware:**
   - **Inpulse 500:** directly on the HS port, with no hub, since esp-usb has no
