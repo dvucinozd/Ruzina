@@ -501,12 +501,19 @@ finish:
         fflush(stdout);
         goto session;
     }
-    /* USB 1's stick went: once this session's client has stopped, wait for one put back
-     * (it may already be there) and read it from the start. A stick still there (a client
-     * that stopped by itself, or one this firmware cannot read) is left as before. */
-    if(bounce && !ruzina_msc_present(source,stick)) {
+    /* USB 1's session ended: once its client has stopped, wait for a stick put back (it may
+     * already be there) and read it from the start. A stick still there (a read that
+     * failed before its removal was seen, a client that stopped by itself, or a stick this
+     * firmware cannot read) is waited out first: the next one is read afresh. */
+    if(bounce) {
         while(client_started && !atomic_load_explicit(&stop_requested,memory_order_acquire))
             ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(100));
+        if(ruzina_msc_present(source,stick)) {
+            printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=AFTER_REMOVAL\n",esp_err_to_name(err),reads);
+            fflush(stdout);
+            LOAD_NOTE("Stick failed - pull it out");
+            while(ruzina_msc_present(source,stick)) vTaskDelay(pdMS_TO_TICKS(200));
+        }
         printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=WAITING\n",esp_err_to_name(err),reads);
         fflush(stdout);
         LOAD_NOTE("Stick removed - put it back");

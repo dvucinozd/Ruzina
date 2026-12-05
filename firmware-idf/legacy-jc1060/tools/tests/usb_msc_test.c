@@ -1,6 +1,7 @@
 /* Compile the stick's actual driver (main/usb_msc.inc) against a fake Bulk-Only stick and
  * inject its faults: the bind's failure points, and each step of Reset Recovery. Then two
- * sticks in their slots, a third left unused, and a slot freed and taken again. */
+ * sticks in their slots, a third left unused, and a slot freed and taken again: after a
+ * stick given up with no restart, and after a transfer left in flight with one. */
 #include <assert.h>
 #include <inttypes.h>
 #include <stdatomic.h>
@@ -19,7 +20,9 @@ typedef int esp_err_t;
 #define ESP_ERR_NOT_FOUND 0x105
 #define ESP_ERR_NOT_SUPPORTED 0x106
 static const char *esp_err_to_name(esp_err_t err) { return err == ESP_OK ? "ESP_OK" : "ESP_FAIL"; }
-static void esp_restart(void) { assert(!"no restart in these tests"); }
+/* Counted, not done: only a slot whose transfer may still be in flight restarts. */
+static int restarts;
+static void esp_restart(void) { restarts++; }
 
 typedef unsigned TickType_t;
 #define pdMS_TO_TICKS(ms) ((TickType_t)(ms))
@@ -302,7 +305,29 @@ int main(void)
     uint32_t stick_3 = 0;
     assert(ruzina_msc_open(0, &stick_3, &sectors) == ESP_OK && stick_3 != stick_1);
     assert(ruzina_msc_present(0, stick_3) && ruzina_msc_read(0, stick_3, 0, 2, data) == ESP_OK);
-    puts("usb_msc_test two_slots=1 third_unused=1 slot_taken_again=1 replacement_apart=1");
+
+    /* A stick given up after a failed recovery (pulled out during a read, s265) goes, and the
+     * next one in its slot binds and reads with no restart. */
+    stick.bad_csw = 1;
+    stick.stall_reset = true;
+    assert(ruzina_msc_read(0, stick_3, 0, 2, data) == ESP_ERR_NOT_FOUND);
+    assert(first->stuck && !first->in_flight);
+    stick.stall_reset = false;
+    msc_gone(first);
+    msc_unbind(first);
+    assert(msc_bind(dev, desc) && first->dev == dev && !first->stuck && restarts == 0);
+    uint32_t stick_4 = 0;
+    assert(ruzina_msc_open(0, &stick_4, &sectors) == ESP_OK && stick_4 != stick_3);
+    assert(ruzina_msc_read(0, stick_4, 0, 2, data) == ESP_OK && ruzina_msc_present(1, stick_2));
+
+    /* A slot whose transfer may still be in flight cannot take the next stick: the app
+     * restarts, and USB 2 alone never does. */
+    first->stuck = first->in_flight = true;
+    msc_gone(first);
+    msc_unbind(first);
+    assert(restarts == 0);
+    assert(msc_bind(dev_3, desc) && restarts == 1);
+    puts("usb_msc_test two_slots=1 third_unused=1 slot_taken_again=1 replacement_apart=1 given_up_rebinds=1 in_flight_restarts=1");
     puts("usb_msc_test ok");
     return 0;
 }

@@ -21,8 +21,8 @@
  *   class Bulk-Only Mass Storage Reset, then clear both bulk halts);
  * - a failed READ (status 1): REQUEST SENSE, then the read is tried again.
  * A read is tried 3 times before the owner stops. It is tried again only after a Reset
- * Recovery whose every step succeeded: a recovery that fails gives the stick up, as a
- * transfer stuck in flight does.
+ * Recovery whose every step succeeded: a recovery that fails gives the stick up (`stuck`)
+ * until it is unplugged; the next stick in its slot is read from the start.
  *
  * Each slot's two semaphores are static and made before the client task starts
  * (msc_init), so neither task ever sees one missing.
@@ -34,9 +34,11 @@
  *
  * A transfer is never submitted again while it may still be in flight. EP0 has no cancel
  * in this host library, so a control request that times out, or a bulk transfer still
- * running after its cancel, leaves the slot given up (`stuck`) until its stick is
- * unplugged and the app restarts. Each completion wakes only the wait for its own
- * transfer, in its own slot. */
+ * running after its cancel, gives the stick up and leaves the slot's transfers unusable
+ * (`in_flight`): a stick that would take that slot restarts the app. A stick pulled out
+ * during a read usually ends in a failed recovery instead, with every transfer ended, and
+ * needs no restart. Each completion wakes only the wait for its own transfer, in its own
+ * slot. */
 #include <string.h>
 #include "esp_system.h"
 #include "freertos/semphr.h"
@@ -86,9 +88,12 @@ typedef struct {
     _Atomic bool busy;
     /* Set by the client task: the stick went, and its handle waits to close (msc_idle). */
     bool gone;
-    /* A transfer may still be in flight after a timeout, or Reset Recovery failed: the
-     * stick is given up. */
+    /* The stick is given up: Reset Recovery failed, or a transfer may still be in flight.
+     * Nothing more goes to it; the next stick bound to the slot starts afresh. */
     bool stuck;
+    /* A transfer did not end after its timeout (and its cancel, on a bulk endpoint): the
+     * slot's transfers cannot be used again in this run. */
+    bool in_flight;
     /* The transfer the owner waits for; another one's completion does not wake it. */
     usb_transfer_t *_Atomic awaited;
     /* A stick went away from this slot in this run. */
@@ -214,23 +219,22 @@ static bool msc_bind(usb_device_handle_t dev, const usb_config_desc_t *config)
     uint8_t interface = 0, in = 0, out = 0;
     uint16_t mps = 0;
     if (!msc_find(config, &interface, &in, &out, &mps)) return false;
-    /* A stick put back is read from the start by its slot's next media session (s201p);
-     * before, it restarted the app. A slot given up with a transfer still in flight cannot
-     * reuse its transfers, so a stick plugged in while one is still restarts the app,
-     * which reads every stick from the start. A restart is no harsher than a power cut,
-     * which the settings and Hot Cue stores take. */
-    for (int i = 0; i < MSC_SLOTS; i++)
-        if (msc[i].lost && msc[i].stuck) {
-            printf("usb_msc reinserted slot=%d restart=YES\n", i);
-            fflush(stdout);
-            vTaskDelay(pdMS_TO_TICKS(100));
-            esp_restart();
-        }
     if (!msc_ready) return false;
     msc_slot_t *s = NULL;
     for (int i = 0; i < MSC_SLOTS && !s; i++)
         if (!msc[i].dev) s = &msc[i];
     if (!s) return false;
+    /* A stick put back is read from the start by its slot's next media session (s201p),
+     * even one given up after a failed recovery (s265: pulled out during a read). Only a
+     * slot whose transfer may still be in flight cannot take it: its transfers cannot be
+     * reused, so the app restarts and reads every stick from the start. A restart is no
+     * harsher than a power cut, which the settings and Hot Cue stores take. */
+    if (s->in_flight) {
+        printf("usb_msc reinserted slot=%d restart=YES\n", (int)(s - msc));
+        fflush(stdout);
+        vTaskDelay(pdMS_TO_TICKS(100));
+        esp_restart();
+    }
     if (!s->transfer && usb_host_transfer_alloc(MSC_MAX_DATA_BYTES, 0, &s->transfer) != ESP_OK) return false;
     if (!s->control_transfer &&
         usb_host_transfer_alloc(sizeof(usb_setup_packet_t), 0, &s->control_transfer) != ESP_OK)
@@ -246,6 +250,7 @@ static bool msc_bind(usb_device_handle_t dev, const usb_config_desc_t *config)
     s->out = out;
     s->mps_in = mps;
     s->generation++;
+    s->stuck = false;
     s->present = true;
     printf("usb_msc bound slot=%d interface=%u in=%02x out=%02x mps=%u again=%d\n", (int)(s - msc), interface, in,
            out, mps, (int)s->lost);
@@ -299,6 +304,7 @@ static msc_result_t msc_submit_wait(msc_slot_t *s, usb_transfer_t *t)
     s->awaited = NULL;
     if (!ended) {
         s->stuck = true;
+        s->in_flight = true;
         printf("usb_msc stuck slot=%d endpoint=%02x present=%d reinsert=APP_RESTART_REQUIRED\n", (int)(s - msc),
                endpoint, (int)s->present);
         fflush(stdout);
@@ -461,7 +467,7 @@ static msc_result_t msc_command_run(msc_slot_t *s, const uint8_t *cdb, uint8_t c
             r = MSC_GONE;
         } else if (recovered != MSC_OK) {
             s->stuck = true;
-            printf("usb_msc recovery_failed slot=%d reinsert=APP_RESTART_REQUIRED\n", (int)(s - msc));
+            printf("usb_msc recovery_failed slot=%d reinsert=AFTER_REMOVAL\n", (int)(s - msc));
             fflush(stdout);
             r = MSC_GONE;
         }
