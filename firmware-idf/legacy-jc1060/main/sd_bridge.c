@@ -26,20 +26,25 @@
 #define ACTIVITY(which, running) ((void)0)
 #endif
 
-/* Task-only C ABI: Rust layouts, futures, tickets and buffers never cross it. */
-extern int32_t ruzina_legacy_bridge_init(uint32_t sectors);
-extern int32_t ruzina_legacy_bridge_take(uint32_t *first, uint32_t *count);
-extern int32_t ruzina_legacy_bridge_complete(int32_t status, const uint8_t *data, uint32_t bytes);
-extern int32_t ruzina_legacy_bridge_invalidate(void);
+/* Task-only C ABI: Rust layouts, futures, tickets and buffers never cross it. Each media
+ * source has its own queue in Rust and its own owner task here. */
+extern int32_t ruzina_legacy_bridge_init(uint32_t source, uint32_t sectors);
+extern int32_t ruzina_legacy_bridge_take(uint32_t source, uint32_t *first, uint32_t *count);
+extern int32_t ruzina_legacy_bridge_complete(uint32_t source, int32_t status, const uint8_t *data, uint32_t bytes);
+extern int32_t ruzina_legacy_bridge_invalidate(uint32_t source);
 extern int32_t ruzina_legacy_bridge_run(void);
+/* The media sources: 0 is USB 1 (or the SD card), 1 is USB 2. The client task reads
+ * source 0 only, until the decks read their own; nothing reads USB 2 yet. */
+#define MEDIA_SOURCE 0u
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-/* usb_msc.inc (USB host client): the sticks behind a hub on the HS port, each in its slot,
- * read on its owner task. The media sessions read slot 0 (USB 1); slot 1 (USB 2) is only
- * opened and reported so far (second_stick). */
+#define MEDIA_SOURCES 2u
+/* usb_msc.inc (USB host client): the sticks behind a hub on the HS port, each in its slot
+ * (slot n is source n), read on its owner task. */
 extern esp_err_t ruzina_msc_open(uint32_t slot, uint32_t *generation, uint32_t *sectors);
 extern esp_err_t ruzina_msc_read(uint32_t slot, uint32_t generation, uint32_t first, uint32_t count, uint8_t *data);
 extern bool ruzina_msc_present(uint32_t slot, uint32_t generation);
-#define MEDIA_SLOT 0u
+#else
+#define MEDIA_SOURCES 1u
 #endif
 #if CONFIG_RUZINA_SD_RUST_LOAD
 extern int32_t ruzina_legacy_load_run(void);
@@ -48,17 +53,21 @@ extern int32_t ruzina_legacy_exfat_run(void);
 #endif
 
 static portMUX_TYPE bridge_mux = portMUX_INITIALIZER_UNLOCKED;
-static TaskHandle_t worker_task, client_task;
+/* Each source's owner task, set before its first medium is ready (and so before any
+ * request can name it). */
+static TaskHandle_t worker_task[MEDIA_SOURCES], client_task;
+/* The client stopped: source 0's session ends. */
 static atomic_bool stop_requested;
 #if !CONFIG_RUZINA_MEDIA_USB_STICK
 static esp_err_t (*host_transaction)(int, sdmmc_command_t *);
 #endif
-static uint32_t reads, sectors_read, denied_commands;
+static uint32_t denied_commands;
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-/* A stick put back: the owner starts each media session after the first on the client,
- * which waits here once its last one has stopped. */
+/* A stick put back in USB 1: its owner starts each media session after the first on the
+ * client, which waits here once its last one has stopped. */
 static StaticSemaphore_t session_storage;
 static SemaphoreHandle_t session_ready;
+static bool client_started;
 #endif
 
 /* Whether media put back are read again without an app restart: a USB stick is (the
@@ -71,9 +80,6 @@ bool ruzina_media_reinsertable(void)
     return false;
 #endif
 }
-static uint64_t read_us_sum;
-static uint32_t read_us_max;
-
 /* One request carries up to 16 sectors (8 KiB, Rust's read-ahead line). */
 #define BRIDGE_MAX_SECTORS 16u
 #define BRIDGE_BOUNCE_BYTES (BRIDGE_MAX_SECTORS*512u)
@@ -130,7 +136,10 @@ int32_t ruzina_bridge_settings_erase_sector(uint32_t offset)
 #endif
 void ruzina_bridge_lock(void) { portENTER_CRITICAL(&bridge_mux); }
 void ruzina_bridge_unlock(void) { portEXIT_CRITICAL(&bridge_mux); }
-void ruzina_bridge_notify_worker(void) { xTaskNotifyGive(worker_task); }
+void ruzina_bridge_notify_worker(uint32_t source)
+{
+    if(source<MEDIA_SOURCES && worker_task[source]) xTaskNotifyGive(worker_task[source]);
+}
 void ruzina_bridge_notify_client(void) { xTaskNotifyGive(client_task); }
 void ruzina_bridge_wait_client(void)
 {
@@ -284,9 +293,9 @@ static void client(void *unused)
 #else
         int32_t result=ruzina_legacy_bridge_run();
 #endif
-        (void)ruzina_legacy_bridge_invalidate();
+        (void)ruzina_legacy_bridge_invalidate(MEDIA_SOURCE);
         atomic_store_explicit(&stop_requested,true,memory_order_release);
-        ruzina_bridge_notify_worker();
+        ruzina_bridge_notify_worker(MEDIA_SOURCE);
         printf("rust_sd_client=STOPPED result=%" PRId32 " pending_drain=OWNER\n",result);
         fflush(stdout);
         LOAD_NOTE("Load stopped");
@@ -299,18 +308,56 @@ static void client(void *unused)
     }
 }
 
-static void owner(void *unused)
+/* The client task, which reads source 0: started with the first medium there and handed
+ * each one after it (a stick put back in USB 1). */
+static esp_err_t start_client(void)
 {
-    (void)unused;
-    worker_task=xTaskGetCurrentTaskHandle();
+#if CONFIG_RUZINA_SD_RUST_LOAD
+    /* The Rust allocator has no internal fallback: refuse to start without PSRAM. */
+    if(!esp_psram_is_initialized()) return ESP_ERR_INVALID_STATE;
+    printf("S6_RUST_LOAD psram_bytes=%u psram_free=%u internal_free=%u\n",(unsigned)esp_psram_get_size(),
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+#if CONFIG_RUZINA_DECK_PLAY
+    /* The deck decoders run on this task: nanomp3 builds its 24 KiB state
+     * by value, several frames under the load run (build: load-run-stack.log). */
+    const uint32_t client_stack=98304;
+#else
+    const uint32_t client_stack=49152;
+#endif
+#elif CONFIG_RUZINA_SD_RUST_EXFAT
+    const uint32_t client_stack=32768;
+#else
+    const uint32_t client_stack=16384;
+#endif
+#if CONFIG_RUZINA_MEDIA_USB_STICK
+    if(client_started) {
+        xSemaphoreGive(session_ready);
+        return ESP_OK;
+    }
+#endif
+    if(xTaskCreatePinnedToCore(client,"sd_rust_client",client_stack,NULL,3,NULL,1)!=pdPASS) return ESP_ERR_NO_MEM;
+#if CONFIG_RUZINA_MEDIA_USB_STICK
+    client_started=true;
+#endif
+    return ESP_OK;
+}
+
+/* A media source's owner (`arg` is the source): makes its medium ready, then reads what
+ * the client asks of it, one request at a time, until the medium goes. */
+static void owner(void *arg)
+{
+    const uint32_t source=(uint32_t)(uintptr_t)arg;
+    worker_task[source]=xTaskGetCurrentTaskHandle();
     uint8_t *bounce=NULL;
     esp_err_t err;
+    /* This source's reads; each one's time, the sum and the longest since the last report. */
+    uint32_t reads=0,sectors_read=0,read_us_max=0;
+    uint64_t read_us_sum=0;
 #if CONFIG_RUZINA_MEDIA_USB_STICK
     /* The USB transfer has its own DMA buffer; this one only receives the copy. */
     bounce=heap_caps_malloc(BRIDGE_BOUNCE_BYTES,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
     if(!bounce) {err=ESP_ERR_NO_MEM;goto finish;}
-    session_ready=xSemaphoreCreateBinaryStatic(&session_storage);
-    bool client_started=false;
     /* The session's stick: its slot's generation when it was opened. A stick unplugged
      * and replaced is another one, and ends the session. */
     uint32_t capacity=0,stick=0;
@@ -318,10 +365,18 @@ static void owner(void *unused)
 session:
     /* The media come from the stick: wait for it, make it ready, read its size. */
     capacity=0;
-    err=ruzina_msc_open(MEDIA_SLOT,&stick,&capacity); if(err!=ESP_OK) goto finish;
-    if(ruzina_legacy_bridge_init(capacity)!=0) {err=ESP_ERR_INVALID_STATE;goto finish;}
-    printf("S6_RUST_USB_STICK sectors=%" PRIu32 " sector_bytes=512 max_sectors=%u readonly=1\n",
-           capacity,BRIDGE_MAX_SECTORS);
+    err=ruzina_msc_open(source,&stick,&capacity); if(err!=ESP_OK) goto finish;
+    if(ruzina_legacy_bridge_init(source,capacity)!=0) {err=ESP_ERR_INVALID_STATE;goto finish;}
+    printf("S6_RUST_USB_STICK sectors=%" PRIu32 " sector_bytes=512 max_sectors=%u readonly=1 source=%" PRIu32 "\n",
+           capacity,BRIDGE_MAX_SECTORS,source);
+    if(source!=MEDIA_SOURCE) {
+        /* Nothing reads USB 2 yet: its first sector shows that the stick reads. */
+        err=ruzina_msc_read(source,stick,0,1,bounce);
+        printf("usb_msc second_stick read=%s boot_signature=%02x%02x\n",esp_err_to_name(err),
+               err==ESP_OK?bounce[510]:0u,err==ESP_OK?bounce[511]:0u);
+        fflush(stdout);
+        if(err!=ESP_OK) goto finish;
+    }
 #else
     sdmmc_card_t card;
     sd_pwr_ctrl_handle_t power=NULL;
@@ -368,49 +423,26 @@ session:
     bounce=heap_caps_malloc(BRIDGE_BOUNCE_BYTES,MALLOC_CAP_INTERNAL|MALLOC_CAP_DMA|MALLOC_CAP_CACHE_ALIGNED);
     if(!bounce) {err=ESP_ERR_NO_MEM;goto finish;}
     if(!card.host.check_buffer_alignment(card.host.slot,bounce,512)) {err=ESP_ERR_INVALID_STATE;goto finish;}
-    if(ruzina_legacy_bridge_init(card.csd.capacity)!=0) {err=ESP_ERR_INVALID_STATE;goto finish;}
+    if(ruzina_legacy_bridge_init(source,card.csd.capacity)!=0) {err=ESP_ERR_INVALID_STATE;goto finish;}
     printf("S6_RUST_SD_BRIDGE sectors=%" PRIu32 " sector_bytes=512 max_khz=%d real_khz=%d width=4 ldo=4 bounce_bytes=%u dma_direct=1 max_sectors=%u readonly=1 attempts=%d\n",
            (uint32_t)card.csd.capacity,host.max_freq_khz,card.real_freq_khz,BRIDGE_BOUNCE_BYTES,
            BRIDGE_MAX_SECTORS,attempts);
     const uint32_t capacity=(uint32_t)card.csd.capacity;
 #endif
-#if CONFIG_RUZINA_SD_RUST_LOAD
-    /* The Rust allocator has no internal fallback: refuse to start without PSRAM. */
-    if(!esp_psram_is_initialized()) {err=ESP_ERR_INVALID_STATE;goto finish;}
-    printf("S6_RUST_LOAD psram_bytes=%u psram_free=%u internal_free=%u\n",(unsigned)esp_psram_get_size(),
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
-#if CONFIG_RUZINA_DECK_PLAY
-    /* The deck decoders run on this task: nanomp3 builds its 24 KiB state
-     * by value, several frames under the load run (build: load-run-stack.log). */
-    const uint32_t client_stack=98304;
-#else
-    const uint32_t client_stack=49152;
-#endif
-#elif CONFIG_RUZINA_SD_RUST_EXFAT
-    const uint32_t client_stack=32768;
-#else
-    const uint32_t client_stack=16384;
-#endif
-#if CONFIG_RUZINA_MEDIA_USB_STICK
-    if(client_started) {
-        xSemaphoreGive(session_ready);
-    } else {
-        if(xTaskCreatePinnedToCore(client,"sd_rust_client",client_stack,NULL,3,NULL,1)!=pdPASS) {err=ESP_ERR_NO_MEM;goto finish;}
-        client_started=true;
+    if(source==MEDIA_SOURCE) {
+        err=start_client();
+        if(err!=ESP_OK) goto finish;
     }
-#else
-    if(xTaskCreatePinnedToCore(client,"sd_rust_client",client_stack,NULL,3,NULL,1)!=pdPASS) {err=ESP_ERR_NO_MEM;goto finish;}
-#endif
     for(;;) {
         ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(1000));
-        if(atomic_load_explicit(&stop_requested,memory_order_acquire)) {err=ESP_FAIL;break;}
+        /* The client reads source 0 only: its stop ends that session alone. */
+        if(source==MEDIA_SOURCE && atomic_load_explicit(&stop_requested,memory_order_acquire)) {err=ESP_FAIL;break;}
         uint32_t first=0,count=0;
-        int32_t taken=ruzina_legacy_bridge_take(&first,&count);
+        int32_t taken=ruzina_legacy_bridge_take(source,&first,&count);
         if(taken<0) {err=ESP_ERR_INVALID_STATE;break;}
         if(!taken) {
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-            err=ruzina_msc_present(MEDIA_SLOT,stick)?ESP_OK:ESP_ERR_NOT_FOUND;
+            err=ruzina_msc_present(source,stick)?ESP_OK:ESP_ERR_NOT_FOUND;
 #else
             err=sdmmc_get_status(&card);
 #endif
@@ -423,7 +455,7 @@ session:
         ACTIVITY(UAC_ACTIVITY_STICK, true);
         if(count==0 || count>BRIDGE_MAX_SECTORS || first>=capacity || count>capacity-first) err=ESP_ERR_INVALID_ARG;
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-        else { reads++;sectors_read+=count;err=ruzina_msc_read(MEDIA_SLOT,stick,first,count,bounce); }
+        else { reads++;sectors_read+=count;err=ruzina_msc_read(source,stick,first,count,bounce); }
 #else
         else { reads++;sectors_read+=count;err=sdmmc_read_sectors(&card,bounce,first,count); }
 #endif
@@ -434,14 +466,14 @@ session:
         if(read_us>read_us_max) read_us_max=read_us;
         /* sdmmc_read_sectors is synchronous: transfer has ended on return. Rust
          * copies exactly count*512 bytes, outside its state critical section. */
-        int32_t completed=ruzina_legacy_bridge_complete(err,err==ESP_OK?bounce:NULL,err==ESP_OK?count*512u:0);
+        int32_t completed=ruzina_legacy_bridge_complete(source,err,err==ESP_OK?bounce:NULL,err==ESP_OK?count*512u:0);
         ACTIVITY(UAC_ACTIVITY_STICK, false);
         if(completed!=0) {err=ESP_ERR_INVALID_STATE;break;}
         if(err!=ESP_OK) break;
         if(reads%80==0) {
-            printf("rust_sd_owner reads=%" PRIu32 " sectors=%" PRIu32 " denied_commands=%" PRIu32 " stack_free=%u read_avg_us=%" PRIu32 " read_max_us=%" PRIu32 "\n",
+            printf("rust_sd_owner reads=%" PRIu32 " sectors=%" PRIu32 " denied_commands=%" PRIu32 " stack_free=%u read_avg_us=%" PRIu32 " read_max_us=%" PRIu32 " source=%" PRIu32 "\n",
                    reads,sectors_read,denied_commands,(unsigned)uxTaskGetStackHighWaterMark(NULL),
-                   (uint32_t)(read_us_sum/80),read_us_max);
+                   (uint32_t)(read_us_sum/80),read_us_max,source);
             fflush(stdout);
             read_us_sum=0;
             read_us_max=0;
@@ -450,8 +482,8 @@ session:
 finish:
     /* Never free DMA/card memory while a request could still be active. An ABI
      * invariant failure holds hardware for recovery rather than risking UAF. */
-    if(!ruzina_legacy_bridge_invalidate()) {
-        printf("rust_sd_owner=FAULT_HELD_NO_TEARDOWN error=%s\n",esp_err_to_name(err));
+    if(ruzina_legacy_bridge_invalidate(source)!=1) {
+        printf("rust_sd_owner=FAULT_HELD_NO_TEARDOWN error=%s source=%" PRIu32 "\n",esp_err_to_name(err),source);
         fflush(stdout);vTaskSuspend(NULL);
     }
 #if !CONFIG_RUZINA_MEDIA_USB_STICK
@@ -461,10 +493,18 @@ finish:
     if(power) sd_pwr_ctrl_del_on_chip_ldo(power);
 #endif
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-    /* The stick went: once this session's client has stopped, wait for one put back (it may
-     * already be there) and read it from the start. A stick still there (a client that
-     * stopped by itself, or one this firmware cannot read) is left as before. */
-    if(bounce && !ruzina_msc_present(MEDIA_SLOT,stick)) {
+    /* USB 2 has no client to wait for: the next stick there (opening waits for one to
+     * bind, so a stick that stays but cannot be read waits until it is put back). */
+    if(bounce && source!=MEDIA_SOURCE) {
+        printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=WAITING source=%" PRIu32 "\n",
+               esp_err_to_name(err),reads,source);
+        fflush(stdout);
+        goto session;
+    }
+    /* USB 1's stick went: once this session's client has stopped, wait for one put back
+     * (it may already be there) and read it from the start. A stick still there (a client
+     * that stopped by itself, or one this firmware cannot read) is left as before. */
+    if(bounce && !ruzina_msc_present(source,stick)) {
         while(client_started && !atomic_load_explicit(&stop_requested,memory_order_acquire))
             ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(100));
         printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=WAITING\n",esp_err_to_name(err),reads);
@@ -475,38 +515,21 @@ finish:
     }
 #endif
     heap_caps_free(bounce);
-    printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " denied_commands=%" PRIu32 " reinsert=APP_RESTART_REQUIRED\n",
-           esp_err_to_name(err),reads,denied_commands);
+    printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " denied_commands=%" PRIu32 " reinsert=APP_RESTART_REQUIRED source=%" PRIu32 "\n",
+           esp_err_to_name(err),reads,denied_commands,source);
     fflush(stdout);
     LOAD_NOTE("SD stopped - insert card and restart");
     /* Keep task handle valid for any outstanding static notification. */
     vTaskSuspend(NULL);
 }
 
-#if CONFIG_RUZINA_MEDIA_USB_STICK
-/* USB 2 (slot 1), until its media sessions come: each stick there is opened (inquiry,
- * ready, capacity) and reported, then waited on until it goes. Nothing reads it. */
-static void second_stick(void *unused)
-{
-    (void)unused;
-    for(;;) {
-        uint32_t sectors=0,stick=0;
-        const esp_err_t err=ruzina_msc_open(1,&stick,&sectors);
-        printf("usb_msc second_stick open=%s sectors=%" PRIu32 "\n",esp_err_to_name(err),sectors);
-        fflush(stdout);
-        /* Until this stick goes, even if another takes the slot at once. */
-        while(ruzina_msc_present(1,stick)) vTaskDelay(pdMS_TO_TICKS(500));
-        printf("usb_msc second_stick gone\n");
-        fflush(stdout);
-    }
-}
-#endif
-
 esp_err_t ruzina_sd_bridge_start(void)
 {
     atomic_store_explicit(&stop_requested,false,memory_order_relaxed);
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-    if(xTaskCreatePinnedToCore(second_stick,"usb_stick_2",4096,NULL,4,NULL,0)!=pdPASS) return ESP_ERR_NO_MEM;
+    session_ready=xSemaphoreCreateBinaryStatic(&session_storage);
+    /* USB 2's owner: same stack and priority as USB 1's, its own 8 KiB copy buffer. */
+    if(xTaskCreatePinnedToCore(owner,"usb_owner_2",8192,(void *)(uintptr_t)1,4,NULL,0)!=pdPASS) return ESP_ERR_NO_MEM;
 #endif
-    return xTaskCreatePinnedToCore(owner,"sd_rust_owner",8192,NULL,4,NULL,0)==pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+    return xTaskCreatePinnedToCore(owner,"sd_rust_owner",8192,(void *)(uintptr_t)MEDIA_SOURCE,4,NULL,0)==pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

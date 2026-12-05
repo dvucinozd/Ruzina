@@ -160,10 +160,13 @@ them. The owner's listening checks are separate, shorter runs. The
      powered hub (it puts no 5 V back on its USB-C, measured 2026-12-05). The sticks must
      be high-speed: a full-speed one behind the hub has no transaction translator. In
      order, one PR each:
-     1. Two slots in `main/usb_msc.inc`: each stick its own device, transfers and
-        semaphores, the first plugged in USB 1; a stick never taken as the controller.
-        USB 2 is only opened and reported.
-     2. A transport per source: an owner task and a read queue for each slot.
+     1. Done in #206: two slots in `main/usb_msc.inc`, each stick its own device,
+        transfers and semaphores, the first plugged in USB 1; a stick never taken as the
+        controller. A USB 3 stick behind the hub needs 100 ms after its port reset
+        (`CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS`); at the default 30 ms it
+        failed to enumerate.
+     2. A transport per source: an owner task and a read queue for each slot. USB 2 is
+        read once (its first sector) and is otherwise left alone.
      3. A mount and a Rekordbox catalog per source; each deck decodes from its own
         track's stick, and a stick pulled out stops only the decks playing from it.
      4. The screen's Library: USB 1 / USB 2, as on a CDJ, with each stick's playlists.

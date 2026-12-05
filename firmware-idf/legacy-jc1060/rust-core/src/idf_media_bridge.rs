@@ -30,16 +30,21 @@ struct State {
     copying: bool,
     waker: Option<Waker>,
 }
-struct Shared(UnsafeCell<Option<State>>);
+/// The media sources, each with its own queue, binding and C owner task: 0 is USB 1
+/// (or the SD card), 1 is USB 2. One client task reads them all.
+pub(crate) const SOURCES: usize = 2;
+/// The source the decks and the catalog read, until each deck reads its own.
+const MEDIA: usize = 0;
+struct Shared(UnsafeCell<[Option<State>; SOURCES]>);
 // SAFETY: all accesses use the same C portMUX critical section. Only task
 // context may call these exports. The static storage outlives every request.
 unsafe impl Sync for Shared {}
-static SHARED: Shared = Shared(UnsafeCell::new(None));
+static SHARED: Shared = Shared(UnsafeCell::new([None, None]));
 
 unsafe extern "C" {
     fn ruzina_bridge_lock();
     fn ruzina_bridge_unlock();
-    fn ruzina_bridge_notify_worker();
+    fn ruzina_bridge_notify_worker(source: u32);
     fn ruzina_bridge_notify_client();
     fn ruzina_bridge_wait_client();
     fn ruzina_bridge_delay();
@@ -53,19 +58,30 @@ impl Drop for Guard {
         unsafe { ruzina_bridge_unlock() }
     }
 }
-fn with_state<R>(f: impl FnOnce(&mut Option<State>) -> R) -> R {
+/// One source's state under the lock; `source` is below `SOURCES` (the exports check it).
+fn with_state<R>(source: usize, f: impl FnOnce(&mut Option<State>) -> R) -> R {
     // SAFETY: task-only API; no reference escapes the closure or crosses C.
     unsafe { ruzina_bridge_lock() };
     let _guard = Guard;
     // SAFETY: the portMUX excludes both cores. State cannot escape this closure.
-    f(unsafe { &mut *SHARED.0.get() })
+    f(&mut unsafe { &mut *SHARED.0.get() }[source])
 }
 
-struct Port;
+/// A source index from C, if there is such a source.
+fn source_index(source: u32) -> Option<usize> {
+    let source = source as usize;
+    (source < SOURCES).then_some(source)
+}
+
+/// The client's port to one source.
+#[derive(Clone, Copy)]
+struct Port(usize);
 impl ReadPort for Port {
     type Buffer = Buffer;
     fn is_current(&self, binding: Binding) -> bool {
-        with_state(|state| state.as_ref().is_some_and(|s| s.queue.is_current(binding)))
+        with_state(self.0, |state| {
+            state.as_ref().is_some_and(|s| s.queue.is_current(binding))
+        })
     }
     fn submit(
         &mut self,
@@ -77,7 +93,7 @@ impl ReadPort for Port {
         // Keep the bounded owned result in this task's stack frame; no heap or
         // second large Result value is returned through the lock helper.
         let mut submitted = None;
-        with_state(|state| {
+        with_state(self.0, |state| {
             submitted = Some(match state.as_mut() {
                 Some(s) => s.queue.submit(binding, first, count, buffer),
                 None => Err((crate::media_bridge::Error::Stale, buffer)),
@@ -85,8 +101,9 @@ impl ReadPort for Port {
         });
         let result = submitted.expect("locked submission always assigns result");
         if result.is_ok() {
-            // SAFETY: no queue lock is held; notification is a retained hint.
-            unsafe { ruzina_bridge_notify_worker() };
+            // SAFETY: no queue lock is held; notification is a retained hint to
+            // this source's owner task.
+            unsafe { ruzina_bridge_notify_worker(self.0 as u32) };
         }
         result
     }
@@ -97,7 +114,7 @@ impl ReadPort for Port {
     ) -> Poll<ReadResult<Buffer>> {
         // Our static task waker has no allocation/locks/drop callback work.
         let waker = cx.waker().clone();
-        with_state(|state| {
+        with_state(self.0, |state| {
             let s = state.as_mut().expect("transport remains initialized");
             if let Some(result) = s.queue.take_completion(ticket) {
                 Poll::Ready(result)
@@ -148,14 +165,20 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
+/// A medium is ready on `source` (0 USB 1, 1 USB 2): 0, or -1 while the last one's
+/// memory can still be touched (or no such source), -2 for a geometry it cannot read.
 #[unsafe(no_mangle)]
-pub extern "C" fn ruzina_legacy_bridge_init(sectors: u32) -> i32 {
-    let source = MediaSourceId::new(0x5344_0001).unwrap();
+pub extern "C" fn ruzina_legacy_bridge_init(source: u32, sectors: u32) -> i32 {
+    let Some(index) = source_index(source) else {
+        return -1;
+    };
+    // Each source its own identity; USB 1 keeps the one it always had.
+    let source = MediaSourceId::new(0x5344_0001 + index as u32).unwrap();
     let geometry = BlockGeometry {
         block_size: 512,
         block_count: sectors.into(),
     };
-    with_state(|state| {
+    with_state(index, |state| {
         // A medium after the last one went (a stick put back): the same queue, once
         // nothing of the last session can still touch its memory, with a new lease and
         // handle. The last session's leases are stale from here on.
@@ -172,7 +195,9 @@ pub extern "C" fn ruzina_legacy_bridge_init(sectors: u32) -> i32 {
                 return -2;
             };
             #[cfg(feature = "deck-play")]
-            crate::media_signal::activate(binding.lease);
+            if index == MEDIA {
+                crate::media_signal::activate(binding.lease);
+            }
             s.binding = binding;
             s.waker = None;
             return 0;
@@ -182,7 +207,9 @@ pub extern "C" fn ruzina_legacy_bridge_init(sectors: u32) -> i32 {
             return -2;
         };
         #[cfg(feature = "deck-play")]
-        crate::media_signal::activate(binding.lease);
+        if index == MEDIA {
+            crate::media_signal::activate(binding.lease);
+        }
         *state = Some(State {
             queue,
             binding,
@@ -195,10 +222,18 @@ pub extern "C" fn ruzina_legacy_bridge_init(sectors: u32) -> i32 {
 }
 
 /// # Safety
-/// `first` and `count` are valid, aligned, disjoint u32 outputs on the single C
-/// worker stack for this call; no ISR, other worker or reentrant caller exists.
+/// `first` and `count` are valid, aligned, disjoint u32 outputs on the stack of
+/// `source`'s single C owner task for this call; no ISR, other worker of that
+/// source or reentrant caller exists.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ruzina_legacy_bridge_take(first: *mut u32, count: *mut u32) -> i32 {
+pub unsafe extern "C" fn ruzina_legacy_bridge_take(
+    source: u32,
+    first: *mut u32,
+    count: *mut u32,
+) -> i32 {
+    let Some(source) = source_index(source) else {
+        return -1;
+    };
     if first.is_null()
         || count.is_null()
         || first == count
@@ -207,7 +242,7 @@ pub unsafe extern "C" fn ruzina_legacy_bridge_take(first: *mut u32, count: *mut 
     {
         return -1;
     }
-    with_state(|state| {
+    with_state(source, |state| {
         let Some(s) = state.as_mut() else {
             return -1;
         };
@@ -233,13 +268,18 @@ pub unsafe extern "C" fn ruzina_legacy_bridge_take(first: *mut u32, count: *mut 
 /// the C worker, aligned to 4 and disjoint from all Rust static/task storage;
 /// `bytes` is the taken request's whole length. The caller retains
 /// allocation/free ownership; Rust copies synchronously and never retains the
-/// pointer. On IO failure data may be null and bytes is zero.
+/// pointer. On IO failure data may be null and bytes is zero. Only `source`'s
+/// owner task calls it, for the request it took from that source.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ruzina_legacy_bridge_complete(
+    source: u32,
     status: i32,
     data: *const u8,
     bytes: u32,
 ) -> i32 {
+    let Some(source) = source_index(source) else {
+        return -1;
+    };
     if status == 0
         && (data.is_null()
             || !(data as usize).is_multiple_of(4)
@@ -251,7 +291,7 @@ pub unsafe extern "C" fn ruzina_legacy_bridge_complete(
     }
     // Take the request out to copy up to 8 KiB without holding the lock, which
     // masks interrupts on this core and spins the client on the other.
-    let taken = with_state(|state| {
+    let taken = with_state(source, |state| {
         let s = state.as_mut()?;
         if s.copying {
             return None;
@@ -265,7 +305,7 @@ pub unsafe extern "C" fn ruzina_legacy_bridge_complete(
     };
     if status == 0 && request.buffer_mut().len() != bytes as usize {
         // A length the request did not ask for: hand it back untouched.
-        with_state(|state| {
+        with_state(source, |state| {
             let s = state.as_mut().expect("a copying request keeps the state");
             s.active = Some(request);
             s.copying = false;
@@ -280,7 +320,7 @@ pub unsafe extern "C" fn ruzina_legacy_bridge_complete(
     } else {
         Err(status)
     };
-    let (result, waker) = with_state(|state| {
+    let (result, waker) = with_state(source, |state| {
         let s = state.as_mut().expect("a copying request keeps the state");
         s.copying = false;
         if io_result.is_err() {
@@ -301,13 +341,20 @@ pub unsafe extern "C" fn ruzina_legacy_bridge_complete(
     result
 }
 
+/// Ends `source`'s medium: 1 once nothing can still touch its memory, 0 while its
+/// owner holds a request, -1 for no such source. Only USB 1 stops the decks so far.
 #[unsafe(no_mangle)]
-pub extern "C" fn ruzina_legacy_bridge_invalidate() -> i32 {
-    #[cfg(feature = "idf-deck-engine")]
-    crate::deck_resources::GATE.fail();
-    #[cfg(feature = "deck-play")]
-    crate::media_signal::revoke();
-    let (safe, waker) = with_state(|state| {
+pub extern "C" fn ruzina_legacy_bridge_invalidate(source: u32) -> i32 {
+    let Some(source) = source_index(source) else {
+        return -1;
+    };
+    if source == MEDIA {
+        #[cfg(feature = "idf-deck-engine")]
+        crate::deck_resources::GATE.fail();
+        #[cfg(feature = "deck-play")]
+        crate::media_signal::revoke();
+    }
+    let (safe, waker) = with_state(source, |state| {
         let Some(s) = state.as_mut() else {
             return (true, None);
         };
@@ -325,10 +372,10 @@ pub extern "C" fn ruzina_legacy_bridge_invalidate() -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ruzina_legacy_bridge_run() -> i32 {
-    let Some(binding) = with_state(|state| state.as_ref().map(|s| s.binding)) else {
+    let Some(binding) = with_state(MEDIA, |state| state.as_ref().map(|s| s.binding)) else {
         return -1;
     };
-    let mut client = ReadClient::new(Port, binding);
+    let mut client = ReadClient::new(Port(MEDIA), binding);
     let Some(mut buffer) = sector_buffer() else {
         return -1;
     };
@@ -428,11 +475,11 @@ unsafe extern "C" {
 #[cfg(feature = "idf-exfat-fixture")]
 #[unsafe(no_mangle)]
 pub extern "C" fn ruzina_legacy_exfat_run() -> i32 {
-    let Some(binding) = with_state(|state| state.as_ref().map(|s| s.binding)) else {
+    let Some(binding) = with_state(MEDIA, |state| state.as_ref().map(|s| s.binding)) else {
         return -1;
     };
-    let current = || Port.is_current(binding);
-    let Some(mut client) = filesystem_device(ReadClient::new(Port, binding)) else {
+    let current = || Port(MEDIA).is_current(binding);
+    let Some(mut client) = filesystem_device(ReadClient::new(Port(MEDIA), binding)) else {
         return -7;
     };
     let mut volume = match block_on(crate::exfat_fixture::mount(
@@ -871,10 +918,10 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
 
     // SAFETY: diagnostic telemetry passes three u32 POD values only.
     let report = |pass, event, value| unsafe { ruzina_bridge_load_report(pass, event, value) };
-    let Some(binding) = with_state(|state| state.as_ref().map(|s| s.binding)) else {
+    let Some(binding) = with_state(MEDIA, |state| state.as_ref().map(|s| s.binding)) else {
         return -1;
     };
-    let current = || Port.is_current(binding);
+    let current = || Port(MEDIA).is_current(binding);
     #[cfg(feature = "idf-deck-engine")]
     let prepared = {
         use crate::deck_resources::{GATE, prepare, prepare_again};
@@ -890,7 +937,7 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
         report(0, 15, 1); // both rings and permanent producer stores are ready
         producers
     };
-    let Some(mut client) = filesystem_device(ReadClient::new(Port, binding)) else {
+    let Some(mut client) = filesystem_device(ReadClient::new(Port(MEDIA), binding)) else {
         report(0, load_event::FAILED, 2 << 8 | 2);
         return -7;
     };
@@ -1365,7 +1412,7 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
     #[cfg(feature = "idf-deck-engine")]
     let mut screen_tracks: [Option<(u32, bool)>; 2] = [None; 2];
     #[cfg(feature = "idf-deck-engine")]
-    let lease = with_state(|s| s.as_ref().unwrap().binding.lease);
+    let lease = with_state(MEDIA, |s| s.as_ref().unwrap().binding.lease);
     // A lease the deck engine never took, from a session before, gives way to this one.
     #[cfg(feature = "idf-deck-engine")]
     {
