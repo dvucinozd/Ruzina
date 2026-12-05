@@ -165,10 +165,14 @@ them. The owner's listening checks are separate, shorter runs. The
         controller. A USB 3 stick behind the hub needs 100 ms after its port reset
         (`CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS`); at the default 30 ms it
         failed to enumerate.
-     2. A transport per source: an owner task and a read queue for each slot. USB 2 is
-        read once (its first sector) and is otherwise left alone.
-     3. A mount and a Rekordbox catalog per source; each deck decodes from its own
-        track's stick, and a stick pulled out stops only the decks playing from it.
+     2. Done in #207: a transport per source, an owner task and a read queue for each
+        slot. USB 2 is read once (its first sector) and is otherwise left alone.
+     3. In three parts:
+        1. A stick pulled out during a read no longer restarts the app when it comes
+           back: only a transfer left in flight does (s265 showed the restart).
+        2. A mount and a Rekordbox catalog for USB 2, read while the decks play.
+        3. Each deck decodes from its own track's stick, and a stick pulled out stops
+           only the decks playing from it.
      4. The screen's Library: USB 1 / USB 2, as on a CDJ, with each stick's playlists.
      5. The Web Remote: the source in its library, status and loads.
      6. On the board: one stick pulled out while the other plays.
