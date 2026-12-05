@@ -1,13 +1,16 @@
-/* USB mass storage (Bulk-Only Transport, SCSI) for the media on a stick behind a hub on
- * the HS port.
- * Included by usb_host_enum.c, which owns the USB host client.
+/* USB mass storage (Bulk-Only Transport, SCSI) for the media on up to two sticks behind a
+ * hub on the HS port. Included by usb_host_enum.c, which owns the USB host client.
  *
- * Two tasks share this module:
+ * Each stick has a slot (MSC_SLOTS): its device, transfers, semaphores and state. A stick
+ * takes the lowest free slot as it binds, so the first stick plugged in is slot 0 (USB 1),
+ * and a stick put back takes the slot that is free again. The API below names its slot.
+ *
+ * Two tasks share each slot:
  * - the USB client task binds and unbinds the stick (msc_bind, msc_unbind) and runs the
  *   transfer callbacks while it handles client events;
- * - the media owner task (sd_bridge.c) issues every SCSI command, and blocks on each
- *   transfer's completion. No SCSI command ever runs on the client task: its callbacks
- *   are what wakes the owner.
+ * - the slot's media owner task (sd_bridge.c) issues every SCSI command, and blocks on
+ *   each transfer's completion. No SCSI command ever runs on the client task: its
+ *   callbacks are what wakes the owner.
  *
  * Recovery follows the Bulk-Only Transport spec (USB MSC BOT 1.0, 5.3 and 6.6):
  * - a stalled data or status stage: clear the halt, then read the status (once more);
@@ -18,18 +21,19 @@
  * Recovery whose every step succeeded: a recovery that fails gives the stick up, as a
  * transfer stuck in flight does.
  *
- * The two semaphores are static and made before the client task starts (msc_init), so
- * neither task ever sees one missing.
+ * Each slot's two semaphores are static and made before the client task starts
+ * (msc_init), so neither task ever sees one missing.
  *
- * Handle lifetime: the device handle is closed only while no command runs. The owner marks
- * each command busy before it checks that the stick is present, and the client marks the
- * stick gone before it checks busy (both sequentially consistent), so either the command
- * sees the stick gone, or the client waits for it to end before closing the device.
+ * Handle lifetime: a slot's device handle is closed only while no command runs. The owner
+ * marks each command busy before it checks that the stick is present, and the client marks
+ * the stick gone before it checks busy (both sequentially consistent), so either the
+ * command sees the stick gone, or the client waits for it to end before closing the device.
  *
  * A transfer is never submitted again while it may still be in flight. EP0 has no cancel
  * in this host library, so a control request that times out, or a bulk transfer still
- * running after its cancel, leaves the stick given up (`msc_stuck`) until it is unplugged
- * and the app restarts. Each completion wakes only the wait for its own transfer. */
+ * running after its cancel, leaves the slot given up (`stuck`) until its stick is
+ * unplugged and the app restarts. Each completion wakes only the wait for its own
+ * transfer, in its own slot. */
 #include <string.h>
 #include "esp_system.h"
 #include "freertos/semphr.h"
@@ -49,7 +53,6 @@
  * one transfer: each transfer costs a round trip through the client task. */
 #define MSC_CHUNK_BYTES 4096
 #define MSC_HS_PACKET 512
-static uint32_t msc_chunk_bytes(void);
 #define MSC_TIMEOUT_MS 2000
 #define MSC_READ_ATTEMPTS 3
 
@@ -62,65 +65,106 @@ typedef enum {
     MSC_GONE,      /* the stick is gone */
 } msc_result_t;
 
-static usb_device_handle_t msc_dev;
-static uint8_t msc_interface = 0xff, msc_in, msc_out;
-static uint16_t msc_mps_in;
-static usb_transfer_t *msc_transfer, *msc_control_transfer;
-static StaticSemaphore_t msc_done_storage, msc_bound_storage;
-static SemaphoreHandle_t msc_done, msc_bound;
-/* Set once both semaphores exist; the owner waits for it before it takes msc_bound. */
-static _Atomic bool msc_ready;
-/* Set by the client task: the stick is bound, and not gone. */
-static _Atomic bool msc_present;
-/* Set by the owner task while a command uses the device handle. */
-static _Atomic bool msc_busy;
-/* A transfer may still be in flight after a timeout, or Reset Recovery failed: the stick
- * is given up. */
-static bool msc_stuck;
-/* The transfer the owner waits for; another one's completion does not wake it. */
-static usb_transfer_t *_Atomic msc_awaited;
-/* A stick went away in this run. */
-static bool msc_lost;
-static uint32_t msc_tag;
-static uint32_t msc_commands, msc_errors, msc_stalls, msc_resets, msc_retries;
+/* The sticks the deck reads at once: USB 1 and USB 2. */
+#define MSC_SLOTS 2
 
-/* The most one bulk transfer carries for the bound stick. */
-static uint32_t msc_chunk_bytes(void)
+/* One stick's slot. The client task writes the binding fields; the owner task reads them
+ * only while the stick is present. */
+typedef struct {
+    usb_device_handle_t dev;
+    uint8_t interface, in, out;
+    uint16_t mps_in;
+    usb_transfer_t *transfer, *control_transfer;
+    StaticSemaphore_t done_storage, bound_storage;
+    SemaphoreHandle_t done, bound;
+    /* Set by the client task: the stick is bound, and not gone. */
+    _Atomic bool present;
+    /* Set by the owner task while a command uses the device handle. */
+    _Atomic bool busy;
+    /* Set by the client task: the stick went, and its handle waits to close (msc_idle). */
+    bool gone;
+    /* A transfer may still be in flight after a timeout, or Reset Recovery failed: the
+     * stick is given up. */
+    bool stuck;
+    /* The transfer the owner waits for; another one's completion does not wake it. */
+    usb_transfer_t *_Atomic awaited;
+    /* A stick went away from this slot in this run. */
+    bool lost;
+    uint32_t tag;
+    uint32_t commands, errors, stalls, resets, retries;
+} msc_slot_t;
+
+static msc_slot_t msc[MSC_SLOTS] = {
+    {.interface = 0xff},
+    {.interface = 0xff},
+};
+/* Set once every slot's semaphores exist; an owner waits for it before it takes `bound`. */
+static _Atomic bool msc_ready;
+
+/* The most one bulk transfer carries for the slot's stick. */
+static uint32_t msc_chunk_bytes(const msc_slot_t *s)
 {
-    return msc_mps_in >= MSC_HS_PACKET ? MSC_MAX_DATA_BYTES : MSC_CHUNK_BYTES;
+    return s->mps_in >= MSC_HS_PACKET ? MSC_MAX_DATA_BYTES : MSC_CHUNK_BYTES;
 }
 
 /* Before the USB client task starts: the semaphores both tasks use. Static storage, so
  * they cannot fail for want of memory. */
 static void msc_init(void)
 {
-    msc_done = xSemaphoreCreateBinaryStatic(&msc_done_storage);
-    msc_bound = xSemaphoreCreateBinaryStatic(&msc_bound_storage);
+    for (int i = 0; i < MSC_SLOTS; i++) {
+        msc[i].done = xSemaphoreCreateBinaryStatic(&msc[i].done_storage);
+        msc[i].bound = xSemaphoreCreateBinaryStatic(&msc[i].bound_storage);
+    }
     msc_ready = true;
 }
 
-/* Owner task: whether the stick is still attached. */
-bool ruzina_msc_present(void)
+/* The slot `slot` names, or NULL. */
+static msc_slot_t *msc_slot(uint32_t slot)
 {
-    return msc_present;
+    return slot < MSC_SLOTS ? &msc[slot] : NULL;
+}
+
+/* Owner task: whether the slot's stick is still attached. */
+bool ruzina_msc_present(uint32_t slot)
+{
+    const msc_slot_t *s = msc_slot(slot);
+    return s && s->present;
 }
 
 static void msc_transfer_done(usb_transfer_t *transfer)
 {
-    if (transfer == msc_awaited) xSemaphoreGive(msc_done);
+    msc_slot_t *s = transfer->context;
+    if (s && transfer == s->awaited) xSemaphoreGive(s->done);
+}
+
+/* Client task: the slot whose stick `dev` is, or NULL. */
+static msc_slot_t *msc_slot_of(usb_device_handle_t dev)
+{
+    for (int i = 0; i < MSC_SLOTS; i++)
+        if (dev && msc[i].dev == dev) return &msc[i];
+    return NULL;
 }
 
 /* Client task, on DEV_GONE: no new command may use the device from now on. */
-static void msc_gone(void)
+static void msc_gone(msc_slot_t *s)
 {
-    msc_present = false;
-    msc_lost = true;
+    s->present = false;
+    s->lost = true;
+    s->gone = true;
+}
+
+/* Client task: whether any slot's stick went and still waits to close. */
+static bool msc_closing(void)
+{
+    for (int i = 0; i < MSC_SLOTS; i++)
+        if (msc[i].gone) return true;
+    return false;
 }
 
 /* Client task: whether the device may be closed, with no command using it. */
-static bool msc_idle(void)
+static bool msc_idle(const msc_slot_t *s)
 {
-    return !msc_busy;
+    return !s->busy;
 }
 
 /* Whether `config` has a SCSI Bulk-Only interface; its number and bulk endpoints if so. */
@@ -148,58 +192,74 @@ static bool msc_find(const usb_config_desc_t *config, uint8_t *interface, uint8_
     return inside && *in && *out;
 }
 
-/* Client task: takes the device as the stick when it has a Bulk-Only interface. */
+/* Client task: whether `config` is a stick's, which the deck never takes as a controller,
+ * bound or not. */
+static bool msc_is_stick(const usb_config_desc_t *config)
+{
+    uint8_t interface = 0, in = 0, out = 0;
+    uint16_t mps = 0;
+    return msc_find(config, &interface, &in, &out, &mps);
+}
+
+/* Client task: takes the device as a stick, into the lowest free slot, when it has a
+ * Bulk-Only interface. */
 static bool msc_bind(usb_device_handle_t dev, const usb_config_desc_t *config)
 {
     uint8_t interface = 0, in = 0, out = 0;
     uint16_t mps = 0;
     if (!msc_find(config, &interface, &in, &out, &mps)) return false;
-    /* A stick put back is read from the start by the media owner's next session (s201p);
-     * before, it restarted the app. One given up with a transfer still in flight cannot
-     * reuse the transfers, so that one still restarts the app, which reads the stick put
-     * back from the start. A restart is no harsher than a power cut, which the settings
-     * and Hot Cue stores take. */
-    if (msc_lost && msc_stuck) {
-        printf("usb_msc reinserted restart=YES\n");
-        fflush(stdout);
-        vTaskDelay(pdMS_TO_TICKS(100));
-        esp_restart();
-    }
-    if (msc_dev || !msc_ready) return false;
-    if (!msc_transfer && usb_host_transfer_alloc(MSC_MAX_DATA_BYTES, 0, &msc_transfer) != ESP_OK) return false;
-    if (!msc_control_transfer &&
-        usb_host_transfer_alloc(sizeof(usb_setup_packet_t), 0, &msc_control_transfer) != ESP_OK)
+    /* A stick put back is read from the start by its slot's next media session (s201p);
+     * before, it restarted the app. A slot given up with a transfer still in flight cannot
+     * reuse its transfers, so a stick plugged in while one is still restarts the app,
+     * which reads every stick from the start. A restart is no harsher than a power cut,
+     * which the settings and Hot Cue stores take. */
+    for (int i = 0; i < MSC_SLOTS; i++)
+        if (msc[i].lost && msc[i].stuck) {
+            printf("usb_msc reinserted slot=%d restart=YES\n", i);
+            fflush(stdout);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            esp_restart();
+        }
+    if (!msc_ready) return false;
+    msc_slot_t *s = NULL;
+    for (int i = 0; i < MSC_SLOTS && !s; i++)
+        if (!msc[i].dev) s = &msc[i];
+    if (!s) return false;
+    if (!s->transfer && usb_host_transfer_alloc(MSC_MAX_DATA_BYTES, 0, &s->transfer) != ESP_OK) return false;
+    if (!s->control_transfer &&
+        usb_host_transfer_alloc(sizeof(usb_setup_packet_t), 0, &s->control_transfer) != ESP_OK)
         return false;
     esp_err_t err = usb_host_interface_claim(client, dev, interface, 0);
     if (err != ESP_OK) {
         printf("usb_msc claim=%s\n", esp_err_to_name(err));
         return false;
     }
-    msc_dev = dev;
-    msc_interface = interface;
-    msc_in = in;
-    msc_out = out;
-    msc_mps_in = mps;
-    msc_present = true;
-    printf("usb_msc bound interface=%u in=%02x out=%02x mps=%u again=%d\n", interface, in, out, mps,
-           (int)msc_lost);
+    s->dev = dev;
+    s->interface = interface;
+    s->in = in;
+    s->out = out;
+    s->mps_in = mps;
+    s->present = true;
+    printf("usb_msc bound slot=%d interface=%u in=%02x out=%02x mps=%u again=%d\n", (int)(s - msc), interface, in,
+           out, mps, (int)s->lost);
     fflush(stdout);
-    xSemaphoreGive(msc_bound);
+    xSemaphoreGive(s->bound);
     return true;
 }
 
-/* Client task: the stick is gone, and no command uses it (msc_idle). */
-static void msc_unbind(void)
+/* Client task: the slot's stick is gone, and no command uses it (msc_idle). */
+static void msc_unbind(msc_slot_t *s)
 {
-    msc_present = false;
-    msc_lost = true;
-    usb_host_interface_release(client, msc_dev, msc_interface);
-    usb_host_device_close(client, msc_dev);
-    msc_dev = NULL;
-    msc_interface = 0xff;
-    printf("usb_msc unbound commands=%" PRIu32 " errors=%" PRIu32 " stalls=%" PRIu32 " resets=%" PRIu32
+    s->present = false;
+    s->lost = true;
+    s->gone = false;
+    usb_host_interface_release(client, s->dev, s->interface);
+    usb_host_device_close(client, s->dev);
+    s->dev = NULL;
+    s->interface = 0xff;
+    printf("usb_msc unbound slot=%d commands=%" PRIu32 " errors=%" PRIu32 " stalls=%" PRIu32 " resets=%" PRIu32
            " retries=%" PRIu32 "\n",
-           msc_commands, msc_errors, msc_stalls, msc_resets, msc_retries);
+           (int)(s - msc), s->commands, s->errors, s->stalls, s->resets, s->retries);
     fflush(stdout);
 }
 
@@ -207,119 +267,120 @@ static void msc_unbind(void)
  * flush: the callback runs with CANCELED) and its endpoint left halted for recovery. A
  * transfer that has not ended by then (always so on EP0, which cannot be cancelled here)
  * gives the stick up, so it is never submitted again while in flight. */
-static msc_result_t msc_submit_wait(usb_transfer_t *t)
+static msc_result_t msc_submit_wait(msc_slot_t *s, usb_transfer_t *t)
 {
     const uint8_t endpoint = t->bEndpointAddress;
-    xSemaphoreTake(msc_done, 0);
-    msc_awaited = t;
+    xSemaphoreTake(s->done, 0);
+    s->awaited = t;
     esp_err_t err = endpoint ? usb_host_transfer_submit(t) : usb_host_transfer_submit_control(client, t);
     if (err != ESP_OK) {
-        msc_awaited = NULL;
-        return msc_present ? MSC_RECOVER : MSC_GONE;
+        s->awaited = NULL;
+        return s->present ? MSC_RECOVER : MSC_GONE;
     }
-    bool ended = xSemaphoreTake(msc_done, pdMS_TO_TICKS(MSC_TIMEOUT_MS)) == pdTRUE;
-    if (!ended && msc_present && endpoint) {
-        usb_host_endpoint_halt(msc_dev, endpoint);
-        usb_host_endpoint_flush(msc_dev, endpoint);
-        ended = xSemaphoreTake(msc_done, pdMS_TO_TICKS(500)) == pdTRUE;
+    bool ended = xSemaphoreTake(s->done, pdMS_TO_TICKS(MSC_TIMEOUT_MS)) == pdTRUE;
+    if (!ended && s->present && endpoint) {
+        usb_host_endpoint_halt(s->dev, endpoint);
+        usb_host_endpoint_flush(s->dev, endpoint);
+        ended = xSemaphoreTake(s->done, pdMS_TO_TICKS(500)) == pdTRUE;
         if (ended) {
-            msc_awaited = NULL;
+            s->awaited = NULL;
             return MSC_RECOVER;
         }
     }
     /* A gone device's transfers end with NO_DEVICE: wait for that before letting go. */
-    if (!ended && !msc_present) ended = xSemaphoreTake(msc_done, pdMS_TO_TICKS(MSC_TIMEOUT_MS)) == pdTRUE;
-    msc_awaited = NULL;
+    if (!ended && !s->present) ended = xSemaphoreTake(s->done, pdMS_TO_TICKS(MSC_TIMEOUT_MS)) == pdTRUE;
+    s->awaited = NULL;
     if (!ended) {
-        msc_stuck = true;
-        printf("usb_msc stuck endpoint=%02x present=%d reinsert=APP_RESTART_REQUIRED\n", endpoint,
-               (int)msc_present);
+        s->stuck = true;
+        printf("usb_msc stuck slot=%d endpoint=%02x present=%d reinsert=APP_RESTART_REQUIRED\n", (int)(s - msc),
+               endpoint, (int)s->present);
         fflush(stdout);
         return MSC_GONE;
     }
-    if (!msc_present) return MSC_GONE;
+    if (!s->present) return MSC_GONE;
     switch (t->status) {
         case USB_TRANSFER_STATUS_COMPLETED: return MSC_OK;
-        case USB_TRANSFER_STATUS_STALL: msc_stalls++; return MSC_STALL;
+        case USB_TRANSFER_STATUS_STALL: s->stalls++; return MSC_STALL;
         case USB_TRANSFER_STATUS_NO_DEVICE: return MSC_GONE;
         default: return MSC_RECOVER;
     }
 }
 
 /* A control request with no data stage, waited on. */
-static msc_result_t msc_control(uint8_t request_type, uint8_t request, uint16_t value, uint16_t index)
+static msc_result_t msc_control(msc_slot_t *s, uint8_t request_type, uint8_t request, uint16_t value,
+                                uint16_t index)
 {
-    if (!msc_present || msc_stuck) return MSC_GONE;
-    usb_transfer_t *t = msc_control_transfer;
+    if (!s->present || s->stuck) return MSC_GONE;
+    usb_transfer_t *t = s->control_transfer;
     usb_setup_packet_t *setup = (usb_setup_packet_t *)t->data_buffer;
     setup->bmRequestType = request_type;
     setup->bRequest = request;
     setup->wValue = value;
     setup->wIndex = index;
     setup->wLength = 0;
-    t->device_handle = msc_dev;
+    t->device_handle = s->dev;
     t->bEndpointAddress = 0;
     t->num_bytes = sizeof(usb_setup_packet_t);
     t->callback = msc_transfer_done;
-    t->context = NULL;
+    t->context = s;
     t->timeout_ms = MSC_TIMEOUT_MS;
-    return msc_submit_wait(t);
+    return msc_submit_wait(s, t);
 }
 
 /* Clears a halted bulk endpoint on both sides: the host pipe's and the device's
  * (CLEAR_FEATURE ENDPOINT_HALT). MSC_OK, MSC_RECOVER when it did not clear, or MSC_GONE. */
-static msc_result_t msc_clear_halt(uint8_t endpoint)
+static msc_result_t msc_clear_halt(msc_slot_t *s, uint8_t endpoint)
 {
-    if (!msc_present || msc_stuck) return MSC_GONE;
+    if (!s->present || s->stuck) return MSC_GONE;
     /* Halting a pipe the stall already halted is allowed and returns ESP_OK. Flush and clear
      * need a halted pipe, so after the halt any error is a real fault. */
-    esp_err_t err = usb_host_endpoint_halt(msc_dev, endpoint);
-    if (err == ESP_OK) err = usb_host_endpoint_flush(msc_dev, endpoint);
-    if (err == ESP_OK) err = usb_host_endpoint_clear(msc_dev, endpoint);
+    esp_err_t err = usb_host_endpoint_halt(s->dev, endpoint);
+    if (err == ESP_OK) err = usb_host_endpoint_flush(s->dev, endpoint);
+    if (err == ESP_OK) err = usb_host_endpoint_clear(s->dev, endpoint);
     if (err != ESP_OK) {
-        printf("usb_msc clear_halt endpoint=%02x host=%s\n", endpoint, esp_err_to_name(err));
-        return msc_present ? MSC_RECOVER : MSC_GONE;
+        printf("usb_msc clear_halt slot=%d endpoint=%02x host=%s\n", (int)(s - msc), endpoint, esp_err_to_name(err));
+        return s->present ? MSC_RECOVER : MSC_GONE;
     }
-    const msc_result_t r = msc_control(0x02, 0x01, 0, endpoint); /* standard, endpoint: CLEAR_FEATURE(ENDPOINT_HALT) */
+    const msc_result_t r = msc_control(s, 0x02, 0x01, 0, endpoint); /* standard, endpoint: CLEAR_FEATURE(ENDPOINT_HALT) */
     return r == MSC_STALL ? MSC_RECOVER : r;
 }
 
 /* Bulk-Only Reset Recovery: the class reset, then both bulk endpoints cleared. Every step
  * must succeed: the outcome is the stick going away if it did, else the first step that
  * failed, else MSC_OK. */
-static msc_result_t msc_reset_recovery(void)
+static msc_result_t msc_reset_recovery(msc_slot_t *s)
 {
-    msc_resets++;
-    msc_result_t reset = msc_control(0x21, 0xff, 0, msc_interface); /* class, interface: Bulk-Only Mass Storage Reset */
+    s->resets++;
+    msc_result_t reset = msc_control(s, 0x21, 0xff, 0, s->interface); /* class, interface: Bulk-Only Mass Storage Reset */
     if (reset == MSC_STALL) reset = MSC_RECOVER;
-    const msc_result_t in = msc_clear_halt(msc_in);
-    const msc_result_t out = msc_clear_halt(msc_out);
+    const msc_result_t in = msc_clear_halt(s, s->in);
+    const msc_result_t out = msc_clear_halt(s, s->out);
     msc_result_t r = reset != MSC_OK ? reset : in != MSC_OK ? in : out;
     if (reset == MSC_GONE || in == MSC_GONE || out == MSC_GONE) r = MSC_GONE;
-    printf("usb_msc reset_recovery n=%" PRIu32 " reset=%d in=%d out=%d result=%d\n", msc_resets, (int)reset,
-           (int)in, (int)out, (int)r);
+    printf("usb_msc reset_recovery slot=%d n=%" PRIu32 " reset=%d in=%d out=%d result=%d\n", (int)(s - msc),
+           s->resets, (int)reset, (int)in, (int)out, (int)r);
     fflush(stdout);
     return r;
 }
 
 /* One bulk transfer of `len` bytes (at most one chunk). `buffer` is copied in for OUT and
  * out for IN; `actual` gets the bytes moved. */
-static msc_result_t msc_bulk(uint8_t endpoint, uint8_t *buffer, size_t len, size_t *actual)
+static msc_result_t msc_bulk(msc_slot_t *s, uint8_t endpoint, uint8_t *buffer, size_t len, size_t *actual)
 {
-    if (!msc_present || msc_stuck) return MSC_GONE;
-    usb_transfer_t *t = msc_transfer;
+    if (!s->present || s->stuck) return MSC_GONE;
+    usb_transfer_t *t = s->transfer;
     const bool in = endpoint & 0x80;
     /* An IN transfer must ask for whole packets. */
-    size_t request = in ? (len + msc_mps_in - 1) / msc_mps_in * msc_mps_in : len;
-    if (request > t->data_buffer_size || request > msc_chunk_bytes()) return MSC_RECOVER;
+    size_t request = in ? (len + s->mps_in - 1) / s->mps_in * s->mps_in : len;
+    if (request > t->data_buffer_size || request > msc_chunk_bytes(s)) return MSC_RECOVER;
     if (!in) memcpy(t->data_buffer, buffer, len);
-    t->device_handle = msc_dev;
+    t->device_handle = s->dev;
     t->bEndpointAddress = endpoint;
     t->num_bytes = (int)request;
     t->callback = msc_transfer_done;
-    t->context = NULL;
+    t->context = s;
     t->timeout_ms = MSC_TIMEOUT_MS;
-    msc_result_t r = msc_submit_wait(t);
+    msc_result_t r = msc_submit_wait(s, t);
     if (r != MSC_OK) return r;
     size_t got = (size_t)t->actual_num_bytes;
     if (in) memcpy(buffer, t->data_buffer, got < len ? got : len);
@@ -328,14 +389,14 @@ static msc_result_t msc_bulk(uint8_t endpoint, uint8_t *buffer, size_t len, size
 }
 
 /* Reads the status stage; a stall there is cleared and the status read once more. */
-static msc_result_t msc_status(uint32_t tag, uint8_t *status)
+static msc_result_t msc_status(msc_slot_t *s, uint32_t tag, uint8_t *status)
 {
     uint8_t csw[MSC_CSW_BYTES] = {0};
     size_t got = 0;
-    msc_result_t r = msc_bulk(msc_in, csw, sizeof csw, &got);
+    msc_result_t r = msc_bulk(s, s->in, csw, sizeof csw, &got);
     if (r == MSC_STALL) {
-        r = msc_clear_halt(msc_in);
-        if (r == MSC_OK) r = msc_bulk(msc_in, csw, sizeof csw, &got);
+        r = msc_clear_halt(s, s->in);
+        if (r == MSC_OK) r = msc_bulk(s, s->in, csw, sizeof csw, &got);
     }
     if (r != MSC_OK) return r == MSC_STALL ? MSC_RECOVER : r;
     uint32_t signature, csw_tag;
@@ -349,12 +410,13 @@ static msc_result_t msc_status(uint32_t tag, uint8_t *status)
 
 /* One SCSI command: CBW, an optional IN data stage of `len` bytes in chunks, CSW. A
  * command that needs Reset Recovery gets it before returning. Runs while busy. */
-static msc_result_t msc_command_run(const uint8_t *cdb, uint8_t cdb_len, uint8_t *data, uint32_t len)
+static msc_result_t msc_command_run(msc_slot_t *s, const uint8_t *cdb, uint8_t cdb_len, uint8_t *data,
+                                    uint32_t len)
 {
     uint8_t cbw[MSC_CBW_BYTES] = {0};
-    const uint32_t tag = ++msc_tag;
+    const uint32_t tag = ++s->tag;
     const uint32_t signature = MSC_CBW_SIGNATURE;
-    msc_commands++;
+    s->commands++;
     memcpy(cbw, &signature, 4);
     memcpy(cbw + 4, &tag, 4);
     memcpy(cbw + 8, &len, 4);
@@ -362,37 +424,37 @@ static msc_result_t msc_command_run(const uint8_t *cdb, uint8_t cdb_len, uint8_t
     cbw[13] = 0;                 /* LUN 0 */
     cbw[14] = cdb_len;
     memcpy(cbw + 15, cdb, cdb_len);
-    msc_result_t r = msc_bulk(msc_out, cbw, sizeof cbw, NULL);
+    msc_result_t r = msc_bulk(s, s->out, cbw, sizeof cbw, NULL);
     uint32_t done = 0;
     if (r == MSC_OK) {
         /* The data stage in pieces; a short piece ends it early. */
         while (done < len) {
-            const uint32_t chunk = msc_chunk_bytes();
+            const uint32_t chunk = msc_chunk_bytes(s);
             const uint32_t want = len - done < chunk ? len - done : chunk;
             size_t got = 0;
-            r = msc_bulk(msc_in, data + done, want, &got);
+            r = msc_bulk(s, s->in, data + done, want, &got);
             if (r != MSC_OK) break;
             done += got < want ? (uint32_t)got : want;
             if (got < want) break;
         }
         /* A stalled data stage still has its status to read (BOT 6.7.2). */
-        if (r == MSC_STALL) r = msc_clear_halt(msc_in);
+        if (r == MSC_STALL) r = msc_clear_halt(s, s->in);
     } else if (r == MSC_STALL) {
         r = MSC_RECOVER; /* a stalled CBW: the device needs a reset */
     }
     uint8_t status = 0;
-    if (r == MSC_OK) r = msc_status(tag, &status);
+    if (r == MSC_OK) r = msc_status(s, tag, &status);
     if (r == MSC_OK && status == 1) r = MSC_FAILED;
     if (r == MSC_OK && done != len) r = MSC_FAILED;
-    if (r != MSC_OK) msc_errors++;
+    if (r != MSC_OK) s->errors++;
     if (r == MSC_RECOVER) {
         /* Tried again only on a stick that recovered; one that did not is given up. */
-        const msc_result_t recovered = msc_reset_recovery();
+        const msc_result_t recovered = msc_reset_recovery(s);
         if (recovered == MSC_GONE) {
             r = MSC_GONE;
         } else if (recovered != MSC_OK) {
-            msc_stuck = true;
-            printf("usb_msc recovery_failed reinsert=APP_RESTART_REQUIRED\n");
+            s->stuck = true;
+            printf("usb_msc recovery_failed slot=%d reinsert=APP_RESTART_REQUIRED\n", (int)(s - msc));
             fflush(stdout);
             r = MSC_GONE;
         }
@@ -402,11 +464,11 @@ static msc_result_t msc_command_run(const uint8_t *cdb, uint8_t cdb_len, uint8_t
 
 /* Owner task: one command, with the device handle kept open until it ends. Busy is set
  * before presence is read; the client marks the stick gone before it reads busy. */
-static msc_result_t msc_command(const uint8_t *cdb, uint8_t cdb_len, uint8_t *data, uint32_t len)
+static msc_result_t msc_command(msc_slot_t *s, const uint8_t *cdb, uint8_t cdb_len, uint8_t *data, uint32_t len)
 {
-    msc_busy = true;
-    const msc_result_t r = msc_present && !msc_stuck ? msc_command_run(cdb, cdb_len, data, len) : MSC_GONE;
-    msc_busy = false;
+    s->busy = true;
+    const msc_result_t r = s->present && !s->stuck ? msc_command_run(s, cdb, cdb_len, data, len) : MSC_GONE;
+    s->busy = false;
     return r;
 }
 
@@ -421,41 +483,45 @@ static esp_err_t msc_err(msc_result_t r)
 }
 
 /* Asks the stick why the last command failed, and logs it. */
-static void msc_sense(const char *what)
+static void msc_sense(msc_slot_t *s, const char *what)
 {
     uint8_t sense[18] = {0};
     const uint8_t request_sense[6] = {0x03, 0, 0, 0, sizeof sense, 0};
-    if (msc_command(request_sense, sizeof request_sense, sense, sizeof sense) == MSC_OK)
-        printf("usb_msc sense after=%s key=%x asc=%02x ascq=%02x\n", what, sense[2] & 0x0f, sense[12], sense[13]);
+    if (msc_command(s, request_sense, sizeof request_sense, sense, sizeof sense) == MSC_OK)
+        printf("usb_msc sense slot=%d after=%s key=%x asc=%02x ascq=%02x\n", (int)(s - msc), what, sense[2] & 0x0f,
+               sense[12], sense[13]);
 }
 
-/* Owner task: waits for a stick, makes it ready and returns its 512-byte sector count. */
-esp_err_t ruzina_msc_open(uint32_t *sectors)
+/* Owner task: waits for a stick in `slot`, makes it ready and returns its 512-byte sector
+ * count. */
+esp_err_t ruzina_msc_open(uint32_t slot, uint32_t *sectors)
 {
+    msc_slot_t *s = msc_slot(slot);
+    if (!s) return ESP_ERR_INVALID_ARG;
     while (!msc_ready) vTaskDelay(pdMS_TO_TICKS(100));
-    xSemaphoreTake(msc_bound, portMAX_DELAY);
+    xSemaphoreTake(s->bound, portMAX_DELAY);
     uint8_t buffer[36];
     const uint8_t inquiry[6] = {0x12, 0, 0, 0, sizeof buffer, 0};
-    msc_result_t r = msc_command(inquiry, sizeof inquiry, buffer, sizeof buffer);
+    msc_result_t r = msc_command(s, inquiry, sizeof inquiry, buffer, sizeof buffer);
     if (r != MSC_OK) return msc_err(r);
-    printf("usb_msc inquiry type=%02x removable=%u vendor=\"%.8s\" product=\"%.16s\"\n", buffer[0] & 0x1f,
-           buffer[1] >> 7, (const char *)buffer + 8, (const char *)buffer + 16);
+    printf("usb_msc inquiry slot=%" PRIu32 " type=%02x removable=%u vendor=\"%.8s\" product=\"%.16s\"\n", slot,
+           buffer[0] & 0x1f, buffer[1] >> 7, (const char *)buffer + 8, (const char *)buffer + 16);
     /* A stick may need a moment after attach: TEST UNIT READY until it reports ready. */
     const uint8_t ready[6] = {0};
     for (int attempt = 0;; attempt++) {
-        r = msc_command(ready, sizeof ready, NULL, 0);
+        r = msc_command(s, ready, sizeof ready, NULL, 0);
         if (r == MSC_OK) break;
         if (r == MSC_GONE || attempt >= 20) return msc_err(r);
-        if (r == MSC_FAILED) msc_sense("test_unit_ready");
+        if (r == MSC_FAILED) msc_sense(s, "test_unit_ready");
         vTaskDelay(pdMS_TO_TICKS(100));
     }
     uint8_t capacity[8];
     const uint8_t read_capacity[10] = {0x25};
-    r = msc_command(read_capacity, sizeof read_capacity, capacity, sizeof capacity);
+    r = msc_command(s, read_capacity, sizeof read_capacity, capacity, sizeof capacity);
     if (r != MSC_OK) return msc_err(r);
     const uint32_t last = (uint32_t)capacity[0] << 24 | capacity[1] << 16 | capacity[2] << 8 | capacity[3];
     const uint32_t block = (uint32_t)capacity[4] << 24 | capacity[5] << 16 | capacity[6] << 8 | capacity[7];
-    printf("usb_msc capacity last_lba=%" PRIu32 " block_bytes=%" PRIu32 "\n", last, block);
+    printf("usb_msc capacity slot=%" PRIu32 " last_lba=%" PRIu32 " block_bytes=%" PRIu32 "\n", slot, last, block);
     fflush(stdout);
     /* The media stack reads 512-byte sectors; READ CAPACITY(16) sticks (2 TiB+) are out. */
     if (block != 512 || last == 0xffffffffu) return ESP_ERR_NOT_SUPPORTED;
@@ -463,22 +529,23 @@ esp_err_t ruzina_msc_open(uint32_t *sectors)
     return ESP_OK;
 }
 
-/* Owner task: reads `count` 512-byte sectors from `first` into `data`, trying again after
- * a failed or recovered attempt. */
-esp_err_t ruzina_msc_read(uint32_t first, uint32_t count, uint8_t *data)
+/* Owner task: reads `count` 512-byte sectors from `first` of the slot's stick into `data`,
+ * trying again after a failed or recovered attempt. */
+esp_err_t ruzina_msc_read(uint32_t slot, uint32_t first, uint32_t count, uint8_t *data)
 {
+    msc_slot_t *s = msc_slot(slot);
     const uint32_t len = count * 512u;
-    if (count == 0 || len > MSC_MAX_DATA_BYTES || count > 0xffff) return ESP_ERR_INVALID_ARG;
+    if (!s || count == 0 || len > MSC_MAX_DATA_BYTES || count > 0xffff) return ESP_ERR_INVALID_ARG;
     const uint8_t read10[10] = {0x28, 0, (uint8_t)(first >> 24), (uint8_t)(first >> 16), (uint8_t)(first >> 8),
                                 (uint8_t)first, 0, (uint8_t)(count >> 8), (uint8_t)count, 0};
     msc_result_t r = MSC_RECOVER;
     for (int attempt = 0; attempt < MSC_READ_ATTEMPTS; attempt++) {
-        if (attempt) msc_retries++;
-        r = msc_command(read10, sizeof read10, data, len);
+        if (attempt) s->retries++;
+        r = msc_command(s, read10, sizeof read10, data, len);
         if (r == MSC_OK || r == MSC_GONE) break;
-        if (r == MSC_FAILED) msc_sense("read");
-        printf("usb_msc read_retry first=%" PRIu32 " count=%" PRIu32 " attempt=%d result=%d\n", first, count,
-               attempt + 1, (int)r);
+        if (r == MSC_FAILED) msc_sense(s, "read");
+        printf("usb_msc read_retry slot=%" PRIu32 " first=%" PRIu32 " count=%" PRIu32 " attempt=%d result=%d\n",
+               slot, first, count, attempt + 1, (int)r);
         fflush(stdout);
     }
     return msc_err(r);

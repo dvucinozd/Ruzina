@@ -33,10 +33,13 @@ extern int32_t ruzina_legacy_bridge_complete(int32_t status, const uint8_t *data
 extern int32_t ruzina_legacy_bridge_invalidate(void);
 extern int32_t ruzina_legacy_bridge_run(void);
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-/* usb_msc.inc (USB host client): the stick behind a hub on the HS port, read on this owner task. */
-extern esp_err_t ruzina_msc_open(uint32_t *sectors);
-extern esp_err_t ruzina_msc_read(uint32_t first, uint32_t count, uint8_t *data);
-extern bool ruzina_msc_present(void);
+/* usb_msc.inc (USB host client): the sticks behind a hub on the HS port, each in its slot,
+ * read on its owner task. The media sessions read slot 0 (USB 1); slot 1 (USB 2) is only
+ * opened and reported so far (second_stick). */
+extern esp_err_t ruzina_msc_open(uint32_t slot, uint32_t *sectors);
+extern esp_err_t ruzina_msc_read(uint32_t slot, uint32_t first, uint32_t count, uint8_t *data);
+extern bool ruzina_msc_present(uint32_t slot);
+#define MEDIA_SLOT 0u
 #endif
 #if CONFIG_RUZINA_SD_RUST_LOAD
 extern int32_t ruzina_legacy_load_run(void);
@@ -313,7 +316,7 @@ static void owner(void *unused)
 session:
     /* The media come from the stick: wait for it, make it ready, read its size. */
     capacity=0;
-    err=ruzina_msc_open(&capacity); if(err!=ESP_OK) goto finish;
+    err=ruzina_msc_open(MEDIA_SLOT,&capacity); if(err!=ESP_OK) goto finish;
     if(ruzina_legacy_bridge_init(capacity)!=0) {err=ESP_ERR_INVALID_STATE;goto finish;}
     printf("S6_RUST_USB_STICK sectors=%" PRIu32 " sector_bytes=512 max_sectors=%u readonly=1\n",
            capacity,BRIDGE_MAX_SECTORS);
@@ -405,7 +408,7 @@ session:
         if(taken<0) {err=ESP_ERR_INVALID_STATE;break;}
         if(!taken) {
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-            err=ruzina_msc_present()?ESP_OK:ESP_ERR_NOT_FOUND;
+            err=ruzina_msc_present(MEDIA_SLOT)?ESP_OK:ESP_ERR_NOT_FOUND;
 #else
             err=sdmmc_get_status(&card);
 #endif
@@ -418,7 +421,7 @@ session:
         ACTIVITY(UAC_ACTIVITY_STICK, true);
         if(count==0 || count>BRIDGE_MAX_SECTORS || first>=capacity || count>capacity-first) err=ESP_ERR_INVALID_ARG;
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-        else { reads++;sectors_read+=count;err=ruzina_msc_read(first,count,bounce); }
+        else { reads++;sectors_read+=count;err=ruzina_msc_read(MEDIA_SLOT,first,count,bounce); }
 #else
         else { reads++;sectors_read+=count;err=sdmmc_read_sectors(&card,bounce,first,count); }
 #endif
@@ -459,7 +462,7 @@ finish:
     /* The stick went: once this session's client has stopped, wait for one put back and
      * read it from the start. A stick still there (a client that stopped by itself, or one
      * this firmware cannot read) is left as before. */
-    if(bounce && !ruzina_msc_present()) {
+    if(bounce && !ruzina_msc_present(MEDIA_SLOT)) {
         while(client_started && !atomic_load_explicit(&stop_requested,memory_order_acquire))
             ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(100));
         printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=WAITING\n",esp_err_to_name(err),reads);
@@ -478,8 +481,29 @@ finish:
     vTaskSuspend(NULL);
 }
 
+#if CONFIG_RUZINA_MEDIA_USB_STICK
+/* USB 2 (slot 1), until its media sessions come: each stick there is opened (inquiry,
+ * ready, capacity) and reported, then waited on until it goes. Nothing reads it. */
+static void second_stick(void *unused)
+{
+    (void)unused;
+    for(;;) {
+        uint32_t sectors=0;
+        const esp_err_t err=ruzina_msc_open(1,&sectors);
+        printf("usb_msc second_stick open=%s sectors=%" PRIu32 "\n",esp_err_to_name(err),sectors);
+        fflush(stdout);
+        while(ruzina_msc_present(1)) vTaskDelay(pdMS_TO_TICKS(500));
+        printf("usb_msc second_stick gone\n");
+        fflush(stdout);
+    }
+}
+#endif
+
 esp_err_t ruzina_sd_bridge_start(void)
 {
     atomic_store_explicit(&stop_requested,false,memory_order_relaxed);
+#if CONFIG_RUZINA_MEDIA_USB_STICK
+    if(xTaskCreatePinnedToCore(second_stick,"usb_stick_2",4096,NULL,4,NULL,0)!=pdPASS) return ESP_ERR_NO_MEM;
+#endif
     return xTaskCreatePinnedToCore(owner,"sd_rust_owner",8192,NULL,4,NULL,0)==pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

@@ -25,14 +25,15 @@
 static usb_host_client_handle_t client;
 static usb_device_handle_t device;
 /* New devices not yet looked at; a stick and the controller may attach together. */
-static volatile uint8_t pending_addresses[4];
+/* New devices waiting to be opened: a hub, the controller and two sticks, with room to
+ * spare. */
+static volatile uint8_t pending_addresses[8];
 static volatile unsigned pending_count;
 static volatile bool gone;
 static uint32_t attaches, detaches;
 
 #if CONFIG_RUZINA_MEDIA_USB_STICK
 #include "usb_msc.inc"
-static volatile bool stick_gone;
 #endif
 
 #if CONFIG_RUZINA_USB_HOST_MIDI
@@ -266,10 +267,10 @@ static void on_event(const usb_host_client_event_msg_t *msg, void *arg)
         if (pending_count < sizeof pending_addresses) pending_addresses[pending_count++] = msg->new_dev.address;
     } else if (msg->event == USB_HOST_CLIENT_EVENT_DEV_GONE) {
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-        if (msc_dev && msg->dev_gone.dev_hdl == msc_dev) {
+        msc_slot_t *stick = msc_slot_of(msg->dev_gone.dev_hdl);
+        if (stick) {
             /* No new command takes the handle now; it closes once none uses it. */
-            msc_gone();
-            stick_gone = true;
+            msc_gone(stick);
             return;
         }
 #endif
@@ -306,9 +307,14 @@ static void report(uint8_t address)
     }
 #endif
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-    /* A mass-storage device is the stick, not the controller. */
+    /* A mass-storage device is a stick, never the controller: one that finds no free slot
+     * is closed. */
     if (err == ESP_OK && usb_host_get_active_config_descriptor(device, &config) == ESP_OK &&
-        msc_bind(device, config)) {
+        msc_is_stick(config)) {
+        if (!msc_bind(device, config)) {
+            printf("usb_msc unused address=%u slots=%d\n", address, MSC_SLOTS);
+            usb_host_device_close(client, device);
+        }
         device = NULL;
         return;
     }
@@ -387,11 +393,9 @@ static void client_task(void *unused)
         /* The media owner may be inside a command with the handle: close once it is out.
          * Before the new devices, so a stick put back quickly binds once the last is closed;
          * until then they wait. */
-        if (stick_gone && msc_idle()) {
-            stick_gone = false;
-            msc_unbind();
-        }
-        while (pending_count && !stick_gone) {
+        for (int i = 0; i < MSC_SLOTS; i++)
+            if (msc[i].gone && msc_idle(&msc[i])) msc_unbind(&msc[i]);
+        while (pending_count && !msc_closing()) {
 #else
         while (pending_count) {
 #endif
