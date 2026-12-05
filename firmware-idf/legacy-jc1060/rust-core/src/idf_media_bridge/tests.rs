@@ -38,7 +38,7 @@ fn wait(pair: &(Mutex<bool>, Condvar)) {
     *pending = false;
 }
 #[unsafe(no_mangle)]
-extern "C" fn ruzina_bridge_notify_worker() {
+extern "C" fn ruzina_bridge_notify_worker(_source: u32) {
     notify(&WORKER);
 }
 #[unsafe(no_mangle)]
@@ -96,6 +96,9 @@ extern "C" fn ruzina_bridge_load_detail(
 ) {
 }
 
+/// Serializes the tests that share the bridge's static sources and worker signal.
+static BRIDGE: Mutex<()> = Mutex::new(());
+
 #[repr(align(4))]
 struct Bounce([u8; 512]);
 
@@ -103,6 +106,7 @@ struct Bounce([u8; 512]);
 fn concrete_ffi_worker_client_and_fault_boundaries() {
     #[cfg(feature = "deck-play")]
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let _bridge = BRIDGE.lock().unwrap_or_else(|e| e.into_inner());
     #[cfg(feature = "deck-play")]
     struct ResetSignal;
     #[cfg(feature = "deck-play")]
@@ -114,16 +118,16 @@ fn concrete_ffi_worker_client_and_fault_boundaries() {
     #[cfg(feature = "deck-play")]
     let _reset = ResetSignal;
 
-    assert_eq!(ruzina_legacy_bridge_init(0), -2);
-    assert_eq!(ruzina_legacy_bridge_init(100), 0);
-    assert_eq!(ruzina_legacy_bridge_init(100), -1);
+    assert_eq!(ruzina_legacy_bridge_init(0, 0), -2);
+    assert_eq!(ruzina_legacy_bridge_init(0, 100), 0);
+    assert_eq!(ruzina_legacy_bridge_init(0, 100), -1);
     let worker = thread::spawn(|| {
         let mut bounce = Bounce([0; 512]);
         for index in 0..17 {
             let (mut first, mut count) = (0, 0);
             loop {
                 // SAFETY: disjoint aligned task-local outputs, one worker.
-                let taken = unsafe { ruzina_legacy_bridge_take(&mut first, &mut count) };
+                let taken = unsafe { ruzina_legacy_bridge_take(0, &mut first, &mut count) };
                 if taken == 1 {
                     break;
                 }
@@ -133,39 +137,39 @@ fn concrete_ffi_worker_client_and_fault_boundaries() {
             assert_eq!(count, 1);
             assert_eq!(first, index % 8);
             assert_eq!(
-                unsafe { ruzina_legacy_bridge_take(core::ptr::null_mut(), &mut count) },
+                unsafe { ruzina_legacy_bridge_take(0, core::ptr::null_mut(), &mut count) },
                 -1
             );
             assert_eq!(
-                unsafe { ruzina_legacy_bridge_complete(0, core::ptr::null(), 512) },
+                unsafe { ruzina_legacy_bridge_complete(0, 0, core::ptr::null(), 512) },
                 -1
             );
             assert_eq!(
-                unsafe { ruzina_legacy_bridge_complete(0, bounce.0.as_ptr(), 511) },
+                unsafe { ruzina_legacy_bridge_complete(0, 0, bounce.0.as_ptr(), 511) },
                 -1
             );
             assert_eq!(
-                unsafe { ruzina_legacy_bridge_complete(0, bounce.0.as_ptr().add(1), 512) },
+                unsafe { ruzina_legacy_bridge_complete(0, 0, bounce.0.as_ptr().add(1), 512) },
                 -1
             );
             if index == 16 {
                 // An invalidated in-flight request prevents hardware teardown.
-                assert_eq!(ruzina_legacy_bridge_invalidate(), 0);
+                assert_eq!(ruzina_legacy_bridge_invalidate(0), 0);
                 assert_eq!(
-                    unsafe { ruzina_legacy_bridge_complete(0x107, core::ptr::null(), 0) },
+                    unsafe { ruzina_legacy_bridge_complete(0, 0x107, core::ptr::null(), 0) },
                     0
                 );
-                assert_eq!(ruzina_legacy_bridge_invalidate(), 1);
+                assert_eq!(ruzina_legacy_bridge_invalidate(0), 1);
                 break;
             }
             bounce.0.fill(first as u8);
             assert_eq!(
-                unsafe { ruzina_legacy_bridge_complete(0, bounce.0.as_ptr(), 512) },
+                unsafe { ruzina_legacy_bridge_complete(0, 0, bounce.0.as_ptr(), 512) },
                 0
             );
             // Double completion cannot consume or overwrite another request.
             assert_eq!(
-                unsafe { ruzina_legacy_bridge_complete(0, bounce.0.as_ptr(), 512) },
+                unsafe { ruzina_legacy_bridge_complete(0, 0, bounce.0.as_ptr(), 512) },
                 -1
             );
         }
@@ -182,8 +186,8 @@ fn concrete_ffi_worker_client_and_fault_boundaries() {
         *EVENTS.lock().unwrap(),
         [(1, 1, expected), (2, 1, expected), (3, 2, 0)]
     );
-    assert_eq!(ruzina_legacy_bridge_invalidate(), 1);
-    with_state(|state| {
+    assert_eq!(ruzina_legacy_bridge_invalidate(0), 1);
+    with_state(MEDIA, |state| {
         assert!(state.as_ref().unwrap().active.is_none());
         assert!(state.as_ref().unwrap().queue.can_deinitialize());
     });
@@ -192,4 +196,97 @@ fn concrete_ffi_worker_client_and_fault_boundaries() {
 #[unsafe(no_mangle)]
 extern "C" fn esp_timer_get_time() -> i64 {
     0
+}
+
+#[test]
+fn a_second_source_reads_apart_and_ends_alone() {
+    #[cfg(feature = "deck-play")]
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let _bridge = BRIDGE.lock().unwrap_or_else(|e| e.into_inner());
+    #[cfg(feature = "deck-play")]
+    struct ResetSignal;
+    #[cfg(feature = "deck-play")]
+    impl Drop for ResetSignal {
+        fn drop(&mut self) {
+            crate::media_signal::reset();
+        }
+    }
+    #[cfg(feature = "deck-play")]
+    let _reset = ResetSignal;
+
+    // There is no third source.
+    let (mut first, mut count) = (0u32, 0u32);
+    assert_eq!(ruzina_legacy_bridge_init(2, 100), -1);
+    assert_eq!(ruzina_legacy_bridge_invalidate(2), -1);
+    // SAFETY: disjoint aligned outputs on this thread.
+    assert_eq!(
+        unsafe { ruzina_legacy_bridge_take(2, &mut first, &mut count) },
+        -1
+    );
+    // USB 1 and USB 2, each with its medium (USB 1 after any session before).
+    assert_eq!(ruzina_legacy_bridge_invalidate(0), 1);
+    assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
+    assert_eq!(ruzina_legacy_bridge_init(0, 100), 0);
+    assert_eq!(ruzina_legacy_bridge_init(1, 200), 0);
+    let usb_1 = with_state(MEDIA, |s| s.as_ref().unwrap().binding);
+    let usb_2 = with_state(1, |s| s.as_ref().unwrap().binding);
+    assert_ne!(usb_1.lease, usb_2.lease);
+    assert_eq!(usb_2.geometry.block_count, 200);
+
+    // A read on USB 2 goes to USB 2's owner only.
+    let worker = thread::spawn(|| {
+        let mut bounce = Bounce([0; 512]);
+        let (mut first, mut count) = (0, 0);
+        loop {
+            // SAFETY: disjoint aligned task-local outputs, one worker per source.
+            let taken = unsafe { ruzina_legacy_bridge_take(1, &mut first, &mut count) };
+            if taken == 1 {
+                break;
+            }
+            assert_eq!(taken, 0);
+            wait(&WORKER);
+        }
+        // USB 1 has nothing to take, and its owner cannot complete USB 2's request.
+        assert_eq!(
+            unsafe { ruzina_legacy_bridge_take(0, &mut first, &mut count) },
+            0
+        );
+        assert_eq!(
+            unsafe { ruzina_legacy_bridge_complete(0, 0, bounce.0.as_ptr(), 512) },
+            -1
+        );
+        bounce.0.fill(0xa5);
+        assert_eq!(
+            unsafe { ruzina_legacy_bridge_complete(1, 0, bounce.0.as_ptr(), 512) },
+            0
+        );
+        (first, count)
+    });
+    let mut client = ReadClient::new(Port(1), usb_2);
+    let Ok(buffer) = block_on(client.read_blocks_owned(199, 1, sector_buffer().unwrap())) else {
+        panic!("USB 2 read failed");
+    };
+    assert!(buffer.as_ref().iter().all(|&byte| byte == 0xa5));
+    assert_eq!(worker.join().unwrap(), (199, 1));
+
+    // USB 2 goes: USB 1 stays, and so do the decks' media.
+    assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
+    assert!(!Port(1).is_current(usb_2));
+    assert!(Port(MEDIA).is_current(usb_1));
+    #[cfg(feature = "deck-play")]
+    assert!(!crate::media_signal::muted());
+    // A stick put back in USB 2 is another medium: the old binding stays stale.
+    assert_eq!(ruzina_legacy_bridge_init(1, 200), 0);
+    let usb_2_again = with_state(1, |s| s.as_ref().unwrap().binding);
+    assert_ne!(usb_2_again, usb_2);
+    assert!(!Port(1).is_current(usb_2));
+    assert!(Port(1).is_current(usb_2_again));
+
+    // USB 1 goes: USB 2 stays, and the decks' media end.
+    assert_eq!(ruzina_legacy_bridge_invalidate(0), 1);
+    assert!(!Port(MEDIA).is_current(usb_1));
+    assert!(Port(1).is_current(usb_2_again));
+    #[cfg(feature = "deck-play")]
+    assert!(crate::media_signal::muted());
+    assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
 }
