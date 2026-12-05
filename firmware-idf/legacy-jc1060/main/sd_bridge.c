@@ -33,8 +33,9 @@ extern int32_t ruzina_legacy_bridge_take(uint32_t source, uint32_t *first, uint3
 extern int32_t ruzina_legacy_bridge_complete(uint32_t source, int32_t status, const uint8_t *data, uint32_t bytes);
 extern int32_t ruzina_legacy_bridge_invalidate(uint32_t source);
 extern int32_t ruzina_legacy_bridge_run(void);
-/* The media sources: 0 is USB 1 (or the SD card), 1 is USB 2. The client task reads
- * source 0 only, until the decks read their own; nothing reads USB 2 yet. */
+/* The media sources: 0 is USB 1 (or the SD card), 1 is USB 2. The client task's media
+ * session follows source 0; while it serves the decks (from USB 1 only, until each deck
+ * reads its own track's stick) it also reads USB 2's catalog. */
 #define MEDIA_SOURCE 0u
 #if CONFIG_RUZINA_MEDIA_USB_STICK
 #define MEDIA_SOURCES 2u
@@ -369,14 +370,6 @@ session:
     if(ruzina_legacy_bridge_init(source,capacity)!=0) {err=ESP_ERR_INVALID_STATE;goto finish;}
     printf("S6_RUST_USB_STICK sectors=%" PRIu32 " sector_bytes=512 max_sectors=%u readonly=1 source=%" PRIu32 "\n",
            capacity,BRIDGE_MAX_SECTORS,source);
-    if(source!=MEDIA_SOURCE) {
-        /* Nothing reads USB 2 yet: its first sector shows that the stick reads. */
-        err=ruzina_msc_read(source,stick,0,1,bounce);
-        printf("usb_msc second_stick read=%s boot_signature=%02x%02x\n",esp_err_to_name(err),
-               err==ESP_OK?bounce[510]:0u,err==ESP_OK?bounce[511]:0u);
-        fflush(stdout);
-        if(err!=ESP_OK) goto finish;
-    }
 #else
     sdmmc_card_t card;
     sd_pwr_ctrl_handle_t power=NULL;

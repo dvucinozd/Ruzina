@@ -104,4 +104,4 @@ pub async fn import_catalog<D: OwnedBlockDevice<Buffer = [u8; 512]>>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

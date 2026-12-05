@@ -432,6 +432,141 @@ fn filesystem_device(client: ReadClient<Port>) -> Option<ReadClient<Port>> {
     Some(client)
 }
 
+/// USB 2's catalog, read while the decks play. Its mount and Rekordbox import run as one
+/// future that owns the source's client, polled once per decode turn on the client task:
+/// each poll runs only until the import waits for a read, which USB 2's own owner task
+/// does. A blocking import would stop the decks for as long as it takes. The decks read
+/// USB 1 only, until each deck reads its own track's stick.
+#[cfg(feature = "idf-deck-engine")]
+mod second_source {
+    use super::{Binding, Port, ReadClient, ReadPort, filesystem_device, raw_waker, with_state};
+    use alloc::boxed::Box;
+    use core::future::Future;
+    use core::pin::Pin;
+    use core::task::{Context, Poll, Waker};
+    use ruzina_media_load::pdb::{PdbNameStage, VecCatalogStage};
+
+    /// USB 2.
+    const SOURCE: usize = 1;
+    /// Load events for USB 2: its catalog's track count; a failure, `stage << 8 | code`
+    /// (1 mount, 2 allocation, 3 import); its longest poll in microseconds; the stick gone;
+    /// the import's time in milliseconds.
+    pub(super) const CATALOG: u32 = 60;
+    pub(super) const FAILED: u32 = 61;
+    pub(super) const POLL_MAX_US: u32 = 62;
+    pub(super) const GONE: u32 = 63;
+    pub(super) const TOOK_MS: u32 = 64;
+
+    type Import = Pin<Box<dyn Future<Output = Result<(VecCatalogStage, u32), u32>>>>;
+
+    #[derive(Default)]
+    enum State {
+        /// No stick in USB 2.
+        #[default]
+        Idle,
+        Importing(Import),
+        /// Its catalog, kept for the decks.
+        Ready(#[allow(dead_code)] Box<VecCatalogStage>),
+        /// The import failed: nothing more until the stick changes.
+        Failed,
+    }
+
+    #[derive(Default)]
+    pub(super) struct Usb2 {
+        binding: Option<Binding>,
+        state: State,
+        poll_max_us: u32,
+        started_us: u64,
+    }
+
+    fn now_us() -> u64 {
+        unsafe extern "C" {
+            fn esp_timer_get_time() -> i64;
+        }
+        // SAFETY: IDF monotonic task-safe clock, no retained pointer.
+        unsafe { esp_timer_get_time() as u64 }
+    }
+
+    /// The stick's mount and catalog, owning its client (the volume borrows it).
+    fn import(binding: Binding) -> Import {
+        Box::pin(async move {
+            let current = move || Port(SOURCE).is_current(binding);
+            let mut client =
+                filesystem_device(ReadClient::new(Port(SOURCE), binding)).ok_or(2u32 << 8 | 2)?;
+            let mut volume = crate::exfat_fixture::mount(&mut client, binding.lease, &current)
+                .await
+                .map_err(|error| 1u32 << 8 | error as u32)?;
+            let identity = crate::media_load::volume_identity(&volume);
+            let (Ok(mut names), Ok(mut stage)) =
+                (PdbNameStage::try_new(), VecCatalogStage::try_new())
+            else {
+                return Err(2u32 << 8);
+            };
+            stage.prepare_generation(binding.lease);
+            // Boxed as in the load run: its owned read buffers stay in the PSRAM heap.
+            Box::pin(crate::media_load::import_catalog(
+                &mut volume,
+                identity,
+                &current,
+                &mut names,
+                &mut stage,
+            ))
+            .await
+            .map_err(|_| 3u32 << 8)?;
+            let tracks = stage
+                .current()
+                .map(|snapshot| snapshot.len())
+                .ok_or(3u32 << 8)?;
+            Ok::<_, u32>((stage, tracks as u32))
+        })
+    }
+
+    impl Usb2 {
+        /// One decode turn's share: follows the stick in USB 2 (a new one starts its import,
+        /// one gone drops what it had) and polls its import once.
+        pub(super) fn turn(&mut self, report: &impl Fn(u32, u32)) {
+            let binding = with_state(SOURCE, |state| state.as_ref().map(|s| s.binding))
+                .filter(|&binding| Port(SOURCE).is_current(binding));
+            if binding != self.binding {
+                if self.binding.is_some() {
+                    report(GONE, 0);
+                }
+                self.binding = binding;
+                self.state =
+                    binding.map_or(State::Idle, |binding| State::Importing(import(binding)));
+                self.poll_max_us = 0;
+                self.started_us = now_us();
+            }
+            let State::Importing(future) = &mut self.state else {
+                return;
+            };
+            // SAFETY: the static vtable only notifies the client task this runs on.
+            let waker = unsafe { Waker::from_raw(raw_waker()) };
+            let start = now_us();
+            let polled = future.as_mut().poll(&mut Context::from_waker(&waker));
+            let end = now_us();
+            self.poll_max_us = self
+                .poll_max_us
+                .max(end.saturating_sub(start).min(u64::from(u32::MAX)) as u32);
+            let Poll::Ready(result) = polled else {
+                return;
+            };
+            report(POLL_MAX_US, self.poll_max_us);
+            report(TOOK_MS, (end.saturating_sub(self.started_us) / 1000) as u32);
+            self.state = match result {
+                Ok((stage, tracks)) => {
+                    report(CATALOG, tracks);
+                    State::Ready(Box::new(stage))
+                }
+                Err(code) => {
+                    report(FAILED, code);
+                    State::Failed
+                }
+            };
+        }
+    }
+}
+
 /// The decoders and the USB audio fill (main/fill_gap.h): a decode turn waits for a gap
 /// between fills it fits, so the two do not compete for PSRAM. On s230p a decoder running
 /// during a Master Tempo fill took 3.9 % of them over 3 ms, and 40 % with a screen frame
@@ -1428,6 +1563,9 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
     // sectors may still hold data.
     #[cfg(feature = "idf-deck-engine")]
     let (mut audio_fills, mut audio_seen_us, mut spares_left) = (u32::MAX, 0u64, true);
+    // USB 2's catalog, read between decode turns.
+    #[cfg(feature = "idf-deck-engine")]
+    let mut usb_2 = second_source::Usb2::default();
     let mut deck_two_first = false;
     let mut detail_deferred = false;
     let mut last_turn_us = 0u64;
@@ -1712,6 +1850,8 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
             }
         }
         deck_two_first = !deck_two_first;
+        #[cfg(feature = "idf-deck-engine")]
+        usb_2.turn(&report);
         #[cfg(feature = "producer-profile")]
         if now.saturating_sub(last_profile_publish) >= 1_000_000 {
             let published_at = VolumeFiles {
