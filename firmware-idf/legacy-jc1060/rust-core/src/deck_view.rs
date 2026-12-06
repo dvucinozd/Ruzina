@@ -1480,6 +1480,30 @@ pub(crate) fn take_track(deck: usize) -> Option<Box<LoadedTrack>> {
     TRACKS[deck].take()
 }
 
+/// Whether the screen still shows the track [`take_track`] gave it. The track arrives
+/// before the engine takes the load (the USB task hands both over, the view first), so a
+/// deck that was empty is not yet LOADED when its new track is first shown. The track
+/// goes only once its deck has been LOADED with it and is no longer: unloaded, faulted
+/// or its stick gone.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ShownTrack {
+    /// The deck has been LOADED since this track arrived.
+    settled: bool,
+}
+
+impl ShownTrack {
+    /// A new track arrived for the deck.
+    pub(crate) fn arrived(&mut self) {
+        self.settled = false;
+    }
+
+    /// Whether the track stays shown, given the deck's LOADED flag now.
+    pub(crate) fn keep(&mut self, loaded: bool) -> bool {
+        self.settled |= loaded;
+        loaded || !self.settled
+    }
+}
+
 /// The beat grid of the track a deck loaded, for the deck engine's beat sync, and its
 /// memory cues, for their calls.
 pub(crate) struct Grid {
