@@ -443,6 +443,10 @@ impl Stick {
     }
 }
 
+/// Hot Cue journal sectors the client task looks at for a spare to erase in one turn,
+/// each about 1 ms of flash reads (the boot's look over all 256 took 270 ms).
+const SPARE_SECTORS_PER_TURN: u32 = 4;
+
 /// A finished load the engine has not taken yet, and the screen's view of it.
 struct Loading {
     request: LoadRequest,
@@ -584,23 +588,30 @@ pub(super) fn run() -> i32 {
         }
         // Erasing a flash sector stalls everything running from flash and PSRAM for
         // tens of milliseconds, the USB audio fill included. With no audio flowing
-        // (no controller yet, or it is unplugged), the journal erases one spare sector
-        // ahead of time per turn, so that later saves need no erase.
+        // (no controller yet, or it is unplugged), the journal erases spare sectors
+        // ahead of time, so that later saves need no erase. It looks at a few sectors a
+        // turn: looking over all of them in one turn stopped the decoders for 590 to
+        // 690 ms after each boot (s270 to s274).
         {
             let fills = crate::controller_audio::FILLS.load(Ordering::Relaxed);
             if fills != audio_fills {
                 audio_fills = fills;
                 audio_seen_us = now;
             } else if spares_left && now.saturating_sub(audio_seen_us) >= super::AUDIO_IDLE_US {
-                use ruzina_hot_cues::journal::HotCueJournalError;
+                use ruzina_hot_cues::journal::{HotCueJournalError, SpareStep};
                 let started = now_us();
-                let erased = hot_cues
-                    .as_mut()
-                    .map(|store| store.backend_mut().erase_spare());
+                let looked = hot_cues.as_mut().map(|store| {
+                    store
+                        .backend_mut()
+                        .erase_spare_within(SPARE_SECTORS_PER_TURN)
+                });
                 let took = now_us().saturating_sub(started);
-                match erased {
-                    Some(Ok(Some(_))) => report(load_event::HOT_CUES_SPARE_ERASED, took as u32),
-                    Some(Ok(None)) | None => spares_left = false,
+                match looked {
+                    Some(Ok(SpareStep::Erased(_))) => {
+                        report(load_event::HOT_CUES_SPARE_ERASED, took as u32)
+                    }
+                    Some(Ok(SpareStep::Unfinished)) => {}
+                    Some(Ok(SpareStep::Clean)) | None => spares_left = false,
                     Some(Err(HotCueJournalError::Flash(()) | HotCueJournalError::OutOfBounds)) => {
                         hot_cues = None;
                         crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);

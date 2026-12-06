@@ -155,6 +155,21 @@ pub struct HotCueJournalBackend<F> {
     flash: F,
     /// The next sector `erase_spare` looks at.
     spare_cursor: u32,
+    /// Sectors `erase_spare` has found needing no erase in a row, since the last write
+    /// or erase.
+    spares_clean: u32,
+}
+
+/// What a look over some of the spare sectors (`erase_spare_within`) came to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SpareStep {
+    /// The sector at this offset held data and was erased.
+    Erased(u32),
+    /// Every spare reads erased: the whole partition was looked over since the last
+    /// write or erase.
+    Clean,
+    /// No erase yet; the look goes on from here at the next call.
+    Unfinished,
 }
 
 /// Sectors in the journal partition.
@@ -167,6 +182,7 @@ impl<F> HotCueJournalBackend<F> {
         Self {
             flash,
             spare_cursor: 0,
+            spares_clean: 0,
         }
     }
 
@@ -255,6 +271,8 @@ where
         key: HotCueStorageKey,
         record: Option<&[u8; HOT_CUE_RECORD_V4_SIZE]>,
     ) -> Result<(), HotCueJournalError<F::Error>> {
+        // A write may leave a spare with data (a rotation's old side).
+        self.spares_clean = 0;
         let bucket = bucket_for(key);
         let active = self.active_sector(bucket)?;
 
@@ -377,32 +395,58 @@ where
     /// erase stalls nothing that matters. Returns the erased sector's offset, or
     /// `None` when every spare already reads erased. A bucket whose two sides are
     /// inconsistent is left for the writes to report.
+    ///
+    /// Looking over the whole partition reads most of its megabyte: about 270 ms on the
+    /// board. A caller that must not stop that long uses `erase_spare_within`.
     pub fn erase_spare(&mut self) -> Result<Option<u32>, HotCueJournalError<F::Error>> {
-        for _ in 0..SECTOR_COUNT {
+        match self.erase_spare_within(SECTOR_COUNT)? {
+            SpareStep::Erased(base) => Ok(Some(base)),
+            SpareStep::Clean | SpareStep::Unfinished => Ok(None),
+        }
+    }
+
+    /// `erase_spare`, looking at no more than `sectors` sectors: it goes on where the
+    /// last call stopped, and reports `Clean` once every sector has been looked at since
+    /// the last write or erase.
+    pub fn erase_spare_within(
+        &mut self,
+        sectors: u32,
+    ) -> Result<SpareStep, HotCueJournalError<F::Error>> {
+        for _ in 0..sectors.min(SECTOR_COUNT) {
             let index = self.spare_cursor;
             self.spare_cursor = (index + 1) % SECTOR_COUNT;
-            let (bucket, side) = (
-                index / HOT_CUE_JOURNAL_SECTORS_PER_BUCKET,
-                index % HOT_CUE_JOURNAL_SECTORS_PER_BUCKET,
-            );
-            let active = match self.active_sector(bucket) {
-                Ok(active) => active,
-                Err(HotCueJournalError::Corrupt) => continue,
-                Err(error) => return Err(error),
-            };
-            if active.is_some_and(|active| active.side == side) {
-                continue;
+            if let Some(base) = self.spare_to_erase(index)? {
+                self.spares_clean = 0;
+                self.flash
+                    .erase_sector(base)
+                    .map_err(HotCueJournalError::Flash)?;
+                return Ok(SpareStep::Erased(base));
             }
-            let base = sector_base(bucket, side)?;
-            if self.sector_erased(base)? {
-                continue;
+            self.spares_clean += 1;
+            if self.spares_clean >= SECTOR_COUNT {
+                self.spares_clean = 0;
+                return Ok(SpareStep::Clean);
             }
-            self.flash
-                .erase_sector(base)
-                .map_err(HotCueJournalError::Flash)?;
-            return Ok(Some(base));
         }
-        Ok(None)
+        Ok(SpareStep::Unfinished)
+    }
+
+    /// The sector `index` when it is a spare that still holds data.
+    fn spare_to_erase(&mut self, index: u32) -> Result<Option<u32>, HotCueJournalError<F::Error>> {
+        let (bucket, side) = (
+            index / HOT_CUE_JOURNAL_SECTORS_PER_BUCKET,
+            index % HOT_CUE_JOURNAL_SECTORS_PER_BUCKET,
+        );
+        let active = match self.active_sector(bucket) {
+            Ok(active) => active,
+            Err(HotCueJournalError::Corrupt) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if active.is_some_and(|active| active.side == side) {
+            return Ok(None);
+        }
+        let base = sector_base(bucket, side)?;
+        Ok((!self.sector_erased(base)?).then_some(base))
     }
 
     fn active_sector(
@@ -701,6 +745,7 @@ mod tests {
         bytes: std::vec::Vec<u8>,
         partial_next_write: Option<usize>,
         erases: usize,
+        read_bytes: usize,
     }
 
     impl FakeFlash {
@@ -709,6 +754,7 @@ mod tests {
                 bytes: vec![0xff; HOT_CUE_JOURNAL_PARTITION_SIZE as usize],
                 partial_next_write: None,
                 erases: 0,
+                read_bytes: 0,
             }
         }
 
@@ -727,6 +773,7 @@ mod tests {
                 .ok_or(FakeError::OutOfBounds)?;
             let source = self.bytes.get(start..end).ok_or(FakeError::OutOfBounds)?;
             output.copy_from_slice(source);
+            self.read_bytes += output.len();
             Ok(())
         }
 
@@ -844,6 +891,60 @@ mod tests {
         assert_eq!(journal.flash().erases, 2);
         assert!(journal.read_record(key, &mut output).unwrap());
         assert_eq!(output, record(ENTRIES_PER_SECTOR as u8 - 1 + 50));
+    }
+
+    #[test]
+    fn a_spare_look_reads_a_few_sectors_a_call_and_goes_on_where_it_stopped() {
+        let mut journal = HotCueJournalBackend::new(FakeFlash::new());
+        let key = key(7);
+        // One rotation leaves the bucket's first side as a spare with data.
+        for seed in 1..=(ENTRIES_PER_SECTOR as u8 + 1) {
+            journal.write_record_atomic(key, &record(seed)).unwrap();
+        }
+        let bucket = bucket_for(key);
+        let side = |side| sector_base::<FakeError>(bucket, side).unwrap();
+        let active = journal.active_sector(bucket).unwrap().unwrap().side;
+        let spare = side(active ^ 1);
+        // At most four sectors' headers and blank checks a call.
+        let most = 4 * (HOT_CUE_JOURNAL_SECTOR_SIZE + 2 * SECTOR_HEADER_SIZE) as usize;
+        let look = |journal: &mut HotCueJournalBackend<FakeFlash>| {
+            let mut calls = 0;
+            loop {
+                let before = journal.flash().read_bytes;
+                let step = journal.erase_spare_within(4).unwrap();
+                assert!(journal.flash().read_bytes - before <= most);
+                calls += 1;
+                if step != SpareStep::Unfinished {
+                    return (step, calls);
+                }
+            }
+        };
+        let index = spare / HOT_CUE_JOURNAL_SECTOR_SIZE;
+        assert_eq!(
+            look(&mut journal),
+            (SpareStep::Erased(spare), index / 4 + 1)
+        );
+        assert_eq!(journal.flash().erases, 1);
+
+        // A while on, a rotation leaves the other side with data, behind the look.
+        for _ in 0..10 {
+            assert_eq!(
+                journal.erase_spare_within(4).unwrap(),
+                SpareStep::Unfinished
+            );
+        }
+        for seed in 0..ENTRIES_PER_SECTOR as u8 {
+            journal.write_record_atomic(key, &record(seed)).unwrap();
+        }
+        let behind = side(active);
+        assert!(!journal.sector_erased(behind).unwrap());
+        // The look starts over and finds it.
+        assert_eq!(look(&mut journal).0, SpareStep::Erased(behind));
+        assert_eq!(journal.flash().erases, 2);
+        // Then the whole partition, a few sectors a call, before it reports Clean.
+        assert_eq!(look(&mut journal), (SpareStep::Clean, SECTOR_COUNT / 4));
+        assert_eq!(journal.erase_spare().unwrap(), None);
+        assert_eq!(journal.flash().erases, 2);
     }
 
     #[test]
