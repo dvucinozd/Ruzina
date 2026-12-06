@@ -498,6 +498,12 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   rearranged, the screensaver's shine and sayings. A PPA copy that never ended stood the
   screen still (s214); copies now wait 50 ms at most, then the CPU draws. s229: owner "Sve
   je gotovo". Merged as #175.
+- **Two sticks (2026-12-05 and 2026-12-06):** [two music sticks, USB 1 and USB 2](reviews/2026-12-06-two-sticks.md).
+  Six steps, #206 to #213, each with its image checked on the board (s263 to s272): two
+  stick slots, a transport and a catalog per stick, each deck reading its own track's
+  stick, the screen's Library and the Web Remote with USB 1 / USB 2. On s272 each stick
+  was pulled out while the other played: only its decks stopped, 0/0 underruns, no
+  restart.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
