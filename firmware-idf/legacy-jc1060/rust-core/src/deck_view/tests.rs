@@ -143,6 +143,10 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
     assert!(queue.push(0, TouchControl::Memory(15)));
     assert_eq!(queue.pop(), Some((1, TouchControl::Memory(0))));
     assert_eq!(queue.pop(), Some((0, TouchControl::Memory(15))));
+    assert!(queue.push(0, TouchControl::LibraryStick(1)));
+    assert!(queue.push(0, TouchControl::LibraryStick(0)));
+    assert_eq!(queue.pop(), Some((0, TouchControl::LibraryStick(1))));
+    assert_eq!(queue.pop(), Some((0, TouchControl::LibraryStick(0))));
     assert_eq!(queue.pop(), None);
     for _ in 0..TOUCH_SLOTS {
         assert!(queue.push(0, TouchControl::Play));
@@ -200,9 +204,9 @@ fn the_library_selection_stays_within_the_list() {
         title: title.into(),
         ..LibraryRow::default()
     };
-    publish_library(std::vec![row("a"), row("b"), row("c")]);
-    assert_eq!(take_library().map(|library| library.rows.len()), Some(3));
-    assert!(take_library().is_none());
+    publish_library(0, std::vec![row("a"), row("b"), row("c")]);
+    assert_eq!(take_library(0).map(|library| library.rows.len()), Some(3));
+    assert!(take_library(0).is_none());
     select(0);
     browse(1);
     assert_eq!(selected(), Some(1));
@@ -212,18 +216,18 @@ fn the_library_selection_stays_within_the_list() {
     assert_eq!(selected(), Some(0), "stops at the first");
     select(9);
     assert_eq!(selected(), Some(2));
-    publish_library(std::vec![row("a")]);
+    publish_library(0, std::vec![row("a")]);
     assert_eq!(selected(), Some(0), "a shorter list keeps it inside");
-    publish_library(std::vec::Vec::new());
+    publish_library(0, std::vec::Vec::new());
     assert_eq!(selected(), None);
 }
 
 #[test]
 fn the_browse_knob_and_load_follow_the_sorted_filtered_view() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-    publish_library(std::vec![LibraryRow::default(); 4]);
+    publish_library(0, std::vec![LibraryRow::default(); 4]);
     // The page shows tracks 3 and 1, in that order.
-    publish_view(Level::All, Some(&[3, 1]), 0);
+    publish_view(0, Level::All, Some(&[3, 1]), 0);
     assert_eq!(level_len(Level::All), 2);
     assert_eq!(base_len(Level::All), 4);
     assert_eq!(row_at(Level::All, 0), Some(Row::Track(3)));
@@ -238,22 +242,22 @@ fn the_browse_knob_and_load_follow_the_sorted_filtered_view() {
         "LOAD takes the row shown"
     );
     // A view of another level leaves this one as it is.
-    publish_view(Level::Top, Some(&[0]), 0);
+    publish_view(0, Level::Top, Some(&[0]), 0);
     assert_eq!(level_len(Level::All), 4);
     assert_eq!(row_at(Level::All, 3), Some(Row::Track(3)));
-    publish_view(Level::All, None, 0);
+    publish_view(0, Level::All, None, 0);
     assert_eq!(level_len(Level::All), 4);
-    publish_library(std::vec::Vec::new());
+    publish_library(0, std::vec::Vec::new());
 }
 
 #[test]
 fn load_reads_a_new_view_with_its_own_selection_and_waits_out_a_write() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-    publish_library(std::vec![LibraryRow::default(); 4]);
-    publish_view(Level::All, Some(&[3, 1]), 1);
+    publish_library(0, std::vec![LibraryRow::default(); 4]);
+    publish_view(0, Level::All, Some(&[3, 1]), 1);
     assert_eq!(selected_row(), Some(Row::Track(1)));
     // The list is sorted again: track 1 is now first, and the selection comes with it.
-    publish_view(Level::All, Some(&[1, 2, 3]), 0);
+    publish_view(0, Level::All, Some(&[1, 2, 3]), 0);
     assert_eq!(selected_row(), Some(Row::Track(1)));
     // While the screen task writes the view, nothing is selected: the catalog's own
     // order would put another track under the selection.
@@ -263,9 +267,70 @@ fn load_reads_a_new_view_with_its_own_selection_and_waits_out_a_write() {
     assert_eq!(level_len(Level::All), 0);
     VIEW_SEQUENCE.fetch_add(1, Ordering::AcqRel);
     assert_eq!(selected_row(), Some(Row::Track(1)));
-    publish_view(Level::All, None, 2);
+    publish_view(0, Level::All, None, 2);
     assert_eq!(selected_row(), Some(Row::Track(2)));
-    publish_library(std::vec::Vec::new());
+    publish_library(0, std::vec::Vec::new());
+}
+
+#[test]
+fn the_library_shows_one_stick_and_its_view_and_playlists_stay_its_own() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    clear_shelf();
+    publish_library(0, std::vec![LibraryRow::default(); 4]);
+    publish_library(1, std::vec![LibraryRow::default(); 2]);
+    assert_eq!(take_library(1).map(|library| library.rows.len()), Some(2));
+    assert_eq!(take_library(0).map(|library| library.rows.len()), Some(4));
+    assert_eq!(library_len(), 4, "the Web Remote and Settings count USB 1");
+    // USB 1's sorted view, its third row selected.
+    publish_view(0, Level::All, Some(&[3, 1, 0]), 2);
+    assert_eq!(selected_row(), Some(Row::Track(0)));
+    show_stick(1);
+    assert_eq!(stick(), 1);
+    assert_eq!(level(), Level::All);
+    // USB 1's view is not USB 2's: USB 2's two tracks in their own order.
+    assert_eq!(level_len(Level::All), 2);
+    assert_eq!(selected_row(), Some(Row::Track(0)), "from the top");
+    // A view the screen task built for USB 1 before the switch, published after it,
+    // moves neither USB 2's list nor its selection.
+    publish_view(0, Level::All, Some(&[1, 0, 3]), 1);
+    assert_eq!(level_len(Level::All), 2);
+    assert_eq!(selected_row(), Some(Row::Track(0)));
+    browse(5);
+    assert_eq!(selected_row(), Some(Row::Track(1)));
+    // USB 1's playlists come in: USB 2's Library stays where it is, with none.
+    publish_shelf(0, shelf_fixture());
+    assert_eq!(level(), Level::All);
+    assert!(shelf().is_none());
+    assert!(!back(), "USB 2 has no playlists");
+    show_stick(1);
+    assert_eq!(
+        selected(),
+        Some(1),
+        "showing the stick shown changes nothing"
+    );
+    show_stick(0);
+    assert_eq!(stick(), 0);
+    assert!(shelf().is_some());
+    assert_eq!(level_len(Level::All), 3, "USB 1's view again");
+    assert_eq!(
+        selected_row(),
+        Some(Row::Track(0)),
+        "on the row USB 1's last view selected"
+    );
+    // Each stick keeps its own level: USB 1 on its playlists, USB 2 on its tracks.
+    assert!(back());
+    assert_eq!(level(), Level::Top);
+    show_stick(1);
+    assert_eq!(level(), Level::All);
+    assert_eq!(selected(), Some(1));
+    show_stick(0);
+    assert_eq!(level(), Level::Top);
+    clear_shelf();
+    publish_view(0, Level::All, None, 0);
+    for stick in 0..STICKS {
+        publish_library(stick, std::vec::Vec::new());
+        take_library(stick);
+    }
 }
 
 #[test]
@@ -387,8 +452,8 @@ fn back_returns_to_the_row_it_came_from_however_deep_the_tree() {
         shelf.nodes[chain[d] as usize].children = rows;
         chain.push(child);
     }
-    publish_library(std::vec![LibraryRow::default(); 1]);
-    publish_shelf(shelf);
+    publish_library(0, std::vec![LibraryRow::default(); 1]);
+    publish_shelf(0, shelf);
     assert!(back());
     assert_eq!(level(), Level::Top);
     select(1);
@@ -407,14 +472,14 @@ fn back_returns_to_the_row_it_came_from_however_deep_the_tree() {
     assert!(back());
     assert_eq!((level(), selected()), (Level::Top, Some(1)));
     clear_shelf();
-    publish_library(std::vec::Vec::new());
-    take_library();
+    publish_library(0, std::vec::Vec::new());
+    take_library(0);
 }
 
 #[test]
 fn playlist_toggles_with_the_tracks_and_climbs_straight_to_the_top_level() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-    publish_library(std::vec![LibraryRow::default(); 3]);
+    publish_library(0, std::vec![LibraryRow::default(); 3]);
     clear_shelf();
     select(2);
     assert!(!playlists(), "no playlists: the track list stays");
@@ -438,7 +503,7 @@ fn playlist_toggles_with_the_tracks_and_climbs_straight_to_the_top_level() {
     shelf.top = std::vec![0, 1];
     shelf.nodes[1].children = std::vec![2];
     shelf.nodes[2].children = std::vec![3];
-    publish_shelf(shelf);
+    publish_shelf(0, shelf);
     select(2);
     assert!(playlists());
     assert_eq!((level(), selected()), (Level::Top, Some(0)));
@@ -461,18 +526,18 @@ fn playlist_toggles_with_the_tracks_and_climbs_straight_to_the_top_level() {
         "on the top-level folder it lies under"
     );
     clear_shelf();
-    publish_library(std::vec::Vec::new());
-    take_library();
+    publish_library(0, std::vec::Vec::new());
+    take_library(0);
 }
 
 #[test]
 fn the_library_walks_the_playlists_and_comes_back_where_it_was() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-    publish_library(std::vec![LibraryRow::default(); 3]);
+    publish_library(0, std::vec![LibraryRow::default(); 3]);
     clear_shelf();
     select(2);
     assert!(!back(), "no playlists: the track list stays");
-    publish_shelf(shelf_fixture());
+    publish_shelf(0, shelf_fixture());
     assert_eq!(level(), Level::All);
     select(2);
     assert!(!open(), "a track does not open");
@@ -506,8 +571,8 @@ fn the_library_walks_the_playlists_and_comes_back_where_it_was() {
     assert_eq!(selected(), Some(2), "the track list's selection");
 
     clear_shelf();
-    publish_library(std::vec::Vec::new());
-    take_library();
+    publish_library(0, std::vec::Vec::new());
+    take_library(0);
 }
 
 #[test]

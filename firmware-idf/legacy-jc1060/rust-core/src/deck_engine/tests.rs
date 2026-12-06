@@ -2950,7 +2950,7 @@ fn on_the_library_page_browse_moves_the_selection_and_load_loads_it() {
             value: ControlValue::Relative(delta),
         });
     };
-    publish_library(std::vec![LibraryRow::default(); 40]);
+    publish_library(0, std::vec![LibraryRow::default(); 40]);
     select(3);
     let window = crate::deck_view::window_ms(12_000);
     LIBRARY_OPEN.store(true, Ordering::Relaxed);
@@ -2982,8 +2982,67 @@ fn on_the_library_page_browse_moves_the_selection_and_load_loads_it() {
     let request = LOAD_REQUESTS[1].take().expect("a load");
     assert_eq!(request.index, 15);
     GATES[1].finish(request.permit);
-    publish_library(std::vec::Vec::new());
-    crate::deck_view::take_library();
+    publish_library(0, std::vec::Vec::new());
+    crate::deck_view::take_library(0);
+}
+
+#[test]
+fn load_takes_the_track_from_the_stick_the_library_shows() {
+    use crate::deck_view::{LibraryRow, clear_shelf, publish_library, select, show_stick};
+    use ruzina_media_session::{ConnectResult, MediaSession, MediaSourceId};
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::media_signal::reset();
+    let mut mix = Mix::new();
+    publish_library(0, std::vec![LibraryRow::default(); 5]);
+    publish_library(1, std::vec![LibraryRow::default(); 3]);
+    let mut leases = [None; 2];
+    for (stick, id) in [(0, 7), (1, 8)] {
+        let ConnectResult::Accepted(lease) =
+            MediaSession::new().on_connect(MediaSourceId::new(id).unwrap())
+        else {
+            panic!()
+        };
+        crate::media_signal::activate_source(stick, lease);
+        mix.engine().leases[stick] = Some(lease);
+        leases[stick] = Some(lease);
+    }
+    let load = |mix: &mut Mix| {
+        mix.control(&ControlEvent {
+            deck: Some(DeckId::One),
+            control: SemanticControl::Load,
+            value: ControlValue::Pressed(true),
+        });
+        let request = LOAD_REQUESTS[0].take().expect("a load");
+        GATES[0].finish(request.permit);
+        mix.engine().pending_load[0] = None;
+        request
+    };
+    LOAD_REQUESTS[0].take();
+    show_stick(1);
+    select(2);
+    let request = load(&mut mix);
+    assert_eq!((request.source, request.index), (1, 2));
+    assert_eq!(Some(request.lease), leases[1]);
+    show_stick(0);
+    select(4);
+    let request = load(&mut mix);
+    assert_eq!((request.source, request.index), (0, 4));
+    assert_eq!(Some(request.lease), leases[0]);
+    // USB 2 pulled: LOAD on its list asks for nothing.
+    crate::media_signal::revoke_source(1);
+    show_stick(1);
+    mix.control(&ControlEvent {
+        deck: Some(DeckId::One),
+        control: SemanticControl::Load,
+        value: ControlValue::Pressed(true),
+    });
+    assert!(LOAD_REQUESTS[0].take().is_none());
+    clear_shelf();
+    crate::media_signal::reset();
+    for stick in 0..2 {
+        publish_library(stick, std::vec::Vec::new());
+        crate::deck_view::take_library(stick);
+    }
 }
 
 #[test]
@@ -3003,15 +3062,18 @@ fn in_the_library_load_opens_a_playlist_and_loads_its_tracks() {
             value: ControlValue::Pressed(true),
         });
     };
-    publish_library(std::vec![LibraryRow::default(); 3]);
-    publish_shelf(Shelf {
-        top: std::vec![0],
-        nodes: std::vec![ShelfNode {
-            name: "Set".into(),
-            tracks: std::vec![2, 0],
-            ..ShelfNode::default()
-        }],
-    });
+    publish_library(0, std::vec![LibraryRow::default(); 3]);
+    publish_shelf(
+        0,
+        Shelf {
+            top: std::vec![0],
+            nodes: std::vec![ShelfNode {
+                name: "Set".into(),
+                tracks: std::vec![2, 0],
+                ..ShelfNode::default()
+            }],
+        },
+    );
     let ConnectResult::Accepted(lease) =
         MediaSession::new().on_connect(MediaSourceId::new(7).unwrap())
     else {
@@ -3061,6 +3123,6 @@ fn in_the_library_load_opens_a_playlist_and_loads_its_tracks() {
 
     LIBRARY_OPEN.store(false, Ordering::Relaxed);
     clear_shelf();
-    publish_library(std::vec::Vec::new());
-    crate::deck_view::take_library();
+    publish_library(0, std::vec::Vec::new());
+    crate::deck_view::take_library(0);
 }

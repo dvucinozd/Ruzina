@@ -1997,6 +1997,9 @@ type LibraryState = (
     // The view's version (sort and filter), and the reference deck's key for the colours.
     u32,
     Option<Camelot>,
+    // The stick shown (0 USB 1, 1 USB 2), and which sticks are in.
+    usize,
+    [bool; 2],
 );
 
 /// Shows the Library page's level from row `first`: the selected row, and each track's
@@ -2017,7 +2020,10 @@ fn show_library(
 ) -> (bool, Option<slint::SharedString>) {
     use deck_view::{Level, Row};
     use slint::Model;
-    let (_, _, level, first, selected, decks, gone, _, reference_key) = state;
+    let (_, _, level, first, selected, decks, gone, _, reference_key, stick, sticks_in) = state;
+    ui.set_library_stick(stick as i32);
+    ui.set_library_usb_1(sticks_in[0]);
+    ui.set_library_usb_2(sticks_in[1]);
     let len = deck_view::level_len(level);
     let shelf = deck_view::shelf();
     let lines = (first..len.min(first + LIBRARY_ROWS)).filter_map(|index| {
@@ -2306,6 +2312,9 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     ui.on_library_playlists(|| {
         deck_view::TOUCH.push(0, deck_view::TouchControl::LibraryPlaylists);
     });
+    ui.on_library_show_stick(|stick| {
+        deck_view::TOUCH.push(0, deck_view::TouchControl::LibraryStick(stick as u8 & 1));
+    });
     ui.on_load(|deck| {
         deck_view::TOUCH.push(deck as usize & 1, deck_view::TouchControl::Load);
     });
@@ -2396,8 +2405,11 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         }
     });
     show_setting_values(&ui);
-    let mut library = Box::new(Library {
-        rows: alloc::vec::Vec::new(),
+    // Each stick's tracks, USB 1 and USB 2: the Library shows one of them.
+    let mut libraries: [Box<Library>; deck_view::STICKS] = core::array::from_fn(|_| {
+        Box::new(Library {
+            rows: alloc::vec::Vec::new(),
+        })
     });
     let mut library_version = 0u32;
     let mut shown_library: Option<LibraryState> = None;
@@ -2669,10 +2681,14 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 shown_cues = Some(state);
             }
         }
-        if let Some(rows) = deck_view::take_library() {
-            library = rows;
-            library_version = library_version.wrapping_add(1);
+        for (stick, library) in libraries.iter_mut().enumerate() {
+            if let Some(rows) = deck_view::take_library(stick) {
+                *library = rows;
+                library_version = library_version.wrapping_add(1);
+            }
         }
+        let stick = deck_view::stick();
+        let library = &libraries[stick];
         // The Library's view: the level's tracks sorted and, with the filter on, only those
         // within 4 % of the reference deck's tempo. The reference is the deck that plays,
         // or with both or neither playing the master (deck 1, unless deck 1 alone has SYNC).
@@ -2702,6 +2718,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         // at every frame.
         let view = (
             library_version,
+            stick,
             shelf,
             level,
             sort,
@@ -2750,7 +2767,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 |rows| rows.len().min(deck_view::VIEW_MAX) as u32,
             );
             let at = before.and_then(|row| (0..len).find(|&i| shown_row(i) == Some(row)));
-            deck_view::publish_view(level, rows.as_deref(), at.unwrap_or(0));
+            deck_view::publish_view(stick, level, rows.as_deref(), at.unwrap_or(0));
             ui.set_library_sort_column(sort.map_or(-1, |sort| sort.column.index()));
             ui.set_library_sort_descending(sort.is_some_and(|sort| sort.descending));
             ui.set_library_bpm_filter(filter);
@@ -2770,10 +2787,15 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 deck_view::level_len(level),
             );
             library_top.set(first);
+            // A deck's track, if it came from the stick shown.
             let decks = core::array::from_fn(|deck| {
-                tracks[deck].as_ref().map_or(u32::MAX, |track| track.index)
+                tracks[deck]
+                    .as_ref()
+                    .filter(|track| usize::from(track.stick) == stick)
+                    .map_or(u32::MAX, |track| track.index)
             });
-            let gone = crate::media_signal::muted();
+            let gone = crate::media_signal::gone(stick);
+            let sticks_in = core::array::from_fn(crate::media_signal::present);
             let state = (
                 library_version,
                 shelf,
@@ -2784,6 +2806,8 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 gone,
                 view_version,
                 reference_key,
+                stick,
+                sticks_in,
             );
             let mut rows_changed = false;
             if shown_library != Some(state) {

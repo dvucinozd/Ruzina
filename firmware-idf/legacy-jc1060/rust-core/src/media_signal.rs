@@ -69,6 +69,16 @@ pub(crate) fn current(lease: MediaLease) -> bool {
             && ACTIVE[source].load(Ordering::SeqCst)
     })
 }
+/// Whether stick `source`'s media session is live: its tracks can load.
+#[cfg(all(feature = "idf-slint-ui", not(test)))]
+pub(crate) fn present(source: usize) -> bool {
+    ACTIVE[source].load(Ordering::SeqCst)
+}
+/// Stick `source` was read and is gone: its tracks can no longer load.
+#[cfg(all(feature = "idf-slint-ui", not(test)))]
+pub(crate) fn gone(source: usize) -> bool {
+    SOURCE[source].load(Ordering::SeqCst) != 0 && !present(source)
+}
 /// Every stick that was read is gone: the decks render silence.
 pub(crate) fn muted() -> bool {
     let seen = (0..SOURCES).any(|source| SOURCE[source].load(Ordering::SeqCst) != 0);

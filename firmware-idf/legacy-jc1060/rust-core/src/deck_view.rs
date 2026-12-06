@@ -365,6 +365,9 @@ pub(crate) enum TouchControl {
     /// A memory cue on the Hot Cues page tapped (0 to 15): the deck calls it, as the
     /// SAMPLER pads do.
     Memory(u8),
+    /// The Library page's USB 1 (0) or USB 2 (1): that stick's tracks (`show_stick`).
+    /// It belongs to no deck.
+    LibraryStick(u8),
 }
 
 /// What the FX page sets: an effect (0 Filter to 3 Delay), a beat (0 for 1/4 to 4 for 4
@@ -458,6 +461,7 @@ impl TouchQueue {
                 TouchControl::LibraryOpen => 1 << 21,
                 TouchControl::LibraryPlaylists => 1 << 21 | 1 << 22,
                 TouchControl::Memory(n) => 1 << 23 | u32::from(n & 15) << 24,
+                TouchControl::LibraryStick(stick) => 1 << 28 | u32::from(stick & 1) << 29,
             };
         self.slots[(head % TOUCH_SLOTS) as usize].store(word, Ordering::Relaxed);
         self.head.store(head.wrapping_add(1), Ordering::Release);
@@ -484,7 +488,9 @@ impl TouchQueue {
         }
         let word = self.slots[(tail % TOUCH_SLOTS) as usize].load(Ordering::Relaxed);
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
-        let control = if word & 1 << 23 != 0 {
+        let control = if word & 1 << 28 != 0 {
+            TouchControl::LibraryStick((word >> 29 & 1) as u8)
+        } else if word & 1 << 23 != 0 {
             TouchControl::Memory((word >> 24 & 15) as u8)
         } else if word & 1 << 21 != 0 {
             if word & 1 << 22 != 0 {
@@ -541,10 +547,16 @@ pub(crate) struct Library {
     pub(crate) rows: Vec<LibraryRow>,
 }
 
-static LIBRARY: Mailbox<Library> = Mailbox::new();
-static LIBRARY_LEN: AtomicU32 = AtomicU32::new(0);
-/// The selected row of the level shown.
-static SELECTED: AtomicU32 = AtomicU32::new(0);
+/// The sticks the Library lists: USB 1 and USB 2.
+pub(crate) const STICKS: usize = 2;
+static LIBRARY: [Mailbox<Library>; STICKS] = [Mailbox::new(), Mailbox::new()];
+static LIBRARY_LEN: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
+/// The stick whose tracks the Library shows (0 USB 1, 1 USB 2): LOAD loads from it.
+/// Written by the engine, as the level is.
+static STICK: AtomicU32 = AtomicU32::new(0);
+/// Each stick's selected row, of the level it shows. Kept apart, so a view the screen
+/// task built for one stick never moves the other's selection.
+static SELECTED: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
 
 /// One folder or playlist of the export's playlist tree.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -607,17 +619,20 @@ impl Shelf {
     }
 }
 
-/// The playlist tree, once the catalog has one. Published once a card and kept: the
-/// engine and the UI task both read it.
-static SHELF: AtomicPtr<Shelf> = AtomicPtr::new(core::ptr::null_mut());
+/// Each stick's playlist tree, once its catalog has one. Published once a stick and
+/// kept: the engine and the UI task both read it.
+static SHELF: [AtomicPtr<Shelf>; STICKS] = [
+    AtomicPtr::new(core::ptr::null_mut()),
+    AtomicPtr::new(core::ptr::null_mut()),
+];
 
-/// The level the Library shows: `ALL` the catalog's tracks, `TOP` the playlist tree's
-/// top level, otherwise a node index. Written by the engine.
-static LEVEL: AtomicU32 = AtomicU32::new(ALL);
+/// The level each stick's Library shows: `ALL` the catalog's tracks, `TOP` the playlist
+/// tree's top level, otherwise a node index. Written by the engine.
+static LEVEL: [AtomicU32; STICKS] = [AtomicU32::new(ALL), AtomicU32::new(ALL)];
 const ALL: u32 = u32::MAX;
 const TOP: u32 = u32::MAX - 1;
-/// The selection in the track list, while the playlists are shown.
-static ALL_SELECTED: AtomicU32 = AtomicU32::new(0);
+/// Each stick's selection in its track list, while its playlists are shown.
+static ALL_SELECTED: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
 
 /// A level of the Library.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -639,11 +654,12 @@ pub(crate) enum Row {
     Node(u32),
 }
 
-/// Hands the export's playlist tree to the Library. It starts again on the track list.
-pub(crate) fn publish_shelf(shelf: Shelf) {
-    // The tree lives as long as the firmware, for any task that read it. A new card
-    // would leave the old one behind, which the legacy image does not do.
-    let old = SHELF.swap(Box::into_raw(Box::new(shelf)), Ordering::AcqRel);
+/// Hands stick `stick`'s playlist tree to the Library. With that stick shown, it starts
+/// again on the track list.
+pub(crate) fn publish_shelf(stick: usize, shelf: Shelf) {
+    // The tree lives as long as the firmware, for any task that read it: a stick put
+    // back leaves its old tree behind.
+    let old = SHELF[stick].swap(Box::into_raw(Box::new(shelf)), Ordering::AcqRel);
     #[cfg(test)]
     if !old.is_null() {
         // SAFETY: the tests read the tree only between publications.
@@ -651,29 +667,47 @@ pub(crate) fn publish_shelf(shelf: Shelf) {
     }
     #[cfg(not(test))]
     let _ = old;
-    LEVEL.store(ALL, Ordering::Relaxed);
+    LEVEL[stick].store(ALL, Ordering::Relaxed);
 }
 
-/// Takes the playlist tree back down, for the next test.
+/// Takes the playlist trees back down and shows USB 1, for the next test.
 #[cfg(test)]
 pub(crate) fn clear_shelf() {
-    let old = SHELF.swap(core::ptr::null_mut(), Ordering::AcqRel);
-    if !old.is_null() {
-        // SAFETY: as in `publish_shelf`.
-        drop(unsafe { Box::from_raw(old) });
+    for shelf in &SHELF {
+        let old = shelf.swap(core::ptr::null_mut(), Ordering::AcqRel);
+        if !old.is_null() {
+            // SAFETY: as in `publish_shelf`.
+            drop(unsafe { Box::from_raw(old) });
+        }
     }
-    LEVEL.store(ALL, Ordering::Relaxed);
+    STICK.store(0, Ordering::Relaxed);
+    for stick in 0..STICKS {
+        LEVEL[stick].store(ALL, Ordering::Relaxed);
+        SELECTED[stick].store(0, Ordering::Relaxed);
+        ALL_SELECTED[stick].store(0, Ordering::Relaxed);
+    }
 }
 
-/// The playlist tree, if the catalog has one.
+/// The shown stick's playlist tree, if its catalog has one.
 pub(crate) fn shelf() -> Option<&'static Shelf> {
     // SAFETY: a published tree is never freed outside the tests (`publish_shelf`).
-    unsafe { SHELF.load(Ordering::Acquire).as_ref() }
+    unsafe { SHELF[stick()].load(Ordering::Acquire).as_ref() }
+}
+
+/// The stick the Library shows: 0 USB 1, 1 USB 2.
+pub(crate) fn stick() -> usize {
+    STICK.load(Ordering::Relaxed) as usize & 1
+}
+
+/// Shows stick `stick`'s tracks, at the level and row it was left on. The engine's
+/// side, as the level is.
+pub(crate) fn show_stick(stick: usize) {
+    STICK.store(stick as u32 & 1, Ordering::Relaxed);
 }
 
 /// The level shown.
 pub(crate) fn level() -> Level {
-    match LEVEL.load(Ordering::Relaxed) {
+    match LEVEL[stick()].load(Ordering::Relaxed) {
         ALL => Level::All,
         TOP => Level::Top,
         node => Level::Node(node),
@@ -687,6 +721,7 @@ pub(crate) fn level() -> Level {
 pub(crate) const VIEW_MAX: usize = 1_024;
 const NO_VIEW: u32 = u32::MAX - 2;
 static VIEW_SEQUENCE: AtomicU32 = AtomicU32::new(0);
+static VIEW_STICK: AtomicU32 = AtomicU32::new(0);
 static VIEW_LEVEL: AtomicU32 = AtomicU32::new(NO_VIEW);
 static VIEW_LEN: AtomicU32 = AtomicU32::new(0);
 static VIEW_ROWS: [AtomicU32; VIEW_MAX] = [const { AtomicU32::new(0) }; VIEW_MAX];
@@ -699,13 +734,14 @@ const fn level_code(level: Level) -> u32 {
     }
 }
 
-/// Shows `level` through `rows`, positions of its rows (`None`: as the level has them),
-/// with row `selected` of it selected. The selection is written with the mapping, so LOAD
-/// never pairs a new view with the old view's selection. The screen task's side. Rows
-/// past `VIEW_MAX` are left out.
-pub(crate) fn publish_view(level: Level, rows: Option<&[u32]>, selected: u32) {
+/// Shows `level` of stick `stick` through `rows`, positions of its rows (`None`: as the
+/// level has them), with row `selected` of it selected. The selection is written with the
+/// mapping, so LOAD never pairs a new view with the old view's selection. The screen
+/// task's side. Rows past `VIEW_MAX` are left out.
+pub(crate) fn publish_view(stick: usize, level: Level, rows: Option<&[u32]>, selected: u32) {
     VIEW_SEQUENCE.fetch_add(1, Ordering::AcqRel);
-    SELECTED.store(selected, Ordering::Relaxed);
+    SELECTED[stick].store(selected, Ordering::Relaxed);
+    VIEW_STICK.store(stick as u32, Ordering::Relaxed);
     match rows {
         Some(rows) => {
             let rows = &rows[..rows.len().min(VIEW_MAX)];
@@ -732,13 +768,15 @@ enum ViewRead<R> {
     Busy,
 }
 
-/// What the view says of `level`, read whole by `read`. A read the screen task keeps
-/// overwriting gives up after a few tries.
+/// What the view says of `level` of the shown stick, read whole by `read`. A read the
+/// screen task keeps overwriting gives up after a few tries.
 fn through_view<R>(level: Level, read: impl Fn() -> R) -> ViewRead<R> {
+    let stick = stick() as u32;
     for _ in 0..64 {
         let before = VIEW_SEQUENCE.load(Ordering::Acquire);
         if before.is_multiple_of(2) {
-            let seen = VIEW_LEVEL.load(Ordering::Relaxed) == level_code(level);
+            let seen = VIEW_STICK.load(Ordering::Relaxed) == stick
+                && VIEW_LEVEL.load(Ordering::Relaxed) == level_code(level);
             let value = seen.then(&read);
             core::sync::atomic::fence(Ordering::Acquire);
             if VIEW_SEQUENCE.load(Ordering::Relaxed) == before {
@@ -760,10 +798,10 @@ pub(crate) fn level_len(level: Level) -> u32 {
     }
 }
 
-/// How many rows `level` has, before any view.
+/// How many rows `level` of the shown stick has, before any view.
 pub(crate) fn base_len(level: Level) -> u32 {
     match level {
-        Level::All => LIBRARY_LEN.load(Ordering::Acquire),
+        Level::All => LIBRARY_LEN[stick()].load(Ordering::Acquire),
         Level::Top => shelf().map_or(0, |shelf| shelf.top.len() as u32),
         Level::Node(node) => shelf()
             .and_then(|shelf| shelf.nodes.get(node as usize))
@@ -784,11 +822,11 @@ pub(crate) fn row_at(level: Level, index: u32) -> Option<Row> {
     }
 }
 
-/// Row `index` of `level`, before any view.
+/// Row `index` of `level` of the shown stick, before any view.
 pub(crate) fn base_row_at(level: Level, index: u32) -> Option<Row> {
     let index = index as usize;
     match level {
-        Level::All => (index < LIBRARY_LEN.load(Ordering::Acquire) as usize)
+        Level::All => (index < LIBRARY_LEN[stick()].load(Ordering::Acquire) as usize)
             .then_some(Row::Track(index as u32)),
         Level::Top => shelf()?.top.get(index).map(|&node| Row::Node(node)),
         Level::Node(node) => {
@@ -810,7 +848,7 @@ pub(crate) fn selected_row() -> Option<Row> {
     let position = through_view(level, || {
         let len = VIEW_LEN.load(Ordering::Relaxed);
         (len != 0).then(|| {
-            let index = SELECTED.load(Ordering::Relaxed).min(len - 1);
+            let index = SELECTED[stick()].load(Ordering::Relaxed).min(len - 1);
             VIEW_ROWS[index as usize].load(Ordering::Relaxed)
         })
     });
@@ -819,7 +857,7 @@ pub(crate) fn selected_row() -> Option<Row> {
         ViewRead::Absent => {
             let len = base_len(level);
             (len != 0)
-                .then(|| SELECTED.load(Ordering::Relaxed).min(len - 1))
+                .then(|| SELECTED[stick()].load(Ordering::Relaxed).min(len - 1))
                 .and_then(|index| base_row_at(level, index))
         }
         ViewRead::Busy => None,
@@ -832,8 +870,8 @@ pub(crate) fn open() -> bool {
     let Some(Row::Node(node)) = selected_row() else {
         return false;
     };
-    LEVEL.store(node, Ordering::Relaxed);
-    SELECTED.store(0, Ordering::Relaxed);
+    LEVEL[stick()].store(node, Ordering::Relaxed);
+    SELECTED[stick()].store(0, Ordering::Relaxed);
     true
 }
 
@@ -848,10 +886,11 @@ pub(crate) fn back() -> bool {
             if base_len(Level::Top) == 0 {
                 return false;
             }
-            ALL_SELECTED.store(SELECTED.load(Ordering::Relaxed), Ordering::Relaxed);
+            ALL_SELECTED[stick()]
+                .store(SELECTED[stick()].load(Ordering::Relaxed), Ordering::Relaxed);
             (TOP, 0)
         }
-        Level::Top => (ALL, ALL_SELECTED.load(Ordering::Relaxed)),
+        Level::Top => (ALL, ALL_SELECTED[stick()].load(Ordering::Relaxed)),
         Level::Node(node) => {
             let shelf = shelf();
             let parent = shelf
@@ -870,9 +909,9 @@ pub(crate) fn back() -> bool {
             (parent.unwrap_or(TOP), row as u32)
         }
     };
-    LEVEL.store(up, Ordering::Relaxed);
+    LEVEL[stick()].store(up, Ordering::Relaxed);
     let len = level_len(level());
-    SELECTED.store(selected.min(len.saturating_sub(1)), Ordering::Relaxed);
+    SELECTED[stick()].store(selected.min(len.saturating_sub(1)), Ordering::Relaxed);
     true
 }
 
@@ -901,9 +940,9 @@ pub(crate) fn playlists() -> bool {
         .iter()
         .position(|&child| child == top)
         .unwrap_or(0) as u32;
-    LEVEL.store(TOP, Ordering::Relaxed);
+    LEVEL[stick()].store(TOP, Ordering::Relaxed);
     let len = level_len(Level::Top);
-    SELECTED.store(row.min(len.saturating_sub(1)), Ordering::Relaxed);
+    SELECTED[stick()].store(row.min(len.saturating_sub(1)), Ordering::Relaxed);
     true
 }
 
@@ -939,20 +978,22 @@ pub(crate) static SHOW_OVERVIEW: AtomicBool = AtomicBool::new(false);
 /// Rows one Shift + browse detent moves the selection.
 pub(crate) const SHIFT_BROWSE_ROWS: i32 = 10;
 
-/// Hands the catalog's tracks, by catalog index, to the Library page. The selection
-/// stays, within the new list.
-pub(crate) fn publish_library(rows: Vec<LibraryRow>) {
-    LIBRARY_LEN.store(rows.len() as u32, Ordering::Release);
+/// Hands stick `stick`'s tracks, by catalog index, to the Library page. The selection
+/// stays, within the new list. The Web Remote lists USB 1's.
+pub(crate) fn publish_library(stick: usize, rows: Vec<LibraryRow>) {
+    LIBRARY_LEN[stick].store(rows.len() as u32, Ordering::Release);
     #[cfg(feature = "web-remote")]
-    WEB_LIBRARY.put(Box::new(WebLibrary {
-        revision: WEB_REVISION
-            .fetch_add(1, Ordering::Relaxed)
-            .wrapping_add(1)
-            .max(1),
-        media: WEB_MEDIA.load(Ordering::Acquire),
-        rows: rows.clone(),
-    }));
-    LIBRARY.put(Box::new(Library { rows }));
+    if stick == 0 {
+        WEB_LIBRARY.put(Box::new(WebLibrary {
+            revision: WEB_REVISION
+                .fetch_add(1, Ordering::Relaxed)
+                .wrapping_add(1)
+                .max(1),
+            media: WEB_MEDIA.load(Ordering::Acquire),
+            rows: rows.clone(),
+        }));
+    }
+    LIBRARY[stick].put(Box::new(Library { rows }));
 }
 
 /// The catalog as the Web Remote lists it: its own copy, as the screen owns the other.
@@ -1204,22 +1245,22 @@ impl MixView {
     }
 }
 
-/// The catalog's tracks, if a new list arrived since the last call.
-pub(crate) fn take_library() -> Option<Box<Library>> {
-    LIBRARY.take()
+/// Stick `stick`'s tracks, if a new list arrived since the last call.
+pub(crate) fn take_library(stick: usize) -> Option<Box<Library>> {
+    LIBRARY[stick].take()
 }
 
 /// The selected row of the level shown; `None` while it has no rows.
 pub(crate) fn selected() -> Option<u32> {
     let len = level_len(level());
-    (len != 0).then(|| SELECTED.load(Ordering::Relaxed).min(len - 1))
+    (len != 0).then(|| SELECTED[stick()].load(Ordering::Relaxed).min(len - 1))
 }
 
 /// Selects row `index` of the level shown, within it.
 pub(crate) fn select(index: u32) {
     let len = level_len(level());
     if len != 0 {
-        SELECTED.store(index.min(len - 1), Ordering::Relaxed);
+        SELECTED[stick()].store(index.min(len - 1), Ordering::Relaxed);
     }
 }
 
@@ -1230,10 +1271,10 @@ pub(crate) fn browse(delta: i32) {
     }
 }
 
-/// Tracks in the catalog.
+/// Tracks in USB 1's catalog.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn library_len() -> u32 {
-    LIBRARY_LEN.load(Ordering::Acquire)
+    LIBRARY_LEN[0].load(Ordering::Acquire)
 }
 
 /// The mix's figures for the Settings page, as `Mix::stats` gives them: rendered frames,
@@ -1339,6 +1380,8 @@ pub(crate) fn window_ms(bpm_x100: u32) -> u32 {
 pub(crate) struct LoadedTrack {
     /// Catalog index; `u32::MAX` for no track.
     pub(crate) index: u32,
+    /// The stick it was read from: 0 USB 1, 1 USB 2.
+    pub(crate) stick: u8,
     pub(crate) title: String,
     pub(crate) artist: String,
     pub(crate) key: String,
@@ -1357,6 +1400,7 @@ impl LoadedTrack {
     pub(crate) fn none() -> Self {
         Self {
             index: u32::MAX,
+            stick: 0,
             title: String::new(),
             artist: String::new(),
             key: String::new(),
