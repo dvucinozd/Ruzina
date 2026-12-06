@@ -1116,7 +1116,7 @@ fn the_web_remote_hears_what_the_engine_did_with_its_loads() {
     LOAD_RESULTS[0].take();
     let mut mix = Mix::new();
     serve(0);
-    let revision = crate::deck_view::web_revision();
+    let revision = crate::deck_view::web_revision(0);
     post_load(
         &mut mix,
         LoadFixture {
@@ -1210,7 +1210,7 @@ fn a_web_seek_lands_on_the_track_it_was_meant_for_or_says_why_not() {
     press(&mut mix, SemanticControl::Play, true);
     run(&mut mix, 3);
     // Loading the same track again is a new generation: the old seek is refused.
-    let revision = crate::deck_view::web_revision();
+    let revision = crate::deck_view::web_revision(0);
     assert_eq!(
         web_load(&mut mix, 9, revision, |_| {}),
         Some(crate::web_remote::DONE)

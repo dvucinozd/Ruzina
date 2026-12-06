@@ -53,11 +53,9 @@ pub(crate) fn revoke_source(source: usize) {
     if !ACTIVE.iter().any(|active| active.load(Ordering::SeqCst)) {
         PLAYING.store(0, Ordering::Release);
     }
-    // The Web Remote's library is USB 1's.
+    // The Web Remote stops listing that stick.
     #[cfg(feature = "web-remote")]
-    if source == 0 {
-        crate::deck_view::revoke_web_library();
-    }
+    crate::deck_view::revoke_web_library(source);
 }
 /// Whether `lease` is the live session of the stick it belongs to.
 #[cfg(feature = "deck-engine")]
