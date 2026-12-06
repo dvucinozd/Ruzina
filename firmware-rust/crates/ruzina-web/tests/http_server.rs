@@ -20,6 +20,8 @@ struct Fake {
     controls: Vec<ControlEvent>,
     seeks: Vec<(DeckId, u32, Option<u32>)>,
     loads: Vec<(DeckId, u32, u32)>,
+    /// Loads from USB 2: deck and track.
+    stick_2_loads: Vec<(DeckId, u32)>,
     busy: bool,
     seek_outcome: Option<SeekOutcome>,
     load_outcome: Option<LoadOutcome>,
@@ -76,6 +78,10 @@ impl WebBackend for Fake {
     }
     fn load(&mut self, deck: DeckId, track: u32, revision: u32) -> LoadOutcome {
         self.loads.push((deck, track, revision));
+        self.load_outcome.unwrap_or(LoadOutcome::Loaded)
+    }
+    fn load_from_stick_2(&mut self, deck: DeckId, track: u32) -> LoadOutcome {
+        self.stick_2_loads.push((deck, track));
         self.load_outcome.unwrap_or(LoadOutcome::Loaded)
     }
     fn duration_ms(&self, _: DeckId) -> Option<u32> {
@@ -534,6 +540,15 @@ fn seeks_are_clamped_and_loads_carry_the_listed_revision() {
     );
     assert_eq!(body(&ok), "OK");
     assert_eq!(fake.loads, [(DeckId::Two, 42, 3)]);
+    // USB 2 has no listing: its load carries no revision and takes its own path.
+    let usb_2 = exchange(
+        &mut server,
+        &mut fake,
+        &post("/api/control?action=load&deck=1&track=5&source=2"),
+    );
+    assert_eq!(body(&usb_2), "OK");
+    assert_eq!(fake.stick_2_loads, [(DeckId::One, 5)]);
+    assert_eq!(fake.loads.len(), 1);
     for (outcome, line, message) in [
         (
             LoadOutcome::Locked,

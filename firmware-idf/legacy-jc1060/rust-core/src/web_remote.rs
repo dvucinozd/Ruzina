@@ -266,6 +266,16 @@ fn deck_index(deck: DeckId) -> usize {
     }
 }
 
+/// The USB task's answer to a load.
+fn load_outcome(answer: Option<u8>) -> LoadOutcome {
+    match answer {
+        Some(DONE) => LoadOutcome::Loaded,
+        Some(LOCKED) => LoadOutcome::Locked,
+        Some(CHANGED) => LoadOutcome::LibraryChanged,
+        _ => LoadOutcome::Busy,
+    }
+}
+
 /// The touch request an event of the first step stands for, if it is one.
 fn touch(event: &ControlEvent) -> Option<(usize, Option<TouchControl>)> {
     let deck = deck_index(event.deck?);
@@ -595,12 +605,16 @@ impl WebBackend for Backend<'_> {
         // The engine decides, as for a LOAD on the controller: LOAD LOCK, a load in flight
         // from any source, the media. `Loaded` means it took the load; a track that then
         // fails to open leaves the deck empty in the status.
-        match WEB_LOAD[deck_index(deck)].ask([track, revision, 0]) {
-            Some(DONE) => LoadOutcome::Loaded,
-            Some(LOCKED) => LoadOutcome::Locked,
-            Some(CHANGED) => LoadOutcome::LibraryChanged,
-            _ => LoadOutcome::Busy,
+        load_outcome(WEB_LOAD[deck_index(deck)].ask([track, revision, 0]))
+    }
+
+    /// `track` is USB 2's catalog index plus one; a track it does not have leaves the
+    /// deck empty.
+    fn load_from_stick_2(&mut self, deck: DeckId, track: u32) -> LoadOutcome {
+        if track == 0 {
+            return LoadOutcome::NotFound;
         }
+        load_outcome(WEB_LOAD[deck_index(deck)].ask([track, 0, 1]))
     }
 
     fn duration_ms(&self, deck: DeckId) -> Option<u32> {
@@ -695,12 +709,13 @@ pub(crate) fn service(mix: &mut crate::deck_mix::Mix) {
     }
     use crate::deck_engine::{LoadRefused, SeekRefused};
     for (i, deck) in DECKS.into_iter().enumerate() {
-        if let Some((ticket, [track, revision, _])) = WEB_LOAD[i].take() {
+        // The third word is the stick: 0 USB 1, whose listing the page saw, 1 USB 2.
+        if let Some((ticket, [track, revision, source])) = WEB_LOAD[i].take() {
             crate::screen_idle::remote();
-            let answer = if revision != deck_view::web_revision() {
+            let answer = if source == 0 && revision != deck_view::web_revision() {
                 CHANGED
             } else {
-                match mix.engine().try_load(deck, track - 1) {
+                match mix.engine().try_load_from(deck, source as usize, track - 1) {
                     Ok(()) => DONE,
                     Err(LoadRefused::Locked) => LOCKED,
                     Err(LoadRefused::Busy) => BUSY,
