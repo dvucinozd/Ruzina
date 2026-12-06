@@ -255,7 +255,7 @@ fn peer_source_changes_preserve_playing_pcm_at_partial_boundaries() {
             panic!()
         };
         crate::media_signal::activate(lease);
-        mix.engine().lease = Some(lease);
+        mix.engine().leases[0] = Some(lease);
         for (i, deck) in DECKS.into_iter().enumerate() {
             attach_ring(i);
             LOAD_REQUESTS[i].take();
@@ -426,14 +426,14 @@ fn post_load_with_cues(
     persisted_cues: Option<HotCueBank>,
 ) {
     use ruzina_media_session::{ConnectResult, MediaSession, MediaSourceId};
-    if mix.engine().lease.is_none() {
+    if mix.engine().leases[0].is_none() {
         let mut session = MediaSession::new();
         let ConnectResult::Accepted(lease) = session.on_connect(MediaSourceId::new(7).unwrap())
         else {
             panic!()
         };
         crate::media_signal::activate(lease);
-        mix.engine().lease = Some(lease);
+        mix.engine().leases[0] = Some(lease);
     }
     assert!(mix.engine().request_load(DeckId::One, fixture.index));
     let request = LOAD_REQUESTS[0].take().unwrap();
@@ -469,7 +469,7 @@ fn load_permit_protects_real_producer_and_rejects_late_results() {
         LOAD_RESULTS[i].take();
         let mut engine = Engine::new();
         crate::media_signal::activate(lease);
-        engine.lease = Some(lease);
+        engine.leases[0] = Some(lease);
         attach_ring(i);
         let mut producer = Producer::new();
         let mut files = Memory::new(&[WAV]);
@@ -593,7 +593,7 @@ fn seek_receipts_finish_eof_failure_and_ignore_superseded_work() {
         SEEK_RESULTS[i].take();
         let mut engine = Engine::new();
         crate::media_signal::activate(lease);
-        engine.lease = Some(lease);
+        engine.leases[0] = Some(lease);
         attach_ring(i);
         let mut producer = Producer::new();
         let mut files = Memory::new(&[WAV]);
@@ -737,6 +737,85 @@ fn media_revocation_discards_cached_audio_and_late_receipts() {
     assert!(!mix.engine().loaded[0]);
     assert!(!mix.engine().request_load(DeckId::One, 0));
     assert_eq!(ruzina_legacy_engine_track(1), -1);
+    crate::media_signal::reset();
+}
+
+#[test]
+fn a_stick_gone_stops_only_the_deck_reading_it() {
+    use ruzina_media_session::{ConnectResult, MediaSession, MediaSourceId};
+    let _lock = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::media_signal::reset();
+    let lease = |id| {
+        let ConnectResult::Accepted(lease) =
+            MediaSession::new().on_connect(MediaSourceId::new(id).unwrap())
+        else {
+            panic!()
+        };
+        lease
+    };
+    let usb = [lease(0x5344_0001), lease(0x5344_0002)];
+    for (source, lease) in usb.into_iter().enumerate() {
+        crate::media_signal::activate_source(source, lease);
+        MEDIA[source].take();
+        MEDIA[source].put(lease).unwrap();
+    }
+    let mut engine = Engine::new();
+    // Deck 1 plays track 3 of USB 1, deck 2 track 4 of USB 2.
+    for (i, deck) in DECKS.into_iter().enumerate() {
+        attach_ring(i);
+        LOAD_REQUESTS[i].take();
+        LOAD_RESULTS[i].take();
+        assert_eq!(engine.try_load_from(deck, i, 3 + i as u32), Ok(()));
+        let request = LOAD_REQUESTS[i].take().unwrap();
+        assert_eq!(
+            (request.source, request.lease, request.index),
+            (i, usb[i], 3 + i as u32)
+        );
+        GATES[i].begin_replacement(request.permit).unwrap();
+        LOAD_RESULTS[i]
+            .put(LoadResult {
+                source_cues: NO_CUES,
+                persisted_cues: None,
+                request,
+                ready: true,
+                track_id: [i as u8 + 1; 16],
+                bpm_x100: 12000,
+            })
+            .unwrap();
+        engine.transport();
+        assert!(engine.loaded[i]);
+        engine.control(&ControlEvent {
+            deck: Some(deck),
+            control: SemanticControl::Play,
+            value: ControlValue::Pressed(true),
+        });
+        assert!(engine.playing[i]);
+    }
+
+    // USB 2 pulled out: deck 2 stops and empties, deck 1 plays on, nothing is muted.
+    crate::media_signal::revoke_source(1);
+    engine.transport();
+    assert_eq!(
+        (engine.loaded, engine.playing),
+        ([true, false], [true, false])
+    );
+    assert!(engine.source[1].is_none() && engine.source[0].is_some());
+    assert!(!crate::media_signal::muted());
+    assert_eq!(
+        engine.try_load_from(DeckId::Two, 1, 0),
+        Err(LoadRefused::NoMedia)
+    );
+    // Deck 2 may still load from USB 1.
+    assert_eq!(engine.try_load_from(DeckId::Two, 0, 5), Ok(()));
+    let request = LOAD_REQUESTS[1].take().unwrap();
+    assert_eq!(request.source, 0);
+    GATES[1].finish(request.permit);
+
+    // USB 1 too: deck 1 stops, and with no stick left the decks are muted.
+    crate::media_signal::revoke_source(0);
+    engine.transport();
+    assert_eq!(engine.loaded, [false, false]);
+    assert!(crate::media_signal::muted());
     crate::media_signal::reset();
 }
 
@@ -2284,14 +2363,14 @@ fn beat_loop_pads_light_their_running_loop_and_beat_jump_pads_while_held() {
 /// source from the start, and a beat grid of 500 ms beats numbered from the bar's first.
 fn load_with_grid(mix: &mut Mix, deck: DeckId, index: u32) {
     use ruzina_media_session::{ConnectResult, MediaSession, MediaSourceId};
-    if mix.engine().lease.is_none() {
+    if mix.engine().leases[0].is_none() {
         let mut session = MediaSession::new();
         let ConnectResult::Accepted(lease) = session.on_connect(MediaSourceId::new(7).unwrap())
         else {
             panic!()
         };
         crate::media_signal::activate(lease);
-        mix.engine().lease = Some(lease);
+        mix.engine().leases[0] = Some(lease);
     }
     let i = usize::from(deck == DeckId::Two);
     RINGS[i].restart_at(48_000, 0);
@@ -2889,7 +2968,7 @@ fn on_the_library_page_browse_moves_the_selection_and_load_loads_it() {
         panic!()
     };
     crate::media_signal::activate(lease);
-    mix.engine().lease = Some(lease);
+    mix.engine().leases[0] = Some(lease);
     LOAD_REQUESTS[1].take();
     mix.control(&ControlEvent {
         deck: Some(DeckId::Two),
@@ -2935,7 +3014,7 @@ fn in_the_library_load_opens_a_playlist_and_loads_its_tracks() {
         panic!()
     };
     crate::media_signal::activate(lease);
-    mix.engine().lease = Some(lease);
+    mix.engine().leases[0] = Some(lease);
     LOAD_REQUESTS[1].take();
 
     // On another page the knob's press shows the Library as it was, and Shift and the

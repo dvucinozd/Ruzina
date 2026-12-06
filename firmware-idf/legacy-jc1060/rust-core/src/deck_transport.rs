@@ -50,6 +50,8 @@ impl<T: Copy> Slot<T> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct LoadRequest {
+    /// The stick the track is on (0 USB 1, 1 USB 2), and its session.
+    pub(crate) source: usize,
     pub(crate) lease: MediaLease,
     pub(crate) permit: LoadPermit,
     pub(crate) index: u32,
@@ -138,7 +140,9 @@ pub(crate) fn hot_cue_saves_done() -> (u32, bool) {
 pub(crate) static GATES: [DeckLoadGate; 2] = [DeckLoadGate::new(), DeckLoadGate::new()];
 pub(crate) static LOAD_REQUESTS: [Slot<LoadRequest>; 2] = [Slot::new(), Slot::new()];
 pub(crate) static LOAD_RESULTS: [Slot<LoadResult>; 2] = [Slot::new(), Slot::new()];
-pub(crate) static MEDIA: Slot<MediaLease> = Slot::new();
+/// Each stick's new media session, for the engine.
+pub(crate) static MEDIA: [Slot<MediaLease>; crate::media_signal::SOURCES] =
+    [Slot::new(), Slot::new()];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SeekRequest {

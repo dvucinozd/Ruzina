@@ -1566,8 +1566,8 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
     // A lease the deck engine never took, from a session before, gives way to this one.
     #[cfg(feature = "idf-deck-engine")]
     {
-        let _ = crate::deck_transport::MEDIA.take();
-        let _ = crate::deck_transport::MEDIA.put(lease);
+        let _ = crate::deck_transport::MEDIA[MEDIA].take();
+        let _ = crate::deck_transport::MEDIA[MEDIA].put(lease);
     }
     // The journal takes banks again in each media session, even after one failed.
     #[cfg(feature = "idf-deck-engine")]
