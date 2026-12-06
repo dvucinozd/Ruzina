@@ -90,8 +90,8 @@ pub(crate) enum LoadRefused {
     NoMedia,
 }
 
-/// Why the engine refused a Web Remote seek.
-#[cfg(feature = "web-remote")]
+/// Why the engine refused a seek from the Web Remote or the screen.
+#[cfg(any(feature = "web-remote", feature = "slint-ui", test))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SeekRefused {
     /// The deck has no track.
@@ -736,11 +736,11 @@ impl Engine {
         self.load_generation[index(deck)]
     }
 
-    /// A seek the Web Remote asked for: the deck moves there as a beat jump does, and the
-    /// producer reopens its source at it. Not during a scratch or a loop, nor without a
-    /// track.
-    #[cfg(feature = "web-remote")]
-    pub(crate) fn web_seek(&mut self, deck: DeckId, position_ms: u32) -> Result<(), SeekRefused> {
+    /// A seek the Web Remote or a tap on the screen's overview asked for: the deck moves
+    /// there as a beat jump does, and the producer reopens its source at it. Not during a
+    /// scratch or a loop, nor without a track.
+    #[cfg(any(feature = "web-remote", feature = "slint-ui", test))]
+    pub(crate) fn seek_to(&mut self, deck: DeckId, position_ms: u32) -> Result<(), SeekRefused> {
         let i = index(deck);
         let state = self.deck.deck(deck);
         if self.source[i].is_none() {

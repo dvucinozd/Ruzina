@@ -368,7 +368,13 @@ pub(crate) enum TouchControl {
     /// The Library page's USB 1 (0) or USB 2 (1): that stick's tracks (`show_stick`).
     /// It belongs to no deck.
     LibraryStick(u8),
+    /// The deck's overview tapped: the track moves to this position, in ms (up to
+    /// `SEEK_MAX_MS`).
+    Seek(u32),
 }
+
+/// The furthest position a tap on the overview names: 2 h 19 min, 23 bits of ms.
+pub(crate) const SEEK_MAX_MS: u32 = 0x7f_ffff;
 
 /// What the FX page sets: an effect (0 Filter to 3 Delay), a beat (0 for 1/4 to 4 for 4
 /// beats), a channel (0 both, 1 deck 1, 2 deck 2), a depth (0 to 127), or FX ON pressed.
@@ -462,6 +468,7 @@ impl TouchQueue {
                 TouchControl::LibraryPlaylists => 1 << 21 | 1 << 22,
                 TouchControl::Memory(n) => 1 << 23 | u32::from(n & 15) << 24,
                 TouchControl::LibraryStick(stick) => 1 << 28 | u32::from(stick & 1) << 29,
+                TouchControl::Seek(ms) => 1 << 30 | ms.min(SEEK_MAX_MS) << 1,
             };
         self.slots[(head % TOUCH_SLOTS) as usize].store(word, Ordering::Relaxed);
         self.head.store(head.wrapping_add(1), Ordering::Release);
@@ -488,7 +495,9 @@ impl TouchQueue {
         }
         let word = self.slots[(tail % TOUCH_SLOTS) as usize].load(Ordering::Relaxed);
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
-        let control = if word & 1 << 28 != 0 {
+        let control = if word & 1 << 30 != 0 {
+            TouchControl::Seek(word >> 1 & SEEK_MAX_MS)
+        } else if word & 1 << 28 != 0 {
             TouchControl::LibraryStick((word >> 29 & 1) as u8)
         } else if word & 1 << 23 != 0 {
             TouchControl::Memory((word >> 24 & 15) as u8)
@@ -1487,6 +1496,20 @@ static TRACKS: [Mailbox<LoadedTrack>; 2] = [Mailbox::new(), Mailbox::new()];
 static COVERS: [Mailbox<Cover>; 2] = [Mailbox::new(), Mailbox::new()];
 /// Each deck's last published track's serial.
 static SERIALS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+/// Each deck's last published track's length in ms, 0 for none: a tap on its overview
+/// names a position from it.
+static DURATIONS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+
+/// Where a tap `across` deck `deck`'s overview (0 its start, 1 its end) falls in its
+/// track, in ms; `None` with no track of known length.
+pub(crate) fn overview_position(deck: usize, across: f32) -> Option<u32> {
+    let duration = DURATIONS.get(deck)?.load(Ordering::Acquire);
+    if duration == 0 || !across.is_finite() {
+        return None;
+    }
+    let position = (f64::from(duration) * f64::from(across.clamp(0.0, 1.0))) as u32;
+    Some(position.min(duration - 1).min(SEEK_MAX_MS))
+}
 
 /// Hands deck `deck`'s new track to the UI, and its beat grid and memory cues to the
 /// deck engine. Returns the track's serial, which its cover names.
@@ -1495,6 +1518,14 @@ pub(crate) fn publish_track(deck: usize, mut track: Box<LoadedTrack>) -> u32 {
         .fetch_add(1, Ordering::Relaxed)
         .wrapping_add(1);
     track.serial = serial;
+    DURATIONS[deck].store(
+        if track.index == u32::MAX {
+            0
+        } else {
+            track.duration_ms
+        },
+        Ordering::Release,
+    );
     let view = track.analysis.as_ref().map(|analysis| analysis.view());
     let beats = view
         .as_ref()

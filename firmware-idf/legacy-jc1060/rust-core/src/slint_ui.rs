@@ -2294,6 +2294,12 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     ui.on_cue(|deck, down| {
         deck_view::TOUCH.push(deck as usize & 1, deck_view::TouchControl::Cue(down));
     });
+    ui.on_overview_seek(|deck, across| {
+        let deck = deck as usize & 1;
+        if let Some(position_ms) = deck_view::overview_position(deck, across) {
+            deck_view::TOUCH.push(deck, deck_view::TouchControl::Seek(position_ms));
+        }
+    });
     // The Library page's first row, which a tap counts from.
     let library_top = Rc::new(core::cell::Cell::new(0u32));
     let top = library_top.clone();

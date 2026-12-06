@@ -205,6 +205,9 @@ impl ShiftedLoopRoll {
 
 /// Paused jog scrub step (M2.5 `deck_core` on_jog).
 pub const JOG_SCRUB_MS_PER_TICK: i64 = 3;
+/// Shift and the jog (a CDJ's SEARCH): the track moves this far per tick, playing or
+/// paused, about half a minute per turn of the FLX4's platter.
+pub const JOG_SEARCH_MS_PER_TICK: i64 = 40;
 
 /// Per-deck jog semantics (M2.5 B13a). VINYL is the startup default: platter
 /// touch owns scratch. CDJ ignores platter-top touch, so jog deltas never
@@ -244,6 +247,9 @@ pub struct DeckState {
     pending_playback: Option<PendingPlayback>,
     cue_held: bool,
     cue_preview: bool,
+    /// Where playback ran out at the track's end; CUE there goes back to the
+    /// cue point instead of setting a new one. Any later move clears it.
+    ended_at_ms: Option<u32>,
 }
 
 impl DeckState {
@@ -290,6 +296,7 @@ impl DeckState {
             pending_playback: None,
             cue_held: false,
             cue_preview: false,
+            ended_at_ms: None,
         }
     }
 }
@@ -827,6 +834,7 @@ impl DeckProductState {
         state.playing = false;
         state.position_ms = 0;
         state.cue_point_ms = 0;
+        state.ended_at_ms = None;
         state.active_pad_fx = None;
         state.sync_enabled = false;
         state.sync_master = false;
@@ -858,6 +866,7 @@ impl DeckProductState {
         state.playing = false;
         state.position_ms = 0;
         state.cue_point_ms = 0;
+        state.ended_at_ms = None;
         state.active_pad_fx = None;
         state.sync_enabled = false;
         state.sync_master = false;
@@ -921,6 +930,7 @@ impl DeckProductState {
         state.position_ms = position_ms;
         state.pending_playback = None;
         state.cue_preview = false;
+        state.ended_at_ms = Some(position_ms);
     }
 
     /// Disconnect releases every controller-owned hold. An active CUE preview
@@ -985,6 +995,7 @@ impl DeckProductState {
                     self.handle_jog(deck, event.value)
                 }
             }
+            SemanticControl::JogSearch => self.handle_search(deck, event.value),
             SemanticControl::Sync => self.handle_sync(deck, event.value, analysis),
             SemanticControl::BeatJumpBack => {
                 self.handle_beat_jump(deck, event.value, -1, 1, analysis)
@@ -1213,7 +1224,9 @@ impl DeckProductState {
             .pending_playback
             .map(|pending| pending.playing)
             .unwrap_or(state.playing);
-        if playing {
+        let ended = state.ended_at_ms == Some(state.position_ms);
+        state.ended_at_ms = None;
+        if playing || ended {
             return self.return_to_cue(deck);
         }
         if state.position_ms != state.cue_point_ms {
@@ -1282,6 +1295,7 @@ impl DeckProductState {
         state.cue_preview = false;
         state.position_ms = 0;
         state.cue_point_ms = 0;
+        state.ended_at_ms = None;
 
         DeckEffects::two(
             DeckEffect::Pause { deck },
@@ -1308,6 +1322,29 @@ impl DeckProductState {
             return DeckEffects::one(DeckEffect::JogNudge { deck, ticks });
         }
         let target = (i64::from(state.position_ms) + i64::from(ticks) * JOG_SCRUB_MS_PER_TICK)
+            .clamp(0, i64::from(end)) as u32;
+        if target == state.position_ms {
+            return DeckEffects::NONE;
+        }
+        state.position_ms = target;
+        DeckEffects::one(DeckEffect::Seek {
+            deck,
+            position_ms: target,
+        })
+    }
+
+    /// Shift and the jog: the track moves `JOG_SEARCH_MS_PER_TICK` per tick, whether it
+    /// plays or not, within the track. A scratch or a loop adjust keeps the jog.
+    fn handle_search(&mut self, deck: DeckId, value: ControlValue) -> DeckEffects {
+        let ControlValue::Relative(ticks) = value else {
+            return DeckEffects::NONE;
+        };
+        let end = self.decoded_duration_ms(deck).unwrap_or(u32::MAX);
+        let state = &mut self.decks[deck_index(deck)];
+        if ticks == 0 || state.jog_touched || state.loop_adjust_mode != LoopAdjustMode::None {
+            return DeckEffects::NONE;
+        }
+        let target = (i64::from(state.position_ms) + i64::from(ticks) * JOG_SEARCH_MS_PER_TICK)
             .clamp(0, i64::from(end)) as u32;
         if target == state.position_ms {
             return DeckEffects::NONE;
@@ -4403,6 +4440,26 @@ mod tests {
     }
 
     #[test]
+    fn cue_after_the_track_ran_out_goes_back_to_the_cue_point() {
+        let mut state = DeckProductState::new();
+        state.finish_playback(DeckId::One, 241_000);
+
+        assert_eq!(
+            cue(&mut state, DeckId::One, true),
+            return_effects(DeckId::One, 0)
+        );
+        assert_eq!(state.deck(DeckId::One).cue_point_ms, 0);
+        assert_eq!(state.deck(DeckId::One).position_ms, 0);
+        assert_eq!(cue(&mut state, DeckId::One, false), DeckEffects::NONE);
+
+        // Moved away from the end, CUE sets a new point as before.
+        state.finish_playback(DeckId::One, 241_000);
+        state.set_position_ms(DeckId::One, 120_000);
+        assert_eq!(cue(&mut state, DeckId::One, true), DeckEffects::NONE);
+        assert_eq!(state.deck(DeckId::One).cue_point_ms, 120_000);
+    }
+
+    #[test]
     fn quantized_cue_snaps_to_the_nearest_beat_and_seeks_there() {
         let beats = [
             Beat {
@@ -4880,6 +4937,33 @@ mod tests {
                 .items[0],
             Some(DeckEffect::ScratchJog { ticks: 12, .. })
         ));
+    }
+
+    #[test]
+    fn shift_and_the_jog_search_fast_playing_or_paused_within_the_track() {
+        let mut state = DeckProductState::new();
+        let search = |ticks| relative(DeckId::One, SemanticControl::JogSearch, ticks);
+        let seek = |position_ms| {
+            DeckEffects::one(DeckEffect::Seek {
+                deck: DeckId::One,
+                position_ms,
+            })
+        };
+        state.set_decoded_duration_ms(DeckId::One, Some(300_000));
+        state.decks[0].position_ms = 60_000;
+        // Paused, and playing: the same steps, far larger than a scrub's.
+        assert_eq!(state.handle_control(search(100)), seek(64_000));
+        state.decks[0].playing = true;
+        assert_eq!(state.handle_control(search(-50)), seek(62_000));
+        assert_eq!(state.deck(DeckId::One).position_ms, 62_000);
+        // Within the track.
+        assert_eq!(state.handle_control(search(-10_000)), seek(0));
+        assert!(state.handle_control(search(-1)).is_empty());
+        assert_eq!(state.handle_control(search(30_000)), seek(300_000));
+        // A touched platter scratches; it does not search.
+        state.decks[0].jog_touched = true;
+        assert!(state.handle_control(search(-100)).is_empty());
+        assert_eq!(state.deck(DeckId::Two).position_ms, 0, "deck isolation");
     }
 
     #[test]

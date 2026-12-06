@@ -1207,6 +1207,8 @@ export component Overview inherits Window {
     // Deck 0 or 1: PLAY pressed, CUE down or up.
     callback play(int);
     callback cue(int, bool);
+    // Deck 0 or 1's overview tapped, this far across it (0 to 1).
+    callback overview-seek(int, float);
     // The Library: a row of the page tapped, LOAD tapped for deck 0 or 1, PLAYLIST tapped.
     callback pick(int);
     callback load(int);
@@ -1445,13 +1447,18 @@ export component Overview inherits Window {
             text: status;
             tint: status == "SYNC" ? (deck == 0 ? #e64c0c : #00e5ff) : status == "LOOP" ? #ff7700 : #574b45;
         }
-        // Rust draws the overview here.
+        // Rust draws the overview here. A tap on it moves the track there.
         Rectangle {
             x: 8px;
             y: root.active-tab == 0 ? 72px : 70px;
             width: 466px;
             height: root.active-tab == 0 ? 80px : 45px;
             background: #000000;
+            TouchArea {
+                clicked => {
+                    root.overview-seek(deck, self.pressed-x / self.width);
+                }
+            }
         }
     }
     DeckInfo {

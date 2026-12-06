@@ -700,3 +700,26 @@ fn each_published_track_counts_up_its_deck_serial() {
     assert_eq!(take_cover(0).map(|cover| cover.serial), Some(second));
     assert!(take_cover(0).is_none());
 }
+
+#[test]
+fn a_tap_on_the_overview_names_a_position_in_the_track_shown() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut track = LoadedTrack::none();
+    (track.index, track.duration_ms) = (3, 200_000);
+    publish_track(1, Box::new(track));
+    assert_eq!(overview_position(1, 0.0), Some(0));
+    assert_eq!(overview_position(1, 0.25), Some(50_000));
+    // Past either end it stays on the track, short of its very end.
+    assert_eq!(overview_position(1, 1.5), Some(199_999));
+    assert_eq!(overview_position(1, -1.0), Some(0));
+    assert_eq!(overview_position(1, f32::NAN), None);
+    // No track, no position; the queue carries a position to the USB task whole.
+    publish_track(1, Box::new(LoadedTrack::none()));
+    assert_eq!(overview_position(1, 0.5), None);
+    let queue = TouchQueue::new();
+    assert!(queue.push(1, TouchControl::Seek(3_723_000)));
+    assert!(queue.push(0, TouchControl::Seek(u32::MAX)));
+    assert_eq!(queue.pop(), Some((1, TouchControl::Seek(3_723_000))));
+    assert_eq!(queue.pop(), Some((0, TouchControl::Seek(SEEK_MAX_MS))));
+    take_track(1);
+}
