@@ -99,6 +99,12 @@ max_gap_us`, s270 to s274), before any load.
   - A rotation behind the look is still found.
   - `Clean` comes after exactly 64 calls.
   - Without the reset on a write, the test reports `Clean` and misses the new spare.
+- **s275** (app `3357e0a8…`), sent from the Web Remote with the FLX4 and both sticks in:
+  - The boot pass took 268 ms as before (`hotcue_spares erased=0 us=268497`), before
+    the load task starts.
+  - The decoders' longest stop after the boot: **131 ms**, against 590 ms on s274. What
+    is left is mostly USB 2's catalog import, whose longest poll was 95 ms.
+  - Both catalogs were read (25 and 189 tracks), `ota keep` ESP_OK, 0/0 underruns.
 
 ## Open
 

@@ -45,12 +45,15 @@ On s272, after #213's merge, the owner ran both sticks from the screen and the p
 | Restarts | None (s272 up 51 minutes at the end) |
 
 The longest stop of the decoders, 690 ms (`producer_stats max_gap_us`), is the stall at
-boot, before any load (measured on s270); the loads stayed under it.
+boot, before any load (measured on s270); the loads stayed under it. It was the Hot Cue
+journal's spare look, all 256 sectors in one turn; since #217 it looks at 4 a turn, and
+the longest stop after a boot is 131 ms (s275, see the
+[erase-ahead follow-up](2026-11-13-hot-cue-erase-ahead.md#follow-up-a-few-sectors-a-turn-2026-12-06)).
 
 ## Still open
 
-- The 690 ms stall at boot, and the cover read in the load's own turn (about 210 ms of
-  each load). Both are follow-ups, not chosen yet.
+- The cover read in the load's own turn (about 210 ms of each load), a follow-up not
+  chosen yet. (The 690 ms stall at boot is fixed in #217.)
 - A stick seated badly can attach at full speed; esp-usb then disables that hub port and
   the hub reports no further events until a warm restart (seen on s265).
 - The C display, the soak DJ and the Settings page's track count still show USB 1.
