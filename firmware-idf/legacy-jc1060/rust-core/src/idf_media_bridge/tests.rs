@@ -310,11 +310,17 @@ fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
     assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
     assert_eq!(ruzina_legacy_bridge_init(1, (card.len() / 512) as u32), 0);
     let stop = Arc::new(AtomicBool::new(false));
+    // The owner serves nothing until the second reader has tried the queue.
+    let serving = Arc::new(AtomicBool::new(false));
     let worker = {
-        let (card, stop) = (card.clone(), stop.clone());
+        let (card, stop, serving) = (card.clone(), stop.clone(), serving.clone());
         thread::spawn(move || {
             let mut line = std::boxed::Box::new(Line([0; 8192]));
             while !stop.load(Ordering::Acquire) {
+                if !serving.load(Ordering::Acquire) {
+                    thread::sleep(Duration::from_millis(1));
+                    continue;
+                }
                 let (mut first, mut count) = (0u32, 0u32);
                 // SAFETY: disjoint aligned outputs, USB 2's only worker.
                 match unsafe { ruzina_legacy_bridge_take(1, &mut first, &mut count) } {
@@ -342,7 +348,6 @@ fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
     usb_2.turn(&report);
     // A session ends with a read queued: a new reader finds the queue busy (why the
     // client keeps one `Usb2` across USB 1's sessions), the kept one carries on.
-    thread::sleep(std::time::Duration::from_millis(50));
     let late = RefCell::new(Vec::new());
     Usb2::default().turn(&|event, value| late.borrow_mut().push((event, value)));
     assert!(
@@ -350,6 +355,8 @@ fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
         "a second reader got the queue: {:?}",
         late.borrow()
     );
+    serving.store(true, Ordering::Release);
+    notify(&WORKER);
     let mut turns = 1;
     while !events.borrow().iter().any(|&(event, _)| event == CATALOG) {
         usb_2.turn(&report);
