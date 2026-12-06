@@ -605,21 +605,18 @@ pub(super) fn run() -> i32 {
             };
             let producer = &mut producers[deck];
             let (worked, event) = if let Some(request) = request {
-                // A load from another stick: the old file closes on its own stick first.
-                if let Some(old) = deck_stick[deck].filter(|&old| old != request.source) {
-                    match sticks[old].ready() {
-                        Some(ready) => {
-                            let current = live(old, ready.binding);
-                            producer.release(&mut ready.files(&current));
-                        }
-                        None => producer.forget(),
+                // The stick the track is on, and the other one.
+                let [usb_1, usb_2] = &mut sticks;
+                let (target, other) = match request.source {
+                    0 => (usb_1, usb_2),
+                    1 => (usb_2, usb_1),
+                    _ => {
+                        pending_results[deck] = Some(failed_load(request));
+                        continue;
                     }
-                    deck_stick[deck] = None;
-                    sources[deck] = None;
-                }
-                let Some(ready) = sticks
-                    .get_mut(request.source)
-                    .and_then(Stick::ready)
+                };
+                let Some(ready) = target
+                    .ready()
                     .filter(|ready| ready.binding.lease == request.lease)
                 else {
                     pending_results[deck] = Some(failed_load(request));
@@ -631,24 +628,37 @@ pub(super) fn run() -> i32 {
                 let (cues, view) = ready.prepare(request.index);
                 let path = ready.path(request.index);
                 let (lease, current) = (ready.binding.lease, live(request.source, ready.binding));
-                match crate::deck_transport::begin_load(
-                    deck,
-                    request,
-                    lease,
-                    producer,
-                    &mut ready.files(&current),
-                    path.as_ref().map(AsRef::as_ref),
-                ) {
-                    Ok(event) => {
-                        deck_stick[deck] = Some(request.source);
-                        loading[deck] = Some(Loading {
-                            request,
-                            cues,
-                            view,
-                        });
-                        (true, event)
+                // The deck's track plays on until the load takes its place (a PLAY or a
+                // touch may have cancelled it meanwhile).
+                if crate::deck_transport::claim_load(deck, request, lease).is_err() {
+                    (false, None)
+                } else {
+                    // A track on the other stick closes there, on its own volume.
+                    if deck_stick[deck] == Some(other.source) {
+                        match other.ready() {
+                            Some(old) => {
+                                let current = live(old.source, old.binding);
+                                producer.release(&mut old.files(&current));
+                            }
+                            None => producer.forget(),
+                        }
+                        sources[deck] = None;
                     }
-                    Err(()) => (false, None),
+                    deck_stick[deck] = Some(request.source);
+                    loading[deck] = Some(Loading {
+                        request,
+                        cues,
+                        view,
+                    });
+                    (
+                        true,
+                        producer.begin_load(
+                            &mut ready.files(&current),
+                            &RINGS[deck],
+                            request.index,
+                            path.as_ref().map(AsRef::as_ref),
+                        ),
+                    )
                 }
             } else {
                 let Some(ready) = deck_stick[deck].and_then(|source| sticks[source].ready()) else {
