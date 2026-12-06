@@ -143,6 +143,7 @@ impl Ready {
         let cover = None;
         let view = LoadedTrack {
             index,
+            stick: *source as u8,
             title: track.title.as_str().into(),
             artist: track.artist.as_str().into(),
             key: track.key.as_str().into(),
@@ -219,12 +220,16 @@ impl Ready {
         };
     }
 
-    /// USB 1's catalog for the screen, the C display and the soak DJ.
+    /// The stick's catalog for the screen's Library; USB 1's also for the C display and
+    /// the soak DJ.
     fn publish(&self) {
         let Some(snapshot) = self.stage.current() else {
             return;
         };
-        for (index, track) in (0..self.tracks).filter_map(|i| snapshot.get(i).map(|t| (i, t))) {
+        let usb_1 = self.source == 0;
+        // The C display lists USB 1's titles.
+        let titles = if usb_1 { self.tracks } else { 0 };
+        for (index, track) in (0..titles).filter_map(|i| snapshot.get(i).map(|t| (i, t))) {
             let (artist, title) = (track.artist.as_str(), track.title.as_str());
             // SAFETY: both slices outlive the call; C copies and keeps no pointer.
             unsafe {
@@ -240,6 +245,7 @@ impl Ready {
         #[cfg(feature = "idf-slint-ui")]
         {
             crate::deck_view::publish_library(
+                self.source,
                 (0..self.tracks)
                     .map(|i| {
                         snapshot.get(i).map_or_else(Default::default, |track| {
@@ -259,11 +265,16 @@ impl Ready {
                 .playlists()
                 .filter(|index| index.publication() == self.publication && !index.is_empty())
             {
-                crate::deck_view::publish_shelf(crate::deck_view::Shelf::from_index(index));
+                crate::deck_view::publish_shelf(
+                    self.source,
+                    crate::deck_view::Shelf::from_index(index),
+                );
             }
         }
         #[cfg(feature = "soak-autoplay")]
-        crate::soak_autoplay::publish_catalog(self.tracks as u32);
+        if usb_1 {
+            crate::soak_autoplay::publish_catalog(self.tracks as u32);
+        }
     }
 
     fn files<'a>(
@@ -512,9 +523,7 @@ pub(super) fn run() -> i32 {
                     crate::deck_view::publish_track(deck, Box::new(LoadedTrack::none()));
                 }
                 #[cfg(feature = "idf-slint-ui")]
-                if source == 0 {
-                    crate::deck_view::publish_library(alloc::vec::Vec::new());
-                }
+                crate::deck_view::publish_library(source, alloc::vec::Vec::new());
             }
             if change.ready
                 && let Some(ready) = stick.ready()
@@ -525,10 +534,10 @@ pub(super) fn run() -> i32 {
                     if let Some(nodes) = ready.playlists {
                         report(load_event::PLAYLISTS, nodes);
                     }
-                    let start = now_us();
-                    ready.publish();
-                    report(PUBLISH_US, took(0, start));
                 }
+                let start = now_us();
+                ready.publish();
+                report(PUBLISH_US, took((source as u32) << 24, start));
                 crate::media_signal::activate_source(source, lease);
                 let _ = crate::deck_transport::MEDIA[source].take();
                 let _ = crate::deck_transport::MEDIA[source].put(lease);

@@ -377,9 +377,10 @@ impl Engine {
                 }
             }
             (SemanticControl::Load, ControlValue::Pressed(true)) => match selected_row() {
+                // From the stick the Library shows.
                 Some(Row::Track(track)) => {
                     if let Some(deck) = event.deck {
-                        self.request_load(deck, track);
+                        let _ = self.try_load_from(deck, crate::deck_view::stick(), track);
                     }
                 }
                 Some(Row::Node(_)) => {

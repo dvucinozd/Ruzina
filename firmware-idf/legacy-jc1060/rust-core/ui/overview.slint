@@ -618,7 +618,8 @@ export struct LibraryLine {
 // the browse knob or a tap moves. LOAD on the controller or here loads the selected
 // track; on a folder or playlist it opens it, as the knob's press or a second tap does.
 // PLAYLIST goes to the playlists' top level, and from there back to the tracks; Shift
-// and the press go one level up.
+// and the press go one level up. USB 1 and USB 2 show that stick's tracks, and LOAD
+// loads from the one shown.
 component LibraryPage inherits Rectangle {
     in property <[LibraryLine]> rows;
     in property <string> count;
@@ -633,9 +634,15 @@ component LibraryPage inherits Rectangle {
     // Only tracks within 4 % of the reference deck's tempo, and that deck ("D1 128.0").
     in property <bool> bpm-filter;
     in property <string> bpm-reference;
+    // The stick shown (0 USB 1, 1 USB 2), and whether each is in.
+    in property <int> stick;
+    in property <bool> usb-1;
+    in property <bool> usb-2;
     callback pick(int);
     callback load(int);
     callback playlists();
+    // USB 1 (0) or USB 2 (1) tapped.
+    callback show-stick(int);
     // A column's heading tapped: sort on it, or turn its sort over.
     callback sort(int);
     callback bpm-filter-toggled();
@@ -722,14 +729,15 @@ component LibraryPage inherits Rectangle {
         }
     }
     // The right column, from the top (the owner's layout, 2026-11-26): LOAD D1 and D2, the
-    // same size; PLAYLIST (in place of BACK, 2026-11-27); the BPM filter; then sorting by TRACK, ARTIST or BPM. Each as PLAY and
-    // CUE: an outline in its colour, filled while held, or while it is on.
+    // same size; PLAYLIST (in place of BACK, 2026-11-27); USB 1 and USB 2 side by side
+    // (two sticks, 2026-12-06); the BPM filter; then sorting by TRACK, ARTIST or BPM. Each
+    // as PLAY and CUE: an outline in its colour, filled while held, or while it is on.
     for deck[i] in [1, 2]: Rectangle {
         property <color> tint: i == 0 ? #e64c0c : #00e5ff;
         x: 832px;
-        y: i * 82px;
+        y: i * 70px;
         width: 112px;
-        height: 76px;
+        height: 64px;
         border-radius: 4px;
         border-width: 2px;
         border-color: self.tint;
@@ -749,7 +757,7 @@ component LibraryPage inherits Rectangle {
     }
     Rectangle {
         x: 832px;
-        y: 164px;
+        y: 140px;
         width: 112px;
         height: 48px;
         border-radius: 4px;
@@ -772,6 +780,31 @@ component LibraryPage inherits Rectangle {
             clicked => { root.playlists(); }
         }
     }
+    // The stick shown is green and filled; a stick that is not in is grey.
+    for usb[i] in [{ text: "USB 1", present: root.usb-1 }, { text: "USB 2", present: root.usb-2 }]: Rectangle {
+        property <bool> on: root.stick == i;
+        x: 832px + i * 58px;
+        y: 194px;
+        width: 54px;
+        height: 40px;
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: self.on ? #00ff66 : usb.present ? #a3958e : #574b45;
+        background: stick-touch.pressed ? #00ff66 : self.on ? #0b2614 : #000000;
+        Text {
+            height: parent.height;
+            width: parent.width;
+            text: usb.text;
+            color: stick-touch.pressed ? #100c08 : parent.on ? #00ff66 : usb.present ? #f5f0ed : #574b45;
+            font-size: 14px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        stick-touch := TouchArea {
+            clicked => { root.show-stick(i); }
+        }
+    }
     // The headings take a tap: the title's over the heading, then each column's.
     for column[i] in [{ x: 40px, w: 368px }, { x: 408px, w: 206px }, { x: 614px, w: 64px }, { x: 678px, w: 48px }, { x: 726px, w: 66px }]: TouchArea {
         x: column.x;
@@ -782,7 +815,7 @@ component LibraryPage inherits Rectangle {
     }
     Rectangle {
         x: 832px;
-        y: 218px;
+        y: 240px;
         width: 112px;
         height: 60px;
         border-radius: 4px;
@@ -800,9 +833,9 @@ component LibraryPage inherits Rectangle {
     for button[i] in [{ text: "TRACK", column: 0 }, { text: "ARTIST", column: 1 }, { text: "BPM", column: 2 }]: Rectangle {
         property <bool> on: root.sort-column == button.column;
         x: 832px;
-        y: 290px + i * 50px;
+        y: 310px + i * 46px;
         width: 112px;
-        height: 44px;
+        height: 42px;
         border-radius: 4px;
         border-width: 2px;
         border-color: self.on ? #ffd600 : #574b45;
@@ -823,7 +856,7 @@ component LibraryPage inherits Rectangle {
     Text {
         height: 20px;
         x: 832px;
-        y: 446px;
+        y: 450px;
         width: 112px;
         text: root.count;
         color: #a3958e;
@@ -1141,6 +1174,9 @@ export component Overview inherits Window {
     in property <bool> library-sort-descending;
     in property <bool> library-bpm-filter;
     in property <string> library-bpm-reference;
+    in property <int> library-stick;
+    in property <bool> library-usb-1;
+    in property <bool> library-usb-2;
     in property <[CueTile]> cues-1;
     in property <[CueTile]> cues-2;
     in property <[MemoryLine]> memory-1;
@@ -1174,6 +1210,8 @@ export component Overview inherits Window {
     callback pick(int);
     callback load(int);
     callback library-playlists();
+    // The Library's USB 1 (0) or USB 2 (1) tapped.
+    callback library-show-stick(int);
     // The Library's column heading 0 to 4 tapped, and its BPM filter.
     callback library-sort(int);
     callback library-bpm-filter-toggled();
@@ -1300,9 +1338,13 @@ export component Overview inherits Window {
         sort-descending: root.library-sort-descending;
         bpm-filter: root.library-bpm-filter;
         bpm-reference: root.library-bpm-reference;
+        stick: root.library-stick;
+        usb-1: root.library-usb-1;
+        usb-2: root.library-usb-2;
         pick(row) => { root.pick(row); }
         load(deck) => { root.load(deck); }
         playlists => { root.library-playlists(); }
+        show-stick(stick) => { root.library-show-stick(stick); }
         sort(column) => { root.library-sort(column); }
         bpm-filter-toggled => { root.library-bpm-filter-toggled(); }
     }

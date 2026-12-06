@@ -305,11 +305,10 @@ fn the_page_lists_the_library_and_loads_a_track_without_the_screens_selection() 
         duration_ms: 241_000,
         ..deck_view::LibraryRow::default()
     };
-    deck_view::publish_library(std::vec![
-        row("Alpha", "A"),
-        row("Beta", "B"),
-        row("", "Only")
-    ]);
+    deck_view::publish_library(
+        0,
+        std::vec![row("Alpha", "A"), row("Beta", "B"), row("", "Only")],
+    );
     deck_view::select(0);
     for deck in &deck_view::LIVE {
         deck.store(deck_view::DeckSnapshot::default());
@@ -371,7 +370,7 @@ fn a_catalog_goes_from_the_page_with_its_media() {
         title: title.into(),
         ..deck_view::LibraryRow::default()
     };
-    deck_view::publish_library(std::vec![row("Alpha"), row("Beta")]);
+    deck_view::publish_library(0, std::vec![row("Alpha"), row("Beta")]);
     let listed = revision();
     assert!(get("/api/library").contains("\"Alpha\""));
 
@@ -388,12 +387,12 @@ fn a_catalog_goes_from_the_page_with_its_media() {
 
     // A list read before the stick came out, which the page had not taken yet, stays out.
     crate::media_signal::reset();
-    deck_view::publish_library(std::vec![row("Late")]);
+    deck_view::publish_library(0, std::vec![row("Late")]);
     crate::media_signal::revoke();
     assert!(get("/api/status").contains("\"library_revision\":null"));
 
     // The next stick's list comes in under a new revision.
-    deck_view::publish_library(std::vec![row("Gamma")]);
+    deck_view::publish_library(0, std::vec![row("Gamma")]);
     assert_ne!(revision(), listed);
     let library = get("/api/library");
     assert!(library.contains("\"Gamma\""), "{library}");
