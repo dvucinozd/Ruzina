@@ -10,7 +10,8 @@ v3.2 silicon required by the native target. The minimum configured revision is 3
 - ESP-IDF 6.1, with the shared `no_std` Rust core, in
   [`firmware-idf/legacy-jc1060`](firmware-idf/legacy-jc1060);
 - a DDJ-FLX4 for control, MAIN and headphones;
-- a Rekordbox export on an exFAT USB stick, behind a hub on the board's HS port.
+- Rekordbox exports on two exFAT USB sticks (USB 1 and USB 2), behind a powered hub on
+  the board's HS port.
 
 Which image the board keeps for play, and the last one measured, is on the
 [status page](docs/DEVELOPMENT_STATUS.md#the-boards-images). Every point below has a dated
@@ -48,18 +49,21 @@ runs.
     screensaver's wait;
   - a boot screen and a screensaver with the RUZINA wordmark and a shine across it; the
     screensaver shows the owner's sayings.
-- **Media:** the USB stick shares a hub with the FLX4. Pulled out, the Library shows
-  MEDIA REMOVED; put back, it is read again without a restart. No SD card is needed.
+- **Media:** two USB sticks, USB 1 and USB 2, share a powered hub with the FLX4. Each deck
+  plays from its own track's stick; the Library and the Web Remote show one stick at a
+  time. A stick pulled out stops only its decks and shows MEDIA REMOVED; put back, it is
+  read again without a restart ([two sticks](docs/reviews/2026-12-06-two-sticks.md)). No
+  SD card is needed.
 - **Network:** the deck's own Wi-Fi (ESP32-C6 via ESP-Hosted) and the Web Remote, with
-  play, cue, library, mixer and SYNC, and a SETUP view: the deck's settings, its
+  play, cue, the library of either stick, mixer and SYNC, and a SETUP view: the deck's settings, its
   network's password, the controller profiles and firmware updates.
 - **Firmware updates:** a `.ddjota` bundle signed with the owner's Ruzina key, sent from
   the Web Remote into the app slot the deck is not running. A new image is kept once its
   Web Remote runs again; otherwise the bootloader goes back to the previous one
   ([OTA](docs/reviews/2026-11-25-web-remote-ota.md)).
 
-**Still to come:** the final layout, with the board's own power on CN2 and the stick on the
-FS port. The console is already on UART0 ([service link](docs/boards/JC1060_UART0_SERVICE.md)).
+**Still to come:** the final layout, with the board's own power on CN2 and the FLX4 alone
+on the FS port. The console is already on UART0 ([service link](docs/boards/JC1060_UART0_SERVICE.md)).
 
 **Open:**
 - USB audio fills over the 3 ms target, with no underruns. With Master Tempo on, 13 to

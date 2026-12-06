@@ -21,12 +21,12 @@ the accepted image. Which image the board keeps now, and the last one measured, 
 The board runs `deck-engine` with the Slint deck screen. Two recipes, from the
 repository root in the pinned IDF environment (below), each into a NEW output directory.
 
-**Play image, music from the USB stick.** These are the flags in the build manifest of
-s229, the image kept for play (`--version` names the image; see the
+**Play image, music from the USB sticks.** These are the flags in the build manifest of
+s272, the image kept for play (`--version` names the image; see the
 [status page](../../docs/DEVELOPMENT_STATUS.md#the-boards-images)):
 
 ```sh
-python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --version s229
+python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --version s272
 ```
 
 Add `--soak-autoplay` for the soak DJ (both decks keep loading and playing).
@@ -69,7 +69,7 @@ cargo run --example render_screens --features "idf-soak-autoplay idf-slint-ui" -
 | `--slint-ui` | The Slint deck screen with the live decks; also builds in the deck's Wi-Fi and Web Remote (ESP32-C6 over ESP-Hosted) | `deck-engine`, no `--producer-profile` |
 | `--no-wifi` | Leaves the Wi-Fi and Web Remote out of the screen image | Only matters with `--slint-ui` |
 | `--version NAME` | The image's version in its app description (for example `s211`), shown on the Web Remote and named by a firmware bundle | — |
-| `--usb-stick` | Media from an exFAT stick behind a hub on the HS port; no SD card | `deck-engine` |
+| `--usb-stick` | Media from up to two exFAT sticks (USB 1 and USB 2) behind a hub on the HS port; no SD card | `deck-engine` |
 | `--fill-iram` | The USB audio fill code in internal RAM | — |
 | `--soak-autoplay` | The soak DJ: both decks keep loading and playing, with a gesture every few seconds; a deck the operator paused stays paused, and the controller keeps working | `deck-engine`, no `--producer-profile` |
 | `--uac-profile` | The fill profiler: `uac_profile` records and the overlap counts | `deck-engine` |
