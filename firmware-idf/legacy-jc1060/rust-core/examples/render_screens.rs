@@ -89,7 +89,6 @@ fn demo(ui: &Overview) {
     ui.set_playing_1(true);
     ui.set_loaded_1(true);
     ui.set_loaded_2(true);
-    ui.set_phase(text("+12 ms"));
     // A stand-in cover: a gradient where the track's artwork goes.
     let mut art = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(200, 200);
     for (i, pixel) in art.make_mut_slice().iter_mut().enumerate() {
@@ -198,7 +197,13 @@ fn main() {
         ui.set_active_tab(tab);
         save(&window, &out.join(format!("{name}.ppm")));
     }
+    // Both decks as at boot, before a track is loaded (`slint_ui::texts` with no track).
     ui.set_active_tab(0);
+    for deck in [1, 2] {
+        empty(&ui, deck);
+    }
+    save(&window, &out.join("overview-empty.ppm"));
+    demo(&ui);
     for (name, cover, shine) in [
         ("boot", 1, 300),
         ("screensaver", 2, 300),
@@ -211,6 +216,40 @@ fn main() {
     let _ = ui.get_library_rows().row_count();
     println!("pages drawn into {}", out.display());
     frame_parts(&window, &ui);
+}
+
+/// Deck `deck`'s texts as the screen has them with no track loaded.
+fn empty(ui: &Overview, deck: u8) {
+    let (start, left) = (text("00:00"), text("-00:00"));
+    if deck == 1 {
+        ui.set_title_1(text(""));
+        ui.set_elapsed_1(start);
+        ui.set_remaining_1(left);
+        ui.set_bpm_1(text("--.--"));
+        ui.set_pitch_1(text("+0.00%"));
+        ui.set_key_1(text(""));
+        ui.set_status_1(text("EMPTY"));
+        ui.set_playing_1(false);
+        ui.set_master_tempo_1(false);
+        ui.set_quantize_1(false);
+        ui.set_ending_1(false);
+        ui.set_loaded_1(false);
+        ui.set_has_cover_1(false);
+    } else {
+        ui.set_title_2(text(""));
+        ui.set_elapsed_2(start);
+        ui.set_remaining_2(left);
+        ui.set_bpm_2(text("--.--"));
+        ui.set_pitch_2(text("+0.00%"));
+        ui.set_key_2(text(""));
+        ui.set_status_2(text("EMPTY"));
+        ui.set_playing_2(false);
+        ui.set_master_tempo_2(false);
+        ui.set_quantize_2(false);
+        ui.set_ending_2(false);
+        ui.set_loaded_2(false);
+        ui.set_has_cover_2(false);
+    }
 }
 
 fn clock() -> u64 {

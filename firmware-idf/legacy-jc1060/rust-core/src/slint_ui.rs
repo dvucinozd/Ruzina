@@ -12,7 +12,7 @@
 //! The boot screen and the screensaver lie over everything (`screen_idle`); Rust then draws
 //! nothing. So does UPDATING FIRMWARE while the Web Remote writes a new image; once it is
 //! drawn, the screen draws nothing at all until the update ends.
-use crate::deck_phase::{self, PhaseDeck, Ticks};
+use crate::deck_phase::{self, Ticks};
 use crate::deck_view::{self, DeckSnapshot, FxSnapshot, Library, LibraryRow, LoadedTrack, Marks};
 use crate::library_view::{self, Camelot, Column, KeyFit, Sort};
 use crate::screen_idle::{Cover, Saver};
@@ -30,8 +30,6 @@ const HEIGHT: usize = 600;
 const REPORT_MS: u64 = 20_000;
 /// A Slint frame longer than this is logged on its own.
 const SLOW_FRAME_US: u32 = 30_000;
-/// How often the phase offset label may change, in milliseconds.
-const OFFSET_LABEL_MS: u64 = 250;
 
 // A rectangle Rust draws, which Slint must never write over. The numbers below match
 // the dark rectangles in `overview.slint`.
@@ -168,14 +166,15 @@ const METER_RED: u16 = rgb(0xff, 0x00, 0x33);
 const BACKGROUND: u16 = rgb(0x00, 0x00, 0x00);
 const BEAT_LINE: u16 = rgb(0x38, 0x25, 0x1e);
 const BAR_LINE: u16 = rgb(0x57, 0x4b, 0x45);
-/// Red, as rekordbox has it: the highs are white (the owner's choice, 2026-11-26).
-const PLAYHEAD: u16 = rgb(0xff, 0x00, 0x33);
+/// Neon green (the owner's choice, 2026-12-06; it was rekordbox's red).
+const PLAYHEAD: u16 = rgb(0x39, 0xff, 0x14);
 const PLAYHEAD_X: usize = LANE_WIDTH / 2;
 /// Refreshes per frame of the deck screen: up to 61 frames a second. The lanes move at
 /// every refresh however long a frame takes (`LaneCache`).
 const REFRESHES_PER_FRAME: u32 = 1;
 const PLAYED_SHADE: u16 = rgb(0x38, 0x25, 0x1e);
-const MINI_PLAYHEAD: u16 = rgb(0xff, 0x00, 0x33);
+/// As the lanes' playhead.
+const MINI_PLAYHEAD: u16 = PLAYHEAD;
 /// The waveform by frequency: lows, mids and highs, as rekordbox's 3-band view (blue,
 /// gold, white; the owner's choice, 2026-11-26). Rekordbox's detail waveform (PWV3)
 /// has no bands, only how white each column is, 0 to 7: the whiter, the brighter the
@@ -1918,15 +1917,17 @@ fn texts(track: Option<&LoadedTrack>, deck: DeckSnapshot) -> DeckTexts {
     });
     DeckTexts {
         title,
+        // With no track (or no length), the times read as a loaded track's at its start,
+        // so the deck card keeps its layout (the owner asked, 2026-12-06).
         elapsed: if loaded {
             deck_view::clock(deck.position_ms)
         } else {
-            "--:--".into()
+            deck_view::clock(0)
         },
         remaining: if loaded && duration != 0 {
             deck_view::remaining(deck.position_ms, duration)
         } else {
-            "--:--".into()
+            deck_view::remaining(0, 0)
         },
         bpm: deck_view::bpm(deck.bpm_x100, deck.pitch_centipercent),
         pitch: deck_view::pitch(deck.pitch_centipercent),
@@ -2447,11 +2448,8 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     let mut meters = [0i32; 2];
     // Per deck: the meter's lit segments.
     let mut meter_at: [Option<i32>; 2] = [None; 2];
-    // The beats the phase strip shows; and the offset its label shows.
+    // The beats the phase strip shows.
     let mut phase_at: Option<[Ticks; 2]> = None;
-    let mut shown_offset: Option<Option<i32>> = None;
-    // When the offset label last changed, in milliseconds since start.
-    let mut offset_shown_ms = 0;
     // Per deck: the overview's track and playhead.
     let mut mini_at: [Option<MiniState>; 2] = [None; 2];
     let (mut slint_times, mut wave_times) = (Times::default(), Times::default());
@@ -3090,25 +3088,6 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
             if lanes.is_none() && phase_at != Some(ticks) {
                 draw_phase(buffer, strip.as_deref_mut(), ticks);
                 phase_at = Some(ticks);
-            }
-            let phase_deck = |deck: usize| PhaseDeck {
-                beats: beats(deck),
-                position_ms: decks[deck].position_ms,
-                bpm_x100: tempo(deck),
-            };
-            let offset = deck_phase::beat_offset_ms(phase_deck(master), phase_deck(1 - master));
-            // The offset moves by a millisecond most frames; redrawn each time, its text
-            // made every frame longer. It changes at most four times a second, and at once
-            // when a deck gains or loses its beats.
-            let due = ms >= offset_shown_ms + OFFSET_LABEL_MS
-                || shown_offset.flatten().is_some() != offset.is_some();
-            if shown_offset != Some(offset) && due {
-                offset_shown_ms = ms;
-                ui.set_phase(match offset {
-                    Some(ms) => alloc::format!("{ms:+} ms").into(),
-                    None => "—".into(),
-                });
-                shown_offset = Some(offset);
             }
         }
         wave_times.add((now_us() - drawn) as u32);

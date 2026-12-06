@@ -40,7 +40,7 @@ runs.
 - **Deck screen (Slint):**
   - on black, reviewed page by page with the owner
     ([GUI pass](docs/reviews/2026-11-26-gui-pass.md));
-  - waveforms in rekordbox's 3-band colours with a red playhead, Hot Cue, loop and beat
+  - waveforms in rekordbox's 3-band colours with a neon green playhead, Hot Cue, loop and beat
     marks, moving at every refresh; overviews with Hot Cue flags;
   - a Library with Rekordbox playlists, sorting and the BPM filter, and each deck's cover;
   - Hot Cues, FX and Settings pages;
