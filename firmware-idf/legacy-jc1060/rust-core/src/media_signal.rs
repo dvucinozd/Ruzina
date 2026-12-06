@@ -1,11 +1,14 @@
-//! Lifetime fence for this backend's single, non-remountable SD owner.
+//! Lifetime fence for each music stick's media session (0 USB 1, 1 USB 2).
 //! The full MediaLease remains in typed commands; atomic identity is only
 //! a revocation check. No PCM slot or Engine is mutated by the SD owner.
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use ruzina_media_session::MediaLease;
-static SOURCE: AtomicU32 = AtomicU32::new(0);
-static GENERATION: AtomicU32 = AtomicU32::new(0);
-static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// The sticks a deck may read: USB 1 and USB 2.
+pub(crate) const SOURCES: usize = 2;
+static SOURCE: [AtomicU32; SOURCES] = [AtomicU32::new(0), AtomicU32::new(0)];
+static GENERATION: [AtomicU32; SOURCES] = [AtomicU32::new(0), AtomicU32::new(0)];
+static ACTIVE: [AtomicBool; SOURCES] = [AtomicBool::new(false), AtomicBool::new(false)];
 static PLAYING: AtomicU32 = AtomicU32::new(0);
 static PITCH: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 pub(crate) fn playback(playing: [bool; 2], pitch: [i16; 2]) {
@@ -24,31 +27,55 @@ pub(crate) fn playing() -> [bool; 2] {
 pub(crate) fn pitch() -> [i16; 2] {
     core::array::from_fn(|i| PITCH[i].load(Ordering::Relaxed) as i16)
 }
+/// USB 1's media session starts.
 pub(crate) fn activate(lease: MediaLease) {
-    ACTIVE.store(false, Ordering::SeqCst);
-    SOURCE.store(lease.source.get(), Ordering::SeqCst);
-    GENERATION.store(lease.generation.get(), Ordering::SeqCst);
-    ACTIVE.store(true, Ordering::SeqCst);
+    activate_source(0, lease);
 }
+/// Stick `source`'s media session starts (`source` below [`SOURCES`]).
+pub(crate) fn activate_source(source: usize, lease: MediaLease) {
+    ACTIVE[source].store(false, Ordering::SeqCst);
+    SOURCE[source].store(lease.source.get(), Ordering::SeqCst);
+    GENERATION[source].store(lease.generation.get(), Ordering::SeqCst);
+    ACTIVE[source].store(true, Ordering::SeqCst);
+}
+/// USB 1's media session ends.
 pub(crate) fn revoke() {
-    ACTIVE.store(false, Ordering::SeqCst);
-    PLAYING.store(0, Ordering::Release);
-    #[cfg(feature = "web-remote")]
-    crate::deck_view::revoke_web_library();
+    revoke_source(0);
 }
+/// Stick `source`'s media session ends: only the decks reading it stop.
+pub(crate) fn revoke_source(source: usize) {
+    ACTIVE[source].store(false, Ordering::SeqCst);
+    // With no stick left nothing plays. A deck on the other stick plays on: the engine
+    // publishes which decks stopped, and flash writes wait while one plays.
+    if !ACTIVE.iter().any(|active| active.load(Ordering::SeqCst)) {
+        PLAYING.store(0, Ordering::Release);
+    }
+    // The Web Remote's library is USB 1's.
+    #[cfg(feature = "web-remote")]
+    if source == 0 {
+        crate::deck_view::revoke_web_library();
+    }
+}
+/// Whether `lease` is the live session of the stick it belongs to.
 #[cfg(feature = "deck-engine")]
 pub(crate) fn current(lease: MediaLease) -> bool {
-    ACTIVE.load(Ordering::SeqCst)
-        && SOURCE.load(Ordering::SeqCst) == lease.source.get()
-        && GENERATION.load(Ordering::SeqCst) == lease.generation.get()
-        && ACTIVE.load(Ordering::SeqCst)
+    (0..SOURCES).any(|source| {
+        ACTIVE[source].load(Ordering::SeqCst)
+            && SOURCE[source].load(Ordering::SeqCst) == lease.source.get()
+            && GENERATION[source].load(Ordering::SeqCst) == lease.generation.get()
+            && ACTIVE[source].load(Ordering::SeqCst)
+    })
 }
+/// Every stick that was read is gone: the decks render silence.
 pub(crate) fn muted() -> bool {
-    SOURCE.load(Ordering::SeqCst) != 0 && !ACTIVE.load(Ordering::SeqCst)
+    let seen = (0..SOURCES).any(|source| SOURCE[source].load(Ordering::SeqCst) != 0);
+    seen && !(0..SOURCES).any(|source| ACTIVE[source].load(Ordering::SeqCst))
 }
 #[cfg(test)]
 pub(crate) fn reset() {
-    SOURCE.store(0, Ordering::SeqCst);
-    ACTIVE.store(false, Ordering::SeqCst);
+    for source in 0..SOURCES {
+        SOURCE[source].store(0, Ordering::SeqCst);
+        ACTIVE[source].store(false, Ordering::SeqCst);
+    }
     PLAYING.store(0, Ordering::Release);
 }

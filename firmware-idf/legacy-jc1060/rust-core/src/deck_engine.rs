@@ -105,6 +105,7 @@ fn index(deck: DeckId) -> usize {
 }
 
 use crate::deck_transport::{GATES, LOAD_REQUESTS, LOAD_RESULTS, LoadRequest, MEDIA};
+use crate::media_signal::SOURCES;
 use ruzina_deck::{DeckClaim, LoadPermit};
 use ruzina_media_session::MediaLease;
 
@@ -157,8 +158,11 @@ pub(crate) struct Engine {
     /// Changes each time a deck's track changes: a load finished, or the media went.
     /// The Web Remote's seeks carry the one the page saw.
     load_generation: [u32; 2],
-    lease: Option<MediaLease>,
+    /// Each stick's media session, as the engine last heard of it.
+    leases: [Option<MediaLease>; SOURCES],
     pending_load: [Option<LoadPermit>; 2],
+    /// The session of the stick a pending load reads.
+    pending_lease: [Option<MediaLease>; 2],
     unsupported: u32,
     refused_loads: u32,
     /// Loop changes waiting for the next render block.
@@ -222,8 +226,9 @@ impl Engine {
             next_seek: 0,
             revision: [0; 2],
             load_generation: [0; 2],
-            lease: None,
+            leases: [None; SOURCES],
             pending_load: [None; 2],
+            pending_lease: [None; 2],
             unsupported: 0,
             refused_loads: 0,
             loop_command: [None; 2],
@@ -257,7 +262,7 @@ impl Engine {
         for deck in DECKS {
             let i = index(deck);
             let view = View {
-                media: self.lease.is_some_and(crate::media_signal::current),
+                media: self.leases[0].is_some_and(crate::media_signal::current),
                 loaded: self.loaded[i] && !self.faulted[i],
                 playing: self.playing[i],
                 pending_load: self.pending_load[i].is_some(),
@@ -752,6 +757,16 @@ impl Engine {
 
     /// [`Self::request_load`], saying why the engine refused.
     pub(crate) fn try_load(&mut self, deck: DeckId, catalog_index: u32) -> Result<(), LoadRefused> {
+        self.try_load_from(deck, 0, catalog_index)
+    }
+
+    /// A load of track `catalog_index` of stick `source`'s catalog (0 USB 1, 1 USB 2).
+    pub(crate) fn try_load_from(
+        &mut self,
+        deck: DeckId,
+        source: usize,
+        catalog_index: u32,
+    ) -> Result<(), LoadRefused> {
         self.transport();
         if !crate::deck_transport::claim_transport() {
             return Err(LoadRefused::Busy);
@@ -765,13 +780,20 @@ impl Engine {
             self.refused_loads = self.refused_loads.wrapping_add(1);
             return Err(LoadRefused::Locked);
         }
-        let Some(lease) = self.lease.filter(|l| crate::media_signal::current(*l)) else {
+        let Some(lease) = self
+            .leases
+            .get(source)
+            .copied()
+            .flatten()
+            .filter(|l| crate::media_signal::current(*l))
+        else {
             return Err(LoadRefused::NoMedia);
         };
         let Ok(permit) = GATES[i].reserve() else {
             return Err(LoadRefused::Busy);
         };
         let request = LoadRequest {
+            source,
             lease,
             permit,
             index: catalog_index,
@@ -781,6 +803,7 @@ impl Engine {
             return Err(LoadRefused::Busy);
         }
         self.pending_load[i] = Some(permit);
+        self.pending_lease[i] = Some(lease);
         Ok(())
     }
 
@@ -1118,12 +1141,24 @@ impl Engine {
     /// Commits loads the producers published; returns each deck's playback
     /// and pitch (with the jog bend) for the next render block.
     pub(crate) fn transport(&mut self) -> ([bool; 2], [i16; 2]) {
-        if let Some(lease) = MEDIA.take() {
-            self.lease = Some(lease);
+        for (lease, new) in self.leases.iter_mut().zip(&MEDIA) {
+            if let Some(started) = new.take() {
+                *lease = Some(started);
+            }
         }
-        if self.lease.is_some_and(|l| !crate::media_signal::current(l)) {
+        // A stick gone stops the decks reading it, and only those.
+        for source in 0..SOURCES {
+            let Some(gone) = self.leases[source].filter(|l| !crate::media_signal::current(*l))
+            else {
+                continue;
+            };
+            self.leases[source] = None;
             for (i, deck) in DECKS.into_iter().enumerate() {
-                if let Some(permit) = self.pending_load[i].take() {
+                let loading = self.pending_load[i].is_some() && self.pending_lease[i] == Some(gone);
+                if !loading && self.source[i].is_none_or(|request| request.lease != gone) {
+                    continue;
+                }
+                if loading && let Some(permit) = self.pending_load[i].take() {
                     GATES[i].finish(permit);
                 }
                 if self.source[i].take().is_some() {
@@ -1146,7 +1181,6 @@ impl Engine {
                 STATUS[i][1].store(0, Ordering::Relaxed);
                 crate::deck_view::LIVE[i].store(crate::deck_view::DeckSnapshot::default());
             }
-            self.lease = None;
         }
         for deck in DECKS {
             let i = index(deck);
@@ -1154,7 +1188,8 @@ impl Engine {
                 continue;
             };
             if self.pending_load[i] != Some(result.request.permit)
-                || self.lease != Some(result.request.lease)
+                || self.leases.get(result.request.source).copied().flatten()
+                    != Some(result.request.lease)
             {
                 GATES[i].finish(result.request.permit);
                 continue;
@@ -1194,8 +1229,9 @@ impl Engine {
             // finds the ring already full and does not wait.
             self.cushion[i] = committed.then(|| (RINGS[i].epoch(), 0));
             self.nudge[i].clear();
+            // The C display's titles are USB 1's.
             TRACK_INDEX[i].store(
-                if committed {
+                if committed && result.request.source == 0 {
                     result.request.index
                 } else {
                     u32::MAX

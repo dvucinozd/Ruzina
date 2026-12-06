@@ -168,11 +168,14 @@ them. The owner's listening checks are separate, shorter runs. The
      2. Done in #207: a transport per source, an owner task and a read queue for each
         slot. USB 2 is read once (its first sector) and is otherwise left alone.
      3. In three parts:
-        1. A stick pulled out during a read no longer restarts the app when it comes
-           back: only a transfer left in flight does (s265 showed the restart).
-        2. A mount and a Rekordbox catalog for USB 2, read while the decks play.
+        1. Done in #208: a stick pulled out during a read no longer restarts the app when
+           it comes back: only a transfer left in flight does (s265 showed the restart).
+        2. Done in #209: a mount and a Rekordbox catalog for USB 2, read while the decks
+           play (189 tracks in 0.7 s on s267, 0/0 underruns with a deck playing).
         3. Each deck decodes from its own track's stick, and a stick pulled out stops
-           only the decks playing from it.
+           only the decks playing from it. In two parts: the engine first (a session
+           per stick, a load names its stick, a stick gone stops only its decks), then
+           the client task (it runs while any stick is in, each deck reads its own).
      4. The screen's Library: USB 1 / USB 2, as on a CDJ, with each stick's playlists.
      5. The Web Remote: the source in its library, status and loads.
      6. On the board: one stick pulled out while the other plays.
