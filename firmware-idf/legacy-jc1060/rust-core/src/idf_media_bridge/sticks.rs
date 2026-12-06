@@ -220,15 +220,19 @@ impl Ready {
         };
     }
 
-    /// The stick's catalog for the screen's Library; USB 1's also for the C display and
-    /// the soak DJ.
+    /// The stick's catalog for the screen's Library and the soak DJ; USB 1's also for
+    /// the C load screen, which builds without the Slint UI have.
     fn publish(&self) {
         let Some(snapshot) = self.stage.current() else {
             return;
         };
-        let usb_1 = self.source == 0;
-        // The C display lists USB 1's titles.
-        let titles = if usb_1 { self.tracks } else { 0 };
+        // The C load screen lists USB 1's titles. With the Slint UI it is never shown,
+        // and the controller browses the Slint Library.
+        let titles = if self.source == 0 && !cfg!(feature = "idf-slint-ui") {
+            self.tracks
+        } else {
+            0
+        };
         for (index, track) in (0..titles).filter_map(|i| snapshot.get(i).map(|t| (i, t))) {
             let (artist, title) = (track.artist.as_str(), track.title.as_str());
             // SAFETY: both slices outlive the call; C copies and keeps no pointer.
@@ -272,9 +276,7 @@ impl Ready {
             }
         }
         #[cfg(feature = "soak-autoplay")]
-        if usb_1 {
-            crate::soak_autoplay::publish_catalog(self.tracks as u32);
-        }
+        crate::soak_autoplay::publish_catalog(self.source, self.tracks as u32);
     }
 
     fn files<'a>(
@@ -528,6 +530,8 @@ pub(super) fn run() -> i32 {
                 }
                 #[cfg(feature = "idf-slint-ui")]
                 crate::deck_view::publish_library(source, alloc::vec::Vec::new());
+                #[cfg(feature = "soak-autoplay")]
+                crate::soak_autoplay::publish_catalog(source, 0);
             }
             if change.ready
                 && let Some(ready) = stick.ready()

@@ -823,6 +823,51 @@ fn a_stick_gone_stops_only_the_deck_reading_it() {
     crate::media_signal::reset();
 }
 
+#[cfg(feature = "soak-autoplay")]
+#[test]
+fn the_soak_dj_plays_deck_2_from_usb_2_while_its_catalog_is_in() {
+    use crate::soak_autoplay::publish_catalog;
+    use ruzina_media_session::{ConnectResult, MediaSession, MediaSourceId};
+    let _lock = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::media_signal::reset();
+    let usb = [0x5344_0001, 0x5344_0002].map(|id| {
+        let ConnectResult::Accepted(lease) =
+            MediaSession::new().on_connect(MediaSourceId::new(id).unwrap())
+        else {
+            panic!()
+        };
+        lease
+    });
+    for (source, lease) in usb.into_iter().enumerate() {
+        crate::media_signal::activate_source(source, lease);
+    }
+    publish_catalog(0, 10);
+    publish_catalog(1, 6);
+    // A new engine, given both sticks, at its first turn.
+    let loads = |engine: &mut Engine| {
+        for i in 0..2 {
+            attach_ring(i);
+            LOAD_REQUESTS[i].take();
+            MEDIA[i].take();
+            MEDIA[i].put(usb[i]).unwrap();
+        }
+        engine.transport();
+        engine.autoplay();
+        DECKS.map(|deck| {
+            let request = LOAD_REQUESTS[index(deck)].take().unwrap();
+            GATES[index(deck)].finish(request.permit);
+            (request.source, request.index)
+        })
+    };
+    // Deck 1 takes USB 1's first even track, deck 2 USB 2's first odd one.
+    assert_eq!(loads(&mut Engine::new()), [(0, 0), (1, 1)]);
+    // Without USB 2's catalog, both decks load from USB 1.
+    publish_catalog(1, 0);
+    assert_eq!(loads(&mut Engine::new()), [(0, 0), (0, 1)]);
+    publish_catalog(0, 0);
+    crate::media_signal::reset();
+}
+
 #[test]
 fn controller_disconnect_releases_a_cue_preview_without_resuming_it() {
     let _lock = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());

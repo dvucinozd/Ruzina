@@ -418,10 +418,21 @@ fn show_settings(models: &SettingsModels, uptime_ms: u64) {
         label: label.into(),
         value: value.into(),
     };
-    let mut left = alloc::vec![line(
-        "Tracks",
-        alloc::format!("{}", deck_view::library_len())
-    )];
+    // Each stick's tracks.
+    let mut left: alloc::vec::Vec<SettingLine> = ["USB 1", "USB 2"]
+        .into_iter()
+        .enumerate()
+        .map(|(stick, label)| {
+            line(
+                label,
+                match deck_view::library_len(stick) {
+                    0 => "no tracks".into(),
+                    1 => "1 track".into(),
+                    tracks => alloc::format!("{tracks} tracks"),
+                },
+            )
+        })
+        .collect();
     // Each deck on one line: its source rate, the audio buffered, and its underruns.
     for deck in 0..2 {
         let rate = stats[5 + deck];

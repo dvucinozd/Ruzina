@@ -254,22 +254,26 @@ impl Engine {
     }
 
     /// The soak DJ's turn, once per USB client loop turn after `tick`: loads
-    /// the next track on a deck whose track played out and presses Play.
+    /// the next track on a deck whose track played out and presses Play. Deck 2
+    /// loads from USB 2 while that stick's catalog is in, otherwise from USB 1.
     #[cfg(feature = "soak-autoplay")]
     pub(crate) fn autoplay(&mut self) {
-        use crate::soak_autoplay::{Action, View};
-        let tracks = crate::soak_autoplay::catalog();
+        use crate::soak_autoplay::{Action, View, catalog};
         for deck in DECKS {
             let i = index(deck);
+            let live =
+                |source: usize| self.leases[source].is_some_and(crate::media_signal::current);
+            let source = usize::from(i == 1 && catalog(1) > 0 && live(1));
+            let tracks = catalog(source);
             let view = View {
-                media: self.leases[0].is_some_and(crate::media_signal::current),
+                media: live(source),
                 loaded: self.loaded[i] && !self.faulted[i],
                 playing: self.playing[i],
                 pending_load: self.pending_load[i].is_some(),
             };
             match self.auto.step(i, view, tracks) {
                 Action::Load(track) => {
-                    if !self.request_load(deck, track) {
+                    if self.try_load_from(deck, source, track).is_err() {
                         self.auto.load_refused(i);
                     }
                 }

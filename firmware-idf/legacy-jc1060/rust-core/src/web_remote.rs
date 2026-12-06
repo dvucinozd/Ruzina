@@ -414,7 +414,7 @@ impl WebBackend for Backend<'_> {
                 firmware,
                 built: &self.built,
                 controller: &self.controller,
-                tracks: deck_view::library_len(),
+                tracks: deck_view::library_len(0),
                 media,
                 uptime_s: uptime_s as u32,
                 slot: crate::deck_ota::running_slot(),

@@ -280,7 +280,8 @@ fn the_library_shows_one_stick_and_its_view_and_playlists_stay_its_own() {
     publish_library(1, std::vec![LibraryRow::default(); 2]);
     assert_eq!(take_library(1).map(|library| library.rows.len()), Some(2));
     assert_eq!(take_library(0).map(|library| library.rows.len()), Some(4));
-    assert_eq!(library_len(), 4, "the Web Remote and Settings count USB 1");
+    assert_eq!(library_len(0), 4, "USB 1's count");
+    assert_eq!(library_len(1), 2, "USB 2's count");
     // USB 1's sorted view, its third row selected.
     publish_view(0, Level::All, Some(&[3, 1, 0]), 2);
     assert_eq!(selected_row(), Some(Row::Track(0)));

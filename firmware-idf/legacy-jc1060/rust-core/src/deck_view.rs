@@ -1276,10 +1276,12 @@ pub(crate) fn browse(delta: i32) {
     }
 }
 
-/// Tracks in USB 1's catalog.
+/// Tracks in stick `stick`'s catalog (0 USB 1, 1 USB 2); 0 with no stick there.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn library_len() -> u32 {
-    LIBRARY_LEN[0].load(Ordering::Acquire)
+pub(crate) fn library_len(stick: usize) -> u32 {
+    LIBRARY_LEN
+        .get(stick)
+        .map_or(0, |len| len.load(Ordering::Acquire))
 }
 
 /// The mix's figures for the Settings page, as `Mix::stats` gives them: rendered frames,
