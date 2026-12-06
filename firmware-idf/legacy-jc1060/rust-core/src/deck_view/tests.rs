@@ -645,3 +645,21 @@ fn a_playing_deck_is_drawn_from_a_steady_clock_that_follows_the_engine() {
     };
     assert_eq!(steady(state, looping, 1_064_000).0, looping);
 }
+
+#[test]
+fn a_new_track_stays_shown_until_its_deck_has_been_loaded_and_is_no_longer() {
+    let mut shown = ShownTrack::default();
+    // An empty deck: the track arrives before the engine has it LOADED.
+    shown.arrived();
+    assert!(shown.keep(false));
+    assert!(shown.keep(false));
+    assert!(shown.keep(true));
+    assert!(shown.keep(true));
+    // Unloaded afterwards (its stick pulled out, or a fault): it goes.
+    assert!(!shown.keep(false));
+    // A deck already LOADED with another track keeps the new one through the swap.
+    shown.arrived();
+    assert!(shown.keep(true));
+    assert!(shown.keep(true));
+    assert!(!shown.keep(false));
+}
