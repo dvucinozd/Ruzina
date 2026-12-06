@@ -76,6 +76,36 @@ spares since the FLX4 was last unplugged.
   - **`packet_errors=0`**, the first save-bearing capture with no lost packet.
   - Underruns 0/0, 2832 bytes of free stack.
 
+## Follow-up: a few sectors a turn (2026-12-06)
+
+The decoders stopped once after each boot, for 590 to 690 ms (`producer_stats
+max_gap_us`, s270 to s274), before any load.
+
+- **Cause:** with no USB audio yet, the load task called `erase_spare()`. With no stale
+  spare left (the boot pass had erased them), one call looked over all 256 sectors: two
+  headers and a 4 KB blank check each, most of the partition's megabyte. The boot pass
+  logs the same look as `hotcue_spares erased=0 us=268608`. It reported nothing, as it
+  erased nothing.
+- **Change:**
+  - `erase_spare_within(sectors)` looks at no more than that many sectors and goes on
+    where the last call stopped.
+  - It reports `Clean` once every sector has been looked at since the last write or
+    erase. A write starts the count again, since a rotation leaves a new spare.
+  - `erase_spare()` keeps its meaning (the boot pass uses it).
+  - The load task looks at 4 sectors a turn, about 4 ms.
+- **Host:** a new journal test.
+  - Each call reads at most four sectors' headers and blank checks.
+  - The look finds a spare where the count says, and goes on from there.
+  - A rotation behind the look is still found.
+  - `Clean` comes after exactly 64 calls.
+  - Without the reset on a write, the test reports `Clean` and misses the new spare.
+- **s275** (app `3357e0a8…`), sent from the Web Remote with the FLX4 and both sticks in:
+  - The boot pass took 268 ms as before (`hotcue_spares erased=0 us=268497`), before
+    the load task starts.
+  - The decoders' longest stop after the boot: **131 ms**, against 590 ms on s274. What
+    is left is mostly USB 2's catalog import, whose longest poll was 95 ms.
+  - Both catalogs were read (25 and 189 tracks), `ota keep` ESP_OK, 0/0 underruns.
+
 ## Open
 
 - A run longer than one journal rotation per bucket (24 saves into the same bucket)

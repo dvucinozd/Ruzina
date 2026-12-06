@@ -199,9 +199,10 @@ them. The owner's listening checks are separate, shorter runs. The
         deck reports the stick its track came from. The page has a USB 1 / USB 2 switch
         above the search. A stick pulled out takes only its own listing away.
      6. Done on s272 (2026-12-06): each stick pulled out while the other played, from the
-        screen and the Web Remote; 0/0 underruns, no restart. Still open: the 690 ms stall
-        at boot, the cover read in the load's own turn, and a stick seated badly that
-        attaches at full speed and stops the hub's events until a warm restart.
+        screen and the Web Remote; 0/0 underruns, no restart. The 690 ms stall at boot is
+        fixed in #217 (131 ms on s275). Still open: the cover read in the load's own
+        turn, and a stick seated badly that attaches at full speed and stops the hub's
+        events until a warm restart.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
 - **Other controllers on hardware:**
   - **Inpulse 500:** directly on the HS port, with no hub, since esp-usb has no
