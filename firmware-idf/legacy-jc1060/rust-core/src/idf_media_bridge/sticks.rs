@@ -221,9 +221,13 @@ impl Ready {
         (cues, view)
     }
 
-    /// Track `index`'s cover file, for the cover task to decode.
+    /// Track `index`'s cover files, for the cover task to decode.
     #[cfg(feature = "idf-slint-ui")]
-    fn cover(&mut self, index: u32, report: &impl Fn(u32, u32)) -> Option<alloc::vec::Vec<u8>> {
+    fn cover(
+        &mut self,
+        index: u32,
+        report: &impl Fn(u32, u32),
+    ) -> Option<alloc::vec::Vec<alloc::vec::Vec<u8>>> {
         let path = self
             .stage
             .current()?
@@ -231,9 +235,9 @@ impl Ready {
             .map(|track| track.artwork_path)?;
         let current = live(self.source, self.binding);
         let start = now_us();
-        let jpeg = super::read_cover(&mut self.volume, path.as_str(), &current);
+        let jpegs = super::read_cover(&mut self.volume, path.as_str(), &current);
         report(COVER_US, took((self.source as u32) << 24, start));
-        jpeg
+        (!jpegs.is_empty()).then_some(jpegs)
     }
 
     /// The selected track's detail for the C display, as the startup pass reported it.
@@ -721,9 +725,9 @@ pub(super) fn run() -> i32 {
             && let Some(ready) = sticks[request.source]
                 .ready()
                 .filter(|ready| ready.binding.lease == request.lease)
-            && let Some(jpeg) = ready.cover(request.index, &report)
+            && let Some(jpegs) = ready.cover(request.index, &report)
         {
-            super::cover::request(deck, serial, jpeg);
+            super::cover::request(deck, serial, jpegs);
         }
 
         let mut busy = false;

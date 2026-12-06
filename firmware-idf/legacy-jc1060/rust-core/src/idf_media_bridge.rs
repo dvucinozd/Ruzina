@@ -1135,23 +1135,27 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
     0
 }
 
-/// A track's cover file for the deck screen: Rekordbox's larger copy (`a1_m.jpg`) when
-/// the export has one the deck can decode, else the 80-pixel `a1.jpg`. Only read here:
-/// the cover task decodes it (`cover::request`). `None` when the track has no cover, the
-/// file is missing, too large or not a baseline JPEG, or the lease ended.
+/// A track's cover files for the deck screen, in the order to try them: Rekordbox's
+/// larger copy (`a1_m.jpg`), then the 80-pixel `a1.jpg`, each when its headers pass the
+/// deck rules. Only read here: the cover task decodes the first that decodes
+/// (`cover::request`). Empty when the track has no cover, the files are missing, too
+/// large or not baseline JPEGs, or the lease ended.
 #[cfg(feature = "idf-slint-ui")]
 fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
     volume: &mut crate::exfat_fixture::Volume<D>,
     path: &str,
     current: &impl Fn() -> bool,
-) -> Option<alloc::vec::Vec<u8>> {
+) -> alloc::vec::Vec<alloc::vec::Vec<u8>> {
     use ruzina_media_catalog::artwork::{ARTWORK_MAX_FILE_BYTES, thumbnail_source};
     use ruzina_media_fs::{AsyncFileSystem, FileHandle};
-    let stem = path.strip_suffix(".jpg")?;
+    let mut files = alloc::vec::Vec::new();
+    let Some(stem) = path.strip_suffix(".jpg") else {
+        return files;
+    };
     let medium = alloc::format!("{stem}_m.jpg");
     for path in [medium.as_str(), path] {
         if !current() {
-            return None;
+            return alloc::vec::Vec::new();
         }
         let Ok(mut file) = block_on(volume.open_read(path)) else {
             continue;
@@ -1174,10 +1178,10 @@ fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
         }
         let _ = block_on(volume.close_file(file));
         if fits && jpeg.len() as u64 == len && current() && thumbnail_source(&jpeg).is_ok() {
-            return Some(jpeg);
+            files.push(jpeg);
         }
     }
-    None
+    files
 }
 
 /// The deck screen's covers, decoded on their own task (`main/load_display.c`,
@@ -1194,18 +1198,18 @@ pub(crate) mod cover {
         fn ruzina_bridge_cover_wait();
     }
 
-    /// A deck's cover file, for its track `serial`.
+    /// A deck's cover files for its track `serial`, in the order to try them.
     struct Job {
         serial: u32,
-        jpeg: Vec<u8>,
+        jpegs: Vec<Vec<u8>>,
     }
 
     static JOBS: [Mailbox<Job>; 2] = [Mailbox::new(), Mailbox::new()];
 
-    /// Decode `jpeg` for deck `deck`'s track `serial`; a newer request for the deck
-    /// replaces one not started yet.
-    pub(crate) fn request(deck: usize, serial: u32, jpeg: Vec<u8>) {
-        JOBS[deck].put(Box::new(Job { serial, jpeg }));
+    /// Decode the first of `jpegs` that decodes for deck `deck`'s track `serial`; a newer
+    /// request for the deck replaces one not started yet.
+    pub(crate) fn request(deck: usize, serial: u32, jpegs: Vec<Vec<u8>>) {
+        JOBS[deck].put(Box::new(Job { serial, jpegs }));
         // SAFETY: notifies the cover task; no arguments.
         unsafe { ruzina_bridge_cover_wake() };
     }
@@ -1225,9 +1229,11 @@ pub(crate) mod cover {
                 let start = super::sticks::now_us();
                 let mut pixels =
                     alloc::vec![0u16; usize::from(COVER_EDGE) * usize::from(COVER_EDGE)];
-                let decoded =
-                    decode_thumbnail(&job.jpeg, COVER_EDGE, &mut pixels, &mut *decoder).is_ok();
-                drop(job.jpeg);
+                // The medium copy, and the small one should the medium not decode.
+                let decoded = job.jpegs.iter().any(|jpeg| {
+                    decode_thumbnail(jpeg, COVER_EDGE, &mut pixels, &mut *decoder).is_ok()
+                });
+                drop(job.jpegs);
                 // SAFETY: diagnostic telemetry passes three u32 values only.
                 unsafe {
                     super::ruzina_bridge_load_report(
