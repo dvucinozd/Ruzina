@@ -194,7 +194,8 @@ pub extern "C" fn ruzina_legacy_bridge_init(source: u32, sectors: u32) -> i32 {
             let Ok(binding) = s.queue.activate(source, handle, geometry) else {
                 return -2;
             };
-            #[cfg(feature = "deck-play")]
+            // Engine builds start a stick's session once its catalog is read.
+            #[cfg(all(feature = "deck-play", not(feature = "idf-deck-engine")))]
             if index == MEDIA {
                 crate::media_signal::activate(binding.lease);
             }
@@ -206,7 +207,7 @@ pub extern "C" fn ruzina_legacy_bridge_init(source: u32, sectors: u32) -> i32 {
         let Ok(binding) = queue.activate(source, MediaHandle::new(1).unwrap(), geometry) else {
             return -2;
         };
-        #[cfg(feature = "deck-play")]
+        #[cfg(all(feature = "deck-play", not(feature = "idf-deck-engine")))]
         if index == MEDIA {
             crate::media_signal::activate(binding.lease);
         }
@@ -342,18 +343,14 @@ pub unsafe extern "C" fn ruzina_legacy_bridge_complete(
 }
 
 /// Ends `source`'s medium: 1 once nothing can still touch its memory, 0 while its
-/// owner holds a request, -1 for no such source. Only USB 1 stops the decks so far.
+/// owner holds a request, -1 for no such source. Only the decks reading it stop.
 #[unsafe(no_mangle)]
 pub extern "C" fn ruzina_legacy_bridge_invalidate(source: u32) -> i32 {
     let Some(source) = source_index(source) else {
         return -1;
     };
-    if source == MEDIA {
-        #[cfg(feature = "idf-deck-engine")]
-        crate::deck_resources::GATE.fail();
-        #[cfg(feature = "deck-play")]
-        crate::media_signal::revoke();
-    }
+    #[cfg(feature = "deck-play")]
+    crate::media_signal::revoke_source(source);
     let (safe, waker) = with_state(source, |state| {
         let Some(s) = state.as_mut() else {
             return (true, None);
@@ -432,155 +429,9 @@ fn filesystem_device(client: ReadClient<Port>) -> Option<ReadClient<Port>> {
     Some(client)
 }
 
-/// USB 2's catalog, read while the decks play. Its mount and Rekordbox import run as one
-/// future that owns the source's client, polled once per decode turn on the client task:
-/// each poll runs only until the import waits for a read, which USB 2's own owner task
-/// does. A blocking import would stop the decks for as long as it takes. The decks read
-/// USB 1 only, until each deck reads its own track's stick.
+// Both sticks and both decks on the client task, with the deck engine.
 #[cfg(feature = "idf-deck-engine")]
-mod second_source {
-    use super::{Binding, Port, ReadClient, ReadPort, filesystem_device, raw_waker, with_state};
-    use alloc::boxed::Box;
-    use core::future::Future;
-    use core::pin::Pin;
-    use core::task::{Context, Poll, Waker};
-    use ruzina_media_load::pdb::{PdbNameStage, VecCatalogStage};
-
-    /// USB 2.
-    const SOURCE: usize = 1;
-    /// Load events for USB 2: its catalog's track count; a failure, `stage << 8 | code`
-    /// (1 mount, 2 allocation, 3 import); its longest poll in microseconds; the stick gone;
-    /// the import's time in milliseconds.
-    pub(super) const CATALOG: u32 = 60;
-    pub(super) const FAILED: u32 = 61;
-    pub(super) const POLL_MAX_US: u32 = 62;
-    pub(super) const GONE: u32 = 63;
-    pub(super) const TOOK_MS: u32 = 64;
-
-    type Import = Pin<Box<dyn Future<Output = Result<(VecCatalogStage, u32), u32>>>>;
-
-    #[derive(Default)]
-    enum State {
-        /// No stick in USB 2.
-        #[default]
-        Idle,
-        Importing(Import),
-        /// Its catalog, kept for the decks.
-        Ready(#[allow(dead_code)] Box<VecCatalogStage>),
-        /// The import failed: nothing more until the stick changes.
-        Failed,
-    }
-
-    #[derive(Default)]
-    pub(super) struct Usb2 {
-        binding: Option<Binding>,
-        state: State,
-        poll_max_us: u32,
-        started_us: u64,
-    }
-
-    fn now_us() -> u64 {
-        unsafe extern "C" {
-            fn esp_timer_get_time() -> i64;
-        }
-        // SAFETY: IDF monotonic task-safe clock, no retained pointer.
-        unsafe { esp_timer_get_time() as u64 }
-    }
-
-    /// The stick's mount and catalog, owning its client (the volume borrows it).
-    fn import(binding: Binding) -> Import {
-        Box::pin(async move {
-            let current = move || Port(SOURCE).is_current(binding);
-            let mut client =
-                filesystem_device(ReadClient::new(Port(SOURCE), binding)).ok_or(2u32 << 8 | 2)?;
-            let mut volume = crate::exfat_fixture::mount(&mut client, binding.lease, &current)
-                .await
-                .map_err(|error| 1u32 << 8 | error as u32)?;
-            let identity = crate::media_load::volume_identity(&volume);
-            let (Ok(mut names), Ok(mut stage)) =
-                (PdbNameStage::try_new(), VecCatalogStage::try_new())
-            else {
-                return Err(2u32 << 8);
-            };
-            stage.prepare_generation(binding.lease);
-            // Boxed as in the load run: its owned read buffers stay in the PSRAM heap.
-            Box::pin(crate::media_load::import_catalog(
-                &mut volume,
-                identity,
-                &current,
-                &mut names,
-                &mut stage,
-            ))
-            .await
-            .map_err(|_| 3u32 << 8)?;
-            let tracks = stage
-                .current()
-                .map(|snapshot| snapshot.len())
-                .ok_or(3u32 << 8)?;
-            Ok::<_, u32>((stage, tracks as u32))
-        })
-    }
-
-    /// The client task's `Usb2`, kept across USB 1's sessions: a read its import left
-    /// queued when one session ended is taken by the next. Dropped with the session, that
-    /// read would hold USB 2's queue busy until the stick came out.
-    struct ClientOnly(core::cell::UnsafeCell<Option<Usb2>>);
-    // SAFETY: only the client task reaches it, through `client_usb_2`.
-    unsafe impl Sync for ClientOnly {}
-    static CLIENT: ClientOnly = ClientOnly(core::cell::UnsafeCell::new(None));
-
-    /// # Safety
-    /// Client task only, while no other reference it returned is alive.
-    pub(super) unsafe fn client_usb_2() -> &'static mut Usb2 {
-        // SAFETY: the caller's contract: one task, one reference at a time.
-        unsafe { &mut *CLIENT.0.get() }.get_or_insert_with(Usb2::default)
-    }
-
-    impl Usb2 {
-        /// One decode turn's share: follows the stick in USB 2 (a new one starts its import,
-        /// one gone drops what it had) and polls its import once.
-        pub(super) fn turn(&mut self, report: &impl Fn(u32, u32)) {
-            let binding = with_state(SOURCE, |state| state.as_ref().map(|s| s.binding))
-                .filter(|&binding| Port(SOURCE).is_current(binding));
-            if binding != self.binding {
-                if self.binding.is_some() {
-                    report(GONE, 0);
-                }
-                self.binding = binding;
-                self.state =
-                    binding.map_or(State::Idle, |binding| State::Importing(import(binding)));
-                self.poll_max_us = 0;
-                self.started_us = now_us();
-            }
-            let State::Importing(future) = &mut self.state else {
-                return;
-            };
-            // SAFETY: the static vtable only notifies the client task this runs on.
-            let waker = unsafe { Waker::from_raw(raw_waker()) };
-            let start = now_us();
-            let polled = future.as_mut().poll(&mut Context::from_waker(&waker));
-            let end = now_us();
-            self.poll_max_us = self
-                .poll_max_us
-                .max(end.saturating_sub(start).min(u64::from(u32::MAX)) as u32);
-            let Poll::Ready(result) = polled else {
-                return;
-            };
-            report(POLL_MAX_US, self.poll_max_us);
-            report(TOOK_MS, (end.saturating_sub(self.started_us) / 1000) as u32);
-            self.state = match result {
-                Ok((stage, tracks)) => {
-                    report(CATALOG, tracks);
-                    State::Ready(Box::new(stage))
-                }
-                Err(code) => {
-                    report(FAILED, code);
-                    State::Failed
-                }
-            };
-        }
-    }
-}
+mod sticks;
 
 /// The decoders and the USB audio fill (main/fill_gap.h): a decode turn waits for a gap
 /// between fills it fits, so the two do not compete for PSRAM. On s230p a decoder running
@@ -1019,14 +870,18 @@ mod hot_cue_flash {
 #[cfg(feature = "idf-media-load")]
 mod load_event {
     /// Mounted; value is the partition's first LBA.
+    #[cfg(not(feature = "idf-deck-engine"))]
     pub const MOUNTED: u32 = 1;
     /// Catalog published; value is the track count.
     pub const CATALOG: u32 = 2;
     /// Playlist nodes published with that catalog.
     pub const PLAYLISTS: u32 = 3;
-    /// One track's preflight; value is `index << 8 | outcome`.
+    /// One track's preflight; value is `index << 8 | outcome`. Engine builds read
+    /// each track at its load instead, so they send neither this nor `PASS`.
+    #[cfg(not(feature = "idf-deck-engine"))]
     pub const TRACK: u32 = 4;
     /// Pass complete; value is the number of tracks loaded with analysis.
+    #[cfg(not(feature = "idf-deck-engine"))]
     pub const PASS: u32 = 5;
     /// Failure; value is the stage (1 mount, 2 allocation, 3 import, 4 stale).
     pub const FAILED: u32 = 6;
@@ -1043,10 +898,18 @@ mod load_event {
     pub const HOT_CUES_SPARE_ERASED: u32 = 19;
 }
 
+/// The client task with the deck engine: both sticks' catalogs and both decks, for as
+/// long as the task lives (see `sticks`). Returns only when the decks' memory cannot be had.
+#[cfg(feature = "idf-deck-engine")]
+#[unsafe(no_mangle)]
+pub extern "C" fn ruzina_legacy_load_run() -> i32 {
+    sticks::run()
+}
+
 /// Mount, import `export.pdb` and preflight every catalog track, repeatedly.
 /// Track outcomes: 0 analysis loaded, 1 no analysis, 2 source error, 3 stale.
 /// Read-only: the SD owner denies every write command.
-#[cfg(feature = "idf-media-load")]
+#[cfg(all(feature = "idf-media-load", not(feature = "idf-deck-engine")))]
 #[unsafe(no_mangle)]
 pub extern "C" fn ruzina_legacy_load_run() -> i32 {
     #[cfg(feature = "deck-play")]
@@ -1055,8 +918,6 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
     impl Drop for RevokeOnExit {
         fn drop(&mut self) {
             crate::media_signal::revoke();
-            #[cfg(feature = "idf-deck-engine")]
-            crate::deck_resources::GATE.fail();
         }
     }
     #[cfg(feature = "deck-play")]
@@ -1072,21 +933,6 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
         return -1;
     };
     let current = || Port(MEDIA).is_current(binding);
-    #[cfg(feature = "idf-deck-engine")]
-    let prepared = {
-        use crate::deck_resources::{GATE, prepare, prepare_again};
-        report(0, 14, 0); // resource preparation starts, before mount/catalog/UAC
-        // A later session (a stick put back) keeps the rings and takes new producers.
-        let rings = &crate::deck_play::RINGS;
-        let Some(producers) =
-            prepare(&GATE, rings, current).or_else(|| prepare_again(&GATE, rings, current))
-        else {
-            report(0, load_event::FAILED, 2 << 8 | 1);
-            return -7;
-        };
-        report(0, 15, 1); // both rings and permanent producer stores are ready
-        producers
-    };
     let Some(mut client) = filesystem_device(ReadClient::new(Port(MEDIA), binding)) else {
         report(0, load_event::FAILED, 2 << 8 | 2);
         return -7;
@@ -1162,49 +1008,10 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
                     )
                 };
             }
-            // The deck screen's Library, by catalog index.
-            #[cfg(feature = "idf-slint-ui")]
-            crate::deck_view::publish_library(
-                (0..tracks)
-                    .map(|i| {
-                        snapshot.get(i).map_or_else(Default::default, |track| {
-                            crate::deck_view::LibraryRow {
-                                title: track.title.as_str().into(),
-                                artist: track.artist.as_str().into(),
-                                key: track.key.as_str().into(),
-                                bpm_x100: track.bpm_x100,
-                                duration_ms: track.duration_ms,
-                            }
-                        })
-                    })
-                    .collect(),
-            );
         }
         if let Some(playlists) = probe.playlists {
             report(pass, load_event::PLAYLISTS, playlists.nodes);
         }
-        // The deck screen's playlists, with the catalog they were built on.
-        #[cfg(feature = "idf-slint-ui")]
-        if pass == 1
-            && let Some(index) = stage
-                .playlists()
-                .filter(|index| index.publication() == publication && !index.is_empty())
-        {
-            crate::deck_view::publish_shelf(crate::deck_view::Shelf::from_index(index));
-        }
-        // Each track's Rekordbox cues, kept from the pass below for its loads.
-        // Without the memory a load just starts with no Rekordbox cues.
-        #[cfg(feature = "idf-deck-engine")]
-        let source_cues = {
-            let mut banks = alloc::vec::Vec::new();
-            if banks.try_reserve_exact(tracks).is_ok() {
-                banks.resize(
-                    tracks,
-                    ruzina_hot_cues::HotCueBank::empty(ruzina_core::MediaTrackId([0; 16])),
-                );
-            }
-            core::cell::RefCell::new(banks)
-        };
         let published = |candidate: CatalogPublicationId| {
             candidate == publication
                 && stage.current().is_some_and(|snapshot| {
@@ -1262,12 +1069,6 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
                     )
                 };
             }
-            #[cfg(feature = "idf-deck-engine")]
-            if let Ok(prepared) = &prepared
-                && let Some(bank) = source_cues.borrow_mut().get_mut(index)
-            {
-                *bank = prepared.source;
-            }
             Some(match prepared {
                 Ok(prepared) if prepared.publication.is_some() => 0,
                 Ok(_) => 1,
@@ -1306,19 +1107,10 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
         if !current() {
             return -6;
         }
-        #[cfg(feature = "soak-autoplay")]
-        crate::soak_autoplay::publish_catalog(tracks as u32);
         // With deck playback the first pass is the only one: the task then
         // serves selections and decodes deck 1 instead of re-reading the card.
         #[cfg(feature = "idf-deck-play")]
         return serve_decks(
-            |index| {
-                stage.current().and_then(|snapshot| {
-                    snapshot
-                        .get(index as usize)
-                        .map(|t| (t.track_id.0, t.bpm_x100))
-                })
-            },
             (pass, tracks),
             &mut volume,
             &current,
@@ -1329,44 +1121,6 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
                     .and_then(|snapshot| snapshot.get(index as usize).map(|t| t.audio_path))
                     .map(CatalogPath)
             },
-            #[cfg(feature = "idf-deck-engine")]
-            (
-                prepared,
-                |index| source_cues.borrow().get(index as usize).copied(),
-                // The screen's view of a track a deck loaded: its catalog texts and its
-                // analysis, read again because the startup pass keeps none of it.
-                |volume: &mut crate::exfat_fixture::Volume<_>, index: u32| {
-                    use crate::deck_view::LoadedTrack;
-                    let Some(track) = stage
-                        .current()
-                        .and_then(|snapshot| snapshot.get(index as usize).copied())
-                    else {
-                        return LoadedTrack::none();
-                    };
-                    let candidate = CatalogLoadCandidate {
-                        publication,
-                        index: index as u16,
-                        track,
-                    };
-                    let analysis = block_on(Box::pin(preflight(
-                        volume, candidate, pass, &current, &published,
-                    )))
-                    .ok()
-                    .and_then(|prepared| prepared.publication);
-                    LoadedTrack {
-                        index,
-                        title: track.title.as_str().into(),
-                        artist: track.artist.as_str().into(),
-                        key: track.key.as_str().into(),
-                        duration_ms: track.duration_ms,
-                        analysis,
-                        #[cfg(feature = "idf-slint-ui")]
-                        cover: read_cover(volume, track.artwork_path.as_str(), &current),
-                        #[cfg(not(feature = "idf-slint-ui"))]
-                        cover: None,
-                    }
-                },
-            ),
         );
         // SAFETY: task-only cooperative delay between passes.
         #[cfg(not(feature = "idf-deck-play"))]
@@ -1515,82 +1269,30 @@ mod play_event {
 /// After the first pass: serve detail selections and the deck producers
 /// until the lease ends. Deck 1's producer exists from the start; deck 2's
 /// (with `deck-mix`) is allocated at its first Load. Returns only on a lost
-/// lease or allocation failure.
-#[cfg(feature = "idf-deck-play")]
-#[cfg_attr(not(feature = "idf-deck-engine"), allow(unused_variables))]
+/// lease or allocation failure. Engine builds serve the decks from
+/// [`sticks::run`] instead.
+#[cfg(all(feature = "idf-deck-play", not(feature = "idf-deck-engine")))]
 fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<str>>(
-    track: impl Fn(u32) -> Option<([u8; 16], u32)>,
     (pass, tracks): (u32, usize),
     volume: &mut crate::exfat_fixture::Volume<D>,
     current: &C,
     detail: impl Fn(&mut crate::exfat_fixture::Volume<D>, usize) -> Option<u32>,
     path: impl Fn(u32) -> Option<P>,
-    #[cfg(feature = "idf-deck-engine")] (prepared, source_cues, analyse): (
-        [crate::deck_play::Producer<
-            <crate::exfat_fixture::Volume<D> as ruzina_media_fs::AsyncFileSystem>::File,
-        >; 2],
-        impl Fn(u32) -> Option<ruzina_hot_cues::HotCueBank>,
-        impl Fn(&mut crate::exfat_fixture::Volume<D>, u32) -> crate::deck_view::LoadedTrack,
-    ),
 ) -> i32 {
-    use crate::deck_play::{COMMANDS, DECKS, Event, RINGS, SourceFiles};
-    #[cfg(not(feature = "idf-deck-engine"))]
-    use crate::deck_play::{Producer, attach_ring};
+    use crate::deck_play::{COMMANDS, DECKS, Event, Producer, RINGS, SourceFiles, attach_ring};
     use core::sync::atomic::Ordering;
     // SAFETY: diagnostic telemetry passes three u32 POD values only.
     let report = |event, value| unsafe { ruzina_bridge_load_report(pass, event, value) };
-    #[cfg(not(feature = "idf-deck-engine"))]
     if !attach_ring(0) {
         report(load_event::FAILED, 2 << 8 | 1);
         return -7;
     }
-    #[cfg(not(feature = "idf-deck-engine"))]
     let mut producers: [Option<Producer<_>>; 2] = [Some(Producer::new()), None];
-    #[cfg(feature = "idf-deck-engine")]
-    let mut producers = prepared.map(Some);
-    #[cfg(feature = "idf-deck-engine")]
-    let mut pending_results = [None; 2];
-    #[cfg(feature = "idf-deck-engine")]
-    let mut pending_seeks = [None; 2];
-    #[cfg(feature = "idf-deck-engine")]
-    let mut sources = [None; 2];
-    #[cfg(feature = "idf-deck-engine")]
-    let mut active_loads = [None; 2];
-    #[cfg(feature = "idf-deck-engine")]
-    let mut active_seeks = [None; 2];
-    // Tracks a deck loaded, for the screen: catalog index and whether it is ready.
-    #[cfg(feature = "idf-deck-engine")]
-    let mut screen_tracks: [Option<(u32, bool)>; 2] = [None; 2];
-    #[cfg(feature = "idf-deck-engine")]
-    let lease = with_state(MEDIA, |s| s.as_ref().unwrap().binding.lease);
-    // A lease the deck engine never took, from a session before, gives way to this one.
-    #[cfg(feature = "idf-deck-engine")]
-    {
-        let _ = crate::deck_transport::MEDIA[MEDIA].take();
-        let _ = crate::deck_transport::MEDIA[MEDIA].put(lease);
-    }
-    // The journal takes banks again in each media session, even after one failed.
-    #[cfg(feature = "idf-deck-engine")]
-    let mut hot_cues = Some(hot_cue_flash::store());
-    #[cfg(feature = "idf-deck-engine")]
-    crate::deck_transport::HOT_CUE_STORE_UP.store(true, Ordering::Release);
-    // USB audio fills as last seen, and when they last moved; whether spare journal
-    // sectors may still hold data.
-    #[cfg(feature = "idf-deck-engine")]
-    let (mut audio_fills, mut audio_seen_us, mut spares_left) = (u32::MAX, 0u64, true);
-    // USB 2's catalog, read between decode turns; its reader outlives this session.
-    #[cfg(feature = "idf-deck-engine")]
-    // SAFETY: `serve_decks` runs only on the client task, one session at a time.
-    let usb_2 = unsafe { second_source::client_usb_2() };
     let mut deck_two_first = false;
     let mut detail_deferred = false;
     let mut last_turn_us = 0u64;
     let mut maximum_gap_us = 0u64;
     let mut turns = 0u32;
-    #[cfg(feature = "producer-profile")]
-    let mut last_profile_publish = 0u64;
-    #[cfg(feature = "producer-profile")]
-    let (mut owner_profile, mut owner_end) = (crate::producer_profile::Stats::default(), 0u64);
     loop {
         let now = VolumeFiles {
             volume: &mut *volume,
@@ -1602,8 +1304,6 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
         }
         last_turn_us = now;
         turns = turns.wrapping_add(1);
-        #[cfg(feature = "producer-profile")]
-        let mut poll_wall = 0u64;
         let playing = crate::media_signal::playing();
         if playing.into_iter().any(|p| p) && LOAD_DETAIL_OWED.load(Ordering::Acquire) {
             if !detail_deferred {
@@ -1618,64 +1318,6 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
                 return -6;
             }
         }
-        // Flash stalls everything running from it, the USB audio task included,
-        // so a bank waits until no deck plays.
-        #[cfg(feature = "idf-deck-engine")]
-        if !playing.into_iter().any(|p| p)
-            && let Some(bank) = crate::deck_transport::HOT_CUE_SAVES.take()
-        {
-            use ruzina_hot_cues::HotCueStore;
-            let saved = hot_cues.as_mut().map(|store| store.save(&bank).is_ok());
-            let took = VolumeFiles {
-                volume: &mut *volume,
-                current,
-            }
-            .now_us()
-            .saturating_sub(now);
-            // A rotation may have left a spare with data.
-            spares_left = true;
-            match saved {
-                Some(true) => report(load_event::HOT_CUES_SAVED, took as u32),
-                Some(false) => {
-                    hot_cues = None;
-                    crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
-                    report(load_event::HOT_CUES_FAILED, 2);
-                }
-                None => {}
-            }
-            // The engine keeps a bank flash did not take, for the next session.
-            crate::deck_transport::hot_cue_save_done(saved == Some(true));
-        }
-        // Erasing a flash sector stalls everything running from flash and PSRAM for
-        // tens of milliseconds, the USB audio fill included. With no audio flowing
-        // (no controller yet, or it is unplugged), the journal erases one spare sector
-        // ahead of time per turn, so that later saves need no erase.
-        #[cfg(feature = "idf-deck-engine")]
-        {
-            let fills = crate::controller_audio::FILLS.load(Ordering::Relaxed);
-            if fills != audio_fills {
-                audio_fills = fills;
-                audio_seen_us = now;
-            } else if spares_left && now.saturating_sub(audio_seen_us) >= AUDIO_IDLE_US {
-                use ruzina_hot_cues::journal::HotCueJournalError;
-                let clock = |volume: &mut _| VolumeFiles { volume, current }.now_us();
-                let started = clock(&mut *volume);
-                let erased = hot_cues
-                    .as_mut()
-                    .map(|store| store.backend_mut().erase_spare());
-                let took = clock(&mut *volume).saturating_sub(started);
-                match erased {
-                    Some(Ok(Some(_))) => report(load_event::HOT_CUES_SPARE_ERASED, took as u32),
-                    Some(Ok(None)) | None => spares_left = false,
-                    Some(Err(HotCueJournalError::Flash(()) | HotCueJournalError::OutOfBounds)) => {
-                        hot_cues = None;
-                        crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
-                        report(load_event::HOT_CUES_FAILED, 3);
-                    }
-                    Some(Err(_)) => spares_left = false,
-                }
-            }
-        }
         let mut busy = false;
         // One poll per deck per turn, starting with the other deck each
         // turn, so neither ring waits behind the other's reads.
@@ -1686,55 +1328,12 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
             deck_two_first,
         );
         for deck in order.into_iter().filter(|&deck| deck < DECKS) {
-            #[cfg(feature = "idf-deck-engine")]
-            for (screen_deck, pending) in screen_tracks.iter_mut().enumerate() {
-                if let Some((index, ready)) = pending.take() {
-                    let loaded = if ready {
-                        analyse(volume, index)
-                    } else {
-                        crate::deck_view::LoadedTrack::none()
-                    };
-                    crate::deck_view::publish_track(screen_deck, alloc::boxed::Box::new(loaded));
-                }
-            }
-            #[cfg(feature = "idf-deck-engine")]
-            if let Some(result) = pending_results[deck].take() {
-                if let Err(result) = crate::deck_transport::LOAD_RESULTS[deck].put(result) {
-                    pending_results[deck] = Some(result);
-                }
-                continue;
-            }
-            #[cfg(feature = "idf-deck-engine")]
-            if let Some(result) = pending_seeks[deck].take() {
-                if let Err(result) = crate::deck_transport::SEEK_RESULTS[deck].put(result) {
-                    pending_seeks[deck] = Some(result);
-                }
-                continue;
-            }
-            #[cfg(feature = "idf-deck-engine")]
-            let request = if active_loads[deck].is_none() && active_seeks[deck].is_none() {
-                crate::deck_transport::LOAD_REQUESTS[deck].take()
-            } else {
-                None
-            };
-            #[cfg(feature = "idf-deck-engine")]
-            let needs_producer = request.is_some();
-            #[cfg(not(feature = "idf-deck-engine"))]
-            let needs_producer = COMMANDS[deck].pending_load();
-            if producers[deck].is_none() && needs_producer {
-                #[cfg(feature = "idf-deck-engine")]
-                {
+            if producers[deck].is_none() && COMMANDS[deck].pending_load() {
+                if !attach_ring(deck) {
                     report(load_event::FAILED, 2 << 8 | 1);
                     return -7;
                 }
-                #[cfg(not(feature = "idf-deck-engine"))]
-                {
-                    if !attach_ring(deck) {
-                        report(load_event::FAILED, 2 << 8 | 1);
-                        return -7;
-                    }
-                    producers[deck] = Some(Producer::new());
-                }
+                producers[deck] = Some(Producer::new());
             }
             let Some(producer) = producers[deck].as_mut() else {
                 continue;
@@ -1746,100 +1345,7 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
                 volume: &mut *volume,
                 current,
             };
-            #[cfg(feature = "producer-profile")]
-            let (poll_start, poll_head) = (files.now_us(), RINGS[deck].profile_head());
-            #[cfg(not(feature = "idf-deck-engine"))]
             let (worked, event) = producer.poll(&mut files, &RINGS[deck], &COMMANDS[deck], &path);
-            #[cfg(feature = "idf-deck-engine")]
-            let (worked, event) = if let Some(request) = request {
-                let selected_path = path(request.index);
-                if !current() {
-                    return -6;
-                }
-                match crate::deck_transport::begin_load(
-                    deck,
-                    request,
-                    lease,
-                    producer,
-                    &mut files,
-                    selected_path.as_ref().map(AsRef::as_ref),
-                ) {
-                    Ok(event) => {
-                        active_loads[deck] = Some(request);
-                        (true, event)
-                    }
-                    Err(()) => (false, None),
-                }
-            } else if active_loads[deck].is_none() && active_seeks[deck].is_none() {
-                if let Some(request) = crate::deck_transport::SEEK_REQUESTS[deck].take() {
-                    if sources[deck] != Some(request.source) {
-                        pending_seeks[deck] = Some(crate::deck_transport::SeekResult {
-                            request,
-                            outcome: crate::deck_transport::SeekOutcome::Cancelled,
-                            epoch: RINGS[deck].epoch(),
-                            position_ms: 0,
-                        });
-                        (true, None)
-                    } else {
-                        active_seeks[deck] = Some(request);
-                        (
-                            true,
-                            producer.begin_seek(&mut files, &RINGS[deck], request.target_ms),
-                        )
-                    }
-                } else {
-                    producer.poll(&mut files, &RINGS[deck], &COMMANDS[deck], &path)
-                }
-            } else {
-                producer.poll(&mut files, &RINGS[deck], &COMMANDS[deck], &path)
-            };
-            #[cfg(feature = "idf-deck-engine")]
-            if let Some(Event::Ready { .. } | Event::Failed { .. }) = event
-                && let Some(request) = active_loads[deck].take()
-            {
-                let ready = matches!(event, Some(Event::Ready { .. }));
-                sources[deck] = ready.then_some(request);
-                let (track_id, bpm_x100) = track(request.index).unwrap_or(([0; 16], 0));
-                let id = ruzina_core::MediaTrackId(track_id);
-                let persisted_cues = if ready {
-                    use ruzina_hot_cues::HotCueStore;
-                    match hot_cues.as_mut().map(|store| store.load(id)) {
-                        Some(Ok(bank)) => bank,
-                        Some(Err(_)) => {
-                            hot_cues = None;
-                            crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
-                            report(load_event::HOT_CUES_FAILED, 1);
-                            None
-                        }
-                        None => None,
-                    }
-                } else {
-                    None
-                };
-                pending_results[deck] = Some(crate::deck_transport::LoadResult {
-                    request,
-                    ready,
-                    track_id,
-                    bpm_x100,
-                    source_cues: source_cues(request.index)
-                        .unwrap_or(ruzina_hot_cues::HotCueBank::empty(id)),
-                    persisted_cues,
-                });
-                // Read once the deck's file handles are done with the volume.
-                screen_tracks[deck] = Some((request.index, ready));
-            }
-            #[cfg(feature = "idf-deck-engine")]
-            if let Some(Event::Seeked { ok, .. }) = event
-                && let Some(request) = active_seeks[deck].take()
-            {
-                pending_seeks[deck] = Some(crate::deck_transport::seek_result(deck, request, ok));
-            }
-            #[cfg(feature = "producer-profile")]
-            {
-                let poll_end = files.now_us();
-                producer.profile_poll(&RINGS[deck], poll_start, poll_end, worked, poll_head);
-                poll_wall = poll_wall.saturating_add(poll_end.saturating_sub(poll_start));
-            }
             busy |= worked;
             let tag = (deck as u32) << 24;
             match event {
@@ -1866,32 +1372,6 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
             }
         }
         deck_two_first = !deck_two_first;
-        #[cfg(feature = "idf-deck-engine")]
-        usb_2.turn(&report);
-        #[cfg(feature = "producer-profile")]
-        if now.saturating_sub(last_profile_publish) >= 1_000_000 {
-            let published_at = VolumeFiles {
-                volume: &mut *volume,
-                current,
-            }
-            .now_us();
-            for (deck, producer) in producers.iter().enumerate() {
-                if let Some(producer) = producer {
-                    producer.profile_publish(
-                        deck,
-                        &RINGS[deck],
-                        published_at,
-                        playing[deck],
-                        crate::media_signal::pitch()[deck],
-                    );
-                }
-            }
-            let mut owner_words = owner_profile.words();
-            owner_words[2] = owner_end as u32;
-            owner_words[3] = (owner_end >> 32) as u32;
-            crate::producer_profile::publish(2, owner_words);
-            last_profile_publish = now;
-        }
         if turns.is_multiple_of(1024) {
             report(13, maximum_gap_us.min(u64::from(u32::MAX)) as u32);
         }
@@ -1902,15 +1382,6 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
         if !busy {
             // SAFETY: dedicated task only; one tick while the rings are full.
             unsafe { ruzina_bridge_fixture_yield() };
-        }
-        #[cfg(feature = "producer-profile")]
-        {
-            owner_end = VolumeFiles {
-                volume: &mut *volume,
-                current,
-            }
-            .now_us();
-            owner_profile.owner_turn(now, owner_end, poll_wall);
         }
     }
 }

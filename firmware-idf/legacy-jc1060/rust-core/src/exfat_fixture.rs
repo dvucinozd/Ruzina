@@ -83,7 +83,17 @@ pub async fn mount<'a, D: OwnedBlockDevice<Buffer = [u8; 512]>>(
     lease: MediaLease,
     is_current: &impl Fn() -> bool,
 ) -> Result<Volume<ReadBorrow<'a, D>>, Error> {
-    let mut device = ReadBorrow(device);
+    mount_owned(ReadBorrow(device), lease, is_current).await
+}
+
+/// [`mount`] of a device the volume keeps: a volume that outlives the borrow, one per
+/// stick. A pending ticket goes with the volume, so its queue is drained before the
+/// stick's next session (the bridge forgets stale completions when it opens one).
+pub async fn mount_owned<D: OwnedBlockDevice<Buffer = [u8; 512]>>(
+    mut device: D,
+    lease: MediaLease,
+    is_current: &impl Fn() -> bool,
+) -> Result<Volume<D>, Error> {
     let mut buffer = sector(&mut device, 0, [0; 512], is_current).await?;
     let mut layout = PartitionLayout::new();
     match scan_mbr_or_superfloppy(&buffer, &mut layout) {
