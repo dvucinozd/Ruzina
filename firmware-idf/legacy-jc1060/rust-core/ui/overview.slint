@@ -152,7 +152,9 @@ component DeckInfo inherits Rectangle {
         font-size: 26px;
         vertical-alignment: center;
     }
-    Text { x: 176px; height: 34px; text: root.bpm; color: #e64c0c; font-size: 26px; vertical-alignment: center; }
+    // The tempo ends where its label starts, 4 px before it, whatever its width (the
+    // owner asked, 2026-12-06).
+    Text { x: 150px; width: 110px; height: 34px; text: root.bpm; color: #00e0ff; font-size: 26px; horizontal-alignment: right; vertical-alignment: center; }
     Text { height: 15px; x: 264px; y: 17px; text: "BPM"; color: #a3958e; font-size: 10px; }
     Rectangle {
         x: 300px;
@@ -1201,7 +1203,6 @@ export component Overview inherits Window {
     // The screensaver's saying, 0 to 2: it changes every minute.
     in property <int> cover-quote;
     // How far the other deck's beat is ahead of the master's ("+12 ms"), or a dash.
-    in property <string> phase: "—";
 
     // Deck 0 or 1: PLAY pressed, CUE down or up.
     callback play(int);
@@ -1298,18 +1299,8 @@ export component Overview inherits Window {
     // Rust draws here: the two waveforms.
     Rectangle { visible: root.active-tab == 0; x: 129px; y: 8px; width: 814px; height: 200px; background: #000000; }
     Rectangle { visible: root.active-tab == 0; x: 129px; y: 232px; width: 814px; height: 200px; background: #000000; }
-    // Between the lanes: the phase strip, which Rust draws, and its offset. At 24 px there
-    // is room for one line: the offset alone.
-    Rectangle {
-        visible: root.active-tab == 0;
-        x: 52px;
-        y: 208px;
-        width: 74px;
-        height: 24px;
-        border-radius: 3px;
-        background: #202020;
-        Text { height: 21px; y: 3px; width: parent.width; text: root.phase; color: root.phase == "—" ? #574b45 : #ffd600; font-size: 14px; horizontal-alignment: center; }
-    }
+    // Between the lanes: the phase strip, which Rust draws (no offset label since
+    // 2026-12-06, the owner's choice).
     Rectangle { visible: root.active-tab == 0; x: 129px; y: 208px; width: 814px; height: 24px; background: #202020; }
 
     FxPanel {
@@ -1419,16 +1410,19 @@ export component Overview inherits Window {
         height: root.active-tab == 0 ? 156px : 116px;
         border-radius: 3px;
         border-width: 1px;
-        border-color: #38251e;
+        // The outline in its deck's colour (the owner's choice, 2026-12-06).
+        border-color: deck == 0 ? #e64c0c : #00e5ff;
         background: #000000;
         Rectangle { x: 7px; y: 8px; width: 6px; height: 22px; background: deck == 0 ? #e64c0c : #00e5ff; }
+        // With no track the title's place says so, as the Hot Cues page does.
+        property <bool> empty: status == "EMPTY";
         Text {
             x: 21px;
             y: 6px;
             width: 352px;
             height: 26px;
-            text: deck == 0 ? root.title-1 : root.title-2;
-            color: #f5f0ed;
+            text: empty ? "NO TRACK" : deck == 0 ? root.title-1 : root.title-2;
+            color: empty ? #a3958e : #f5f0ed;
             font-size: 18px;
             overflow: elide;
             vertical-alignment: center;
@@ -1445,9 +1439,9 @@ export component Overview inherits Window {
             tint: #00ff66;
         }
         if status != "": Tag {
-            x: 379px;
+            x: 371px;
             y: 8px;
-            width: 46px;
+            width: 54px;
             text: status;
             tint: status == "SYNC" ? (deck == 0 ? #e64c0c : #00e5ff) : status == "LOOP" ? #ff7700 : #574b45;
         }
