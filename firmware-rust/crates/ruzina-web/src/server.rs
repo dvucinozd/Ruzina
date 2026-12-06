@@ -99,11 +99,14 @@ pub trait WebBackend {
     /// `track` is the export track id listed from catalog `revision`
     /// (see [`crate::status::resolve_load`]).
     fn load(&mut self, deck: DeckId, track: u32, revision: u32) -> LoadOutcome;
-    /// A load from USB 2, which has no listing yet: `track` is its catalog index plus
-    /// one. A backend with one stick finds nothing there.
-    fn load_from_stick_2(&mut self, deck: DeckId, track: u32) -> LoadOutcome {
-        let _ = (deck, track);
-        LoadOutcome::NotFound
+    /// A load from stick `stick` (1 or 2), `track` and `revision` as for [`Self::load`]
+    /// but from that stick's listing. A backend with one stick finds nothing on USB 2.
+    fn load_from(&mut self, deck: DeckId, stick: u8, track: u32, revision: u32) -> LoadOutcome {
+        if stick == 1 {
+            self.load(deck, track, revision)
+        } else {
+            LoadOutcome::NotFound
+        }
     }
     /// Known length of the loaded track, for seek clamping.
     fn duration_ms(&self, deck: DeckId) -> Option<u32>;
@@ -112,6 +115,23 @@ pub trait WebBackend {
     fn library(&self) -> Option<(u32, usize)>;
     /// Row `index` of that same catalog.
     fn library_row(&self, index: usize) -> Option<LibraryRow<'_>>;
+    /// Stick `stick`'s (1 or 2) listing, as [`Self::library`] is USB 1's. A backend with
+    /// one stick lists nothing on USB 2.
+    fn library_of(&self, stick: u8) -> Option<(u32, usize)> {
+        if stick == 1 { self.library() } else { None }
+    }
+    /// Row `index` of stick `stick`'s listing.
+    fn library_row_of(&self, stick: u8, index: usize) -> Option<LibraryRow<'_>> {
+        if stick == 1 {
+            self.library_row(index)
+        } else {
+            None
+        }
+    }
+    /// The stick (1 or 2) each deck's track came from; USB 1 for a backend with one.
+    fn deck_sticks(&self) -> [u8; 2] {
+        [1, 1]
+    }
     /// The loaded track's `track_key` and its overview, one byte per column (0 silent,
     /// 255 full scale); `None` while the deck has no track or no overview.
     fn wave(&self, _deck: DeckId) -> Option<(u32, &[u8])> {
@@ -453,11 +473,16 @@ impl WebServer {
         backend: &mut B,
         out: &mut [u8],
     ) -> Result<usize, response::Overflow> {
+        let revision_2 = backend.library_of(2).map(|(revision, _)| revision);
+        let sticks = backend.deck_sticks();
         let parts = backend.status();
         let snapshot = StatusSnapshot {
-            stamp: self.sequencer.stamp(parts.catalog, parts.load_generations),
+            stamp: self
+                .sequencer
+                .stamp(parts.catalog, revision_2, parts.load_generations),
             name: parts.name,
             decks: parts.decks,
+            sticks,
             mixer: parts.mixer,
         };
         json_response(out, |body| json::write_status(&snapshot, body))
@@ -533,16 +558,10 @@ impl WebServer {
             }
             RemoteCommand::Load {
                 deck,
-                stick: 2,
-                track,
-                ..
-            } => load_outcome(backend.load_from_stick_2(deck, track)),
-            RemoteCommand::Load {
-                deck,
+                stick,
                 track,
                 revision,
-                ..
-            } => load_outcome(backend.load(deck, track, revision)),
+            } => load_outcome(backend.load_from(deck, stick, track, revision)),
         }
     }
 }
@@ -582,12 +601,27 @@ fn asset(asset: assets::Asset, out: &mut [u8]) -> Result<usize, response::Overfl
     response::write_response(&response, out)
 }
 
-/// `GET /api/library?offset=N`: one page of one catalog revision.
+/// A request's stick (`source=`): 1 when absent, 1 or 2, otherwise `None`.
+fn stick(request: &Request<'_>) -> Option<u8> {
+    match parse::query_value(request.query, "source") {
+        None if !request.query.contains("source") => Some(1),
+        Some("1") => Some(1),
+        Some("2") => Some(2),
+        _ => None,
+    }
+}
+
+/// `GET /api/library?source=S&offset=N`: one page of one stick's catalog revision (USB 1
+/// without `source`).
 fn library<B: WebBackend>(
     request: &Request<'_>,
     backend: &mut B,
     out: &mut [u8],
 ) -> Result<usize, response::Overflow> {
+    let Some(stick) = stick(request) else {
+        let refusal = Response::text(HttpStatus::BadRequest, "Source must be 1 or 2");
+        return response::write_response(&refusal, out);
+    };
     let offset = match parse::query_value(request.query, "offset") {
         None if !request.query.contains("offset") => 0,
         value => match value.and_then(parse::parse_u32) {
@@ -598,14 +632,14 @@ fn library<B: WebBackend>(
             }
         },
     };
-    let Some((revision, total)) = backend.library() else {
+    let Some((revision, total)) = backend.library_of(stick) else {
         let refusal = Response::text(
             HttpStatus::ServiceUnavailable,
             "Library snapshot unavailable",
         );
         return response::write_response(&refusal, out);
     };
-    let rows = (offset..total).map_while(|index| backend.library_row(index));
+    let rows = (offset..total).map_while(|index| backend.library_row_of(stick, index));
     json_response(out, |body| {
         json::write_library_page(revision, total, offset, rows, body)
     })
@@ -630,7 +664,8 @@ fn wave<B: WebBackend>(
     json_response(out, |body| json::write_wave(track_key, peaks, body))
 }
 
-/// `POST /api/load?track_key=&generation=&deck=` (M2.5 names).
+/// `POST /api/load?track_key=&generation=&deck=` (M2.5 names), and `source=` for the
+/// stick it was listed from (USB 1 without it).
 fn load<B: WebBackend>(request: &Request<'_>, backend: &mut B) -> (HttpStatus, &'static str) {
     let value = |key| parse::query_value(request.query, key).and_then(parse::parse_u32);
     let deck = match value("deck") {
@@ -642,9 +677,10 @@ fn load<B: WebBackend>(request: &Request<'_>, backend: &mut B) -> (HttpStatus, &
         value("track_key").filter(|key| *key != 0),
         value("generation"),
         deck,
+        stick(request),
     ) {
-        (Some(track), Some(revision), Some(deck)) => {
-            load_outcome(backend.load(deck, track, revision))
+        (Some(track), Some(revision), Some(deck), Some(stick)) => {
+            load_outcome(backend.load_from(deck, stick, track, revision))
         }
         _ => (HttpStatus::BadRequest, "Invalid track identity or deck"),
     }

@@ -179,14 +179,17 @@ them. The owner's listening checks are separate, shorter runs. The
            2. Done in #211: the client task (`idf_media_bridge/sticks.rs`): one task for
               both sticks and both decks for its whole life. Each stick's session starts
               once its catalog is in; a track's cues and screen view are read at its load,
-              not in a pass at boot. Until step 5, `source=2` on the Web Remote's
-              `action=load` loads USB 2's catalog index plus one.
-     4. The screen's Library: USB 1 / USB 2, as on a CDJ, with each stick's playlists.
+              not in a pass at boot.
+     4. Done in #212: the screen's Library: USB 1 / USB 2, as on a CDJ, with each stick's playlists.
         USB 1 and USB 2 sit under PLAYLIST; the Library shows one stick's tracks and
         playlists, and LOAD on the controller or the page loads from it. A stick that is
         not in is grey; one pulled out shows MEDIA REMOVED. The C display, the soak DJ,
         the Settings page's track count and the Web Remote stay on USB 1.
-     5. The Web Remote: the source in its library, status and loads.
+     5. The Web Remote: the source in its library, status and loads. Each stick has its
+        own listing and revision (`/api/library?source=2`, `library_revisions` in the
+        status), a load names its stick (`source=2` with that stick's revision), and each
+        deck reports the stick its track came from. The page has a USB 1 / USB 2 switch
+        above the search. A stick pulled out takes only its own listing away.
      6. On the board: one stick pulled out while the other plays.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
 - **Other controllers on hardware:**

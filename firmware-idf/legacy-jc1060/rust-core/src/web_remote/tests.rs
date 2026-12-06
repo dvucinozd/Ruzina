@@ -400,6 +400,80 @@ fn a_catalog_goes_from_the_page_with_its_media() {
     crate::media_signal::reset();
 }
 
+/// USB 2's library revision the status reports, if it has one.
+fn revision_2() -> Option<u32> {
+    let status = get("/api/status");
+    let at = status
+        .find("\"library_revisions\":[")
+        .expect("revisions field")
+        + 21;
+    let second = status[at..].split(']').next()?.split(',').nth(1)?;
+    second.parse().ok()
+}
+
+#[test]
+fn each_stick_has_its_own_list_revision_and_loads() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::media_signal::reset();
+    let row = |title: &str| deck_view::LibraryRow {
+        title: title.into(),
+        ..deck_view::LibraryRow::default()
+    };
+    deck_view::publish_library(0, std::vec![row("One A"), row("One B")]);
+    deck_view::publish_library(1, std::vec![row("Two A"), row("Two B"), row("Two C")]);
+    let usb_1 = revision();
+    let usb_2 = revision_2().expect("USB 2 listed");
+    let listed = get("/api/library?source=2");
+    assert!(listed.contains("\"total\":3"), "{listed}");
+    assert!(listed.contains("\"Two C\""), "{listed}");
+    assert!(!listed.contains("\"One A\""), "{listed}");
+    assert!(
+        get("/api/library").contains("\"One A\""),
+        "USB 1 without source"
+    );
+    // A load names USB 2's listing; the USB task gets the stick with it.
+    let answer = std::rc::Rc::new(core::cell::Cell::new(DONE));
+    let taken = usb_task(answer);
+    let load_2 = |track: u32, generation: u32| {
+        handle(&std::format!(
+            "POST /api/load?track_key={track}&generation={generation}&deck=2&source=2 HTTP/1.1\r\nHost: 192.168.4.1\r\nOrigin: http://192.168.4.1\r\nX-DDJ-Control: 1\r\nContent-Length: 0\r\n\r\n"
+        ))
+    };
+    let loaded = load_2(3, usb_2);
+    assert!(loaded.starts_with("HTTP/1.1 200"), "{loaded}");
+    assert_eq!(*taken.borrow(), [('l', 1, [3, usb_2, 1])]);
+    // USB 1's revision is not USB 2's, and USB 2 has no fourth track.
+    if usb_1 != usb_2 {
+        assert!(load_2(1, usb_1).starts_with("HTTP/1.1 409"));
+    }
+    assert!(load_2(4, usb_2).starts_with("HTTP/1.1 404"));
+    assert_eq!(taken.borrow().len(), 1);
+    // A deck's track from USB 2 says so in the status.
+    let mut track = deck_view::LoadedTrack::none();
+    track.index = 2;
+    track.stick = 1;
+    deck_view::publish_track(1, Box::new(track));
+    deck_view::LIVE[1].store(deck_view::DeckSnapshot {
+        flags: deck_view::LOADED,
+        ..deck_view::DeckSnapshot::default()
+    });
+    let status = get("/api/status");
+    assert!(status.contains("\"track_key\":3,\"source\":2}"), "{status}");
+    // USB 2 comes out: its list goes, USB 1's stays.
+    crate::media_signal::revoke_source(1);
+    assert_eq!(revision_2(), None);
+    assert!(get("/api/library?source=2").starts_with("HTTP/1.1 503"));
+    assert_eq!(revision(), usb_1);
+    no_usb_task();
+    assert!(load_2(3, usb_2).starts_with("HTTP/1.1 404"));
+    deck_view::LIVE[1].store(deck_view::DeckSnapshot::default());
+    deck_view::publish_track(1, Box::new(deck_view::LoadedTrack::none()));
+    crate::media_signal::reset();
+    for stick in 0..deck_view::STICKS {
+        deck_view::publish_library(stick, std::vec::Vec::new());
+    }
+}
+
 #[test]
 fn the_status_shows_the_loaded_tracks_title_and_duration() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
