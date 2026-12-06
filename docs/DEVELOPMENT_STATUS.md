@@ -173,9 +173,14 @@ them. The owner's listening checks are separate, shorter runs. The
         2. Done in #209: a mount and a Rekordbox catalog for USB 2, read while the decks
            play (189 tracks in 0.7 s on s267, 0/0 underruns with a deck playing).
         3. Each deck decodes from its own track's stick, and a stick pulled out stops
-           only the decks playing from it. In two parts: the engine first (a session
-           per stick, a load names its stick, a stick gone stops only its decks), then
-           the client task (it runs while any stick is in, each deck reads its own).
+           only the decks playing from it. In two parts:
+           1. Done in #210: the engine (a session per stick, a load names its stick, a
+              stick gone stops only its decks).
+           2. The client task (`idf_media_bridge/sticks.rs`): one task for both sticks
+              and both decks for its whole life. Each stick's session starts once its
+              catalog is in; a track's cues and screen view are read at its load, not in
+              a pass at boot. Until step 5, `source=2` on the Web Remote's
+              `action=load` loads USB 2's catalog index plus one.
      4. The screen's Library: USB 1 / USB 2, as on a CDJ, with each stick's playlists.
      5. The Web Remote: the source in its library, status and loads.
      6. On the board: one stick pulled out while the other plays.

@@ -99,6 +99,12 @@ pub trait WebBackend {
     /// `track` is the export track id listed from catalog `revision`
     /// (see [`crate::status::resolve_load`]).
     fn load(&mut self, deck: DeckId, track: u32, revision: u32) -> LoadOutcome;
+    /// A load from USB 2, which has no listing yet: `track` is its catalog index plus
+    /// one. A backend with one stick finds nothing there.
+    fn load_from_stick_2(&mut self, deck: DeckId, track: u32) -> LoadOutcome {
+        let _ = (deck, track);
+        LoadOutcome::NotFound
+    }
     /// Known length of the loaded track, for seek clamping.
     fn duration_ms(&self, deck: DeckId) -> Option<u32>;
     /// The listed catalog's revision and row count, or `None` while there is
@@ -527,8 +533,15 @@ impl WebServer {
             }
             RemoteCommand::Load {
                 deck,
+                stick: 2,
+                track,
+                ..
+            } => load_outcome(backend.load_from_stick_2(deck, track)),
+            RemoteCommand::Load {
+                deck,
                 track,
                 revision,
+                ..
             } => load_outcome(backend.load(deck, track, revision)),
         }
     }

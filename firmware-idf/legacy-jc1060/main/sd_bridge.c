@@ -57,17 +57,22 @@ static portMUX_TYPE bridge_mux = portMUX_INITIALIZER_UNLOCKED;
 /* Each source's owner task, set before its first medium is ready (and so before any
  * request can name it). */
 static TaskHandle_t worker_task[MEDIA_SOURCES], client_task;
-/* The client stopped: source 0's session ends. */
+/* The client stopped: source 0's session ends. With the deck engine the client reads
+ * both sticks for its whole life, and never asks this. */
 static atomic_bool stop_requested;
 #if !CONFIG_RUZINA_MEDIA_USB_STICK
 static esp_err_t (*host_transaction)(int, sdmmc_command_t *);
 #endif
 static uint32_t denied_commands;
-#if CONFIG_RUZINA_MEDIA_USB_STICK
+#if CONFIG_RUZINA_MEDIA_USB_STICK && !CONFIG_RUZINA_DECK_ENGINE
 /* A stick put back in USB 1: its owner starts each media session after the first on the
  * client, which waits here once its last one has stopped. */
 static StaticSemaphore_t session_storage;
 static SemaphoreHandle_t session_ready;
+#endif
+#if CONFIG_RUZINA_MEDIA_USB_STICK || CONFIG_RUZINA_DECK_ENGINE
+/* The client task exists (bridge_mux guards it with the deck engine, where either
+ * stick's owner may start it). */
 static bool client_started;
 #endif
 
@@ -141,7 +146,12 @@ void ruzina_bridge_notify_worker(uint32_t source)
 {
     if(source<MEDIA_SOURCES && worker_task[source]) xTaskNotifyGive(worker_task[source]);
 }
-void ruzina_bridge_notify_client(void) { xTaskNotifyGive(client_task); }
+void ruzina_bridge_notify_client(void)
+{
+    /* A stick's owner may wake the client before it has registered: it then finds the
+     * stick on its first turn. */
+    if(client_task) xTaskNotifyGive(client_task);
+}
 void ruzina_bridge_wait_client(void)
 {
     ACTIVITY(UAC_ACTIVITY_DECODER, false);
@@ -294,6 +304,15 @@ static void client(void *unused)
 #else
         int32_t result=ruzina_legacy_bridge_run();
 #endif
+#if CONFIG_RUZINA_DECK_ENGINE
+        /* The engine's run serves both sticks for the task's life and returns only when the
+         * decks' memory cannot be had. The sticks stay with their owners, which serve any
+         * read still queued. */
+        printf("rust_sd_client=STOPPED result=%" PRId32 " pending_drain=OWNER\n",result);
+        fflush(stdout);
+        LOAD_NOTE("Load stopped");
+        vTaskSuspend(NULL);
+#else
         (void)ruzina_legacy_bridge_invalidate(MEDIA_SOURCE);
         atomic_store_explicit(&stop_requested,true,memory_order_release);
         ruzina_bridge_notify_worker(MEDIA_SOURCE);
@@ -306,11 +325,13 @@ static void client(void *unused)
 #else
         vTaskSuspend(NULL);
 #endif
+#endif
     }
 }
 
 /* The client task, which reads source 0: started with the first medium there and handed
- * each one after it (a stick put back in USB 1). */
+ * each one after it (a stick put back in USB 1). With the deck engine it reads both
+ * sticks: whichever is ready first starts it, and each one after wakes it. */
 static esp_err_t start_client(void)
 {
 #if CONFIG_RUZINA_SD_RUST_LOAD
@@ -331,6 +352,23 @@ static esp_err_t start_client(void)
 #else
     const uint32_t client_stack=16384;
 #endif
+#if CONFIG_RUZINA_DECK_ENGINE
+    portENTER_CRITICAL(&bridge_mux);
+    const bool started=client_started;
+    client_started=true;
+    portEXIT_CRITICAL(&bridge_mux);
+    if(started) {
+        ruzina_bridge_notify_client();
+        return ESP_OK;
+    }
+    if(xTaskCreatePinnedToCore(client,"sd_rust_client",client_stack,NULL,3,NULL,1)!=pdPASS) {
+        portENTER_CRITICAL(&bridge_mux);
+        client_started=false;
+        portEXIT_CRITICAL(&bridge_mux);
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+#else
 #if CONFIG_RUZINA_MEDIA_USB_STICK
     if(client_started) {
         xSemaphoreGive(session_ready);
@@ -342,6 +380,7 @@ static esp_err_t start_client(void)
     client_started=true;
 #endif
     return ESP_OK;
+#endif
 }
 
 /* A media source's owner (`arg` is the source): makes its medium ready, then reads what
@@ -422,14 +461,21 @@ session:
            BRIDGE_MAX_SECTORS,attempts);
     const uint32_t capacity=(uint32_t)card.csd.capacity;
 #endif
+#if CONFIG_RUZINA_DECK_ENGINE
+    err=start_client();
+    if(err!=ESP_OK) goto finish;
+#else
     if(source==MEDIA_SOURCE) {
         err=start_client();
         if(err!=ESP_OK) goto finish;
     }
+#endif
     for(;;) {
         ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(1000));
+#if !CONFIG_RUZINA_DECK_ENGINE
         /* The client reads source 0 only: its stop ends that session alone. */
         if(source==MEDIA_SOURCE && atomic_load_explicit(&stop_requested,memory_order_acquire)) {err=ESP_FAIL;break;}
+#endif
         uint32_t first=0,count=0;
         int32_t taken=ruzina_legacy_bridge_take(source,&first,&count);
         if(taken<0) {err=ESP_ERR_INVALID_STATE;break;}
@@ -485,7 +531,26 @@ finish:
     if(slot_up) sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_0);
     if(power) sd_pwr_ctrl_del_on_chip_ldo(power);
 #endif
-#if CONFIG_RUZINA_MEDIA_USB_STICK
+#if CONFIG_RUZINA_MEDIA_USB_STICK && CONFIG_RUZINA_DECK_ENGINE
+    /* A stick's session ended; the client, which reads both, stays. Only the decks on
+     * this stick stopped. A stick still there (a read that failed before its removal was
+     * seen, or one this firmware cannot read) is waited out first: the next one is read
+     * afresh. Only USB 1's state reaches the screen's note. */
+    if(bounce) {
+        if(ruzina_msc_present(source,stick)) {
+            printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=AFTER_REMOVAL source=%" PRIu32 "\n",
+                   esp_err_to_name(err),reads,source);
+            fflush(stdout);
+            if(source==MEDIA_SOURCE) LOAD_NOTE("Stick failed - pull it out");
+            while(ruzina_msc_present(source,stick)) vTaskDelay(pdMS_TO_TICKS(200));
+        }
+        printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=WAITING source=%" PRIu32 "\n",
+               esp_err_to_name(err),reads,source);
+        fflush(stdout);
+        if(source==MEDIA_SOURCE) LOAD_NOTE("Stick removed - put it back");
+        goto session;
+    }
+#elif CONFIG_RUZINA_MEDIA_USB_STICK
     /* USB 2 has no client to wait for: the next stick there (opening waits for one to
      * bind, so a stick that stays but cannot be read waits until it is put back). */
     if(bounce && source!=MEDIA_SOURCE) {
@@ -527,7 +592,9 @@ esp_err_t ruzina_sd_bridge_start(void)
 {
     atomic_store_explicit(&stop_requested,false,memory_order_relaxed);
 #if CONFIG_RUZINA_MEDIA_USB_STICK
+#if !CONFIG_RUZINA_DECK_ENGINE
     session_ready=xSemaphoreCreateBinaryStatic(&session_storage);
+#endif
     /* USB 2's owner: same stack and priority as USB 1's, its own 8 KiB copy buffer. */
     if(xTaskCreatePinnedToCore(owner,"usb_owner_2",8192,(void *)(uintptr_t)1,4,NULL,0)!=pdPASS) return ESP_ERR_NO_MEM;
 #endif

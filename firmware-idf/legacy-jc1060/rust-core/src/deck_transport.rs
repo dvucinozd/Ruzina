@@ -212,10 +212,10 @@ pub(crate) fn guarded_load<F: crate::deck_play::SourceFiles>(
     files: &mut F,
     path: Option<&str>,
 ) -> Option<crate::deck_play::Event> {
-    match begin_load(deck, request, lease, producer, files, path) {
-        Err(()) => None,
-        Ok(Some(event)) => Some(event),
-        Ok(None) => {
+    claim_load(deck, request, lease).ok()?;
+    match producer.begin_load(files, &crate::deck_play::RINGS[deck], request.index, path) {
+        Some(event) => Some(event),
+        None => {
             for _ in 0..8192 {
                 if let Some(event) = producer.poll_prime(files, &crate::deck_play::RINGS[deck]) {
                     return Some(event);
@@ -226,15 +226,11 @@ pub(crate) fn guarded_load<F: crate::deck_play::SourceFiles>(
     }
 }
 
-/// Production entry: permission is checked once, immediately before source replacement.
-pub(crate) fn begin_load<F: crate::deck_play::SourceFiles>(
-    deck: usize,
-    request: LoadRequest,
-    lease: MediaLease,
-    producer: &mut crate::deck_play::Producer<F::File>,
-    files: &mut F,
-    path: Option<&str>,
-) -> Result<Option<crate::deck_play::Event>, ()> {
+/// Production entry: takes deck `deck`'s source for `request`, its lease still the live
+/// one and its permit still held. Permission is checked once, immediately before source
+/// replacement: until this succeeds the deck's track plays on, and a refusal ends the
+/// permit. The caller then closes the old track and opens the new one at once.
+pub(crate) fn claim_load(deck: usize, request: LoadRequest, lease: MediaLease) -> Result<(), ()> {
     if request.lease != lease
         || !crate::media_signal::current(lease)
         || GATES[deck].begin_replacement(request.permit).is_err()
@@ -242,7 +238,7 @@ pub(crate) fn begin_load<F: crate::deck_play::SourceFiles>(
         GATES[deck].finish(request.permit);
         return Err(());
     }
-    Ok(producer.begin_load(files, &crate::deck_play::RINGS[deck], request.index, path))
+    Ok(())
 }
 
 pub(crate) fn seek_result(deck: usize, request: SeekRequest, ok: bool) -> SeekResult {

@@ -230,6 +230,9 @@ fn a_second_source_reads_apart_and_ends_alone() {
     assert_eq!(ruzina_legacy_bridge_init(1, 200), 0);
     let usb_1 = with_state(MEDIA, |s| s.as_ref().unwrap().binding);
     let usb_2 = with_state(1, |s| s.as_ref().unwrap().binding);
+    // With the deck engine, the client starts USB 1's session once its catalog is in.
+    #[cfg(feature = "idf-deck-engine")]
+    crate::media_signal::activate(usb_1.lease);
     assert_ne!(usb_1.lease, usb_2.lease);
     assert_eq!(usb_2.geometry.block_count, 200);
 
@@ -299,7 +302,7 @@ struct Line([u8; 8192]);
 #[cfg(feature = "idf-deck-engine")]
 #[test]
 fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
-    use super::second_source::{CATALOG, FAILED, GONE, POLL_MAX_US, TOOK_MS, Usb2};
+    use super::sticks::{CATALOG, Change, FAILED, GONE, POLL_MAX_US, Stick, TOOK_MS};
     use core::cell::RefCell;
     use std::sync::Arc;
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -344,12 +347,12 @@ fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
     // The decode turns poll the import until its catalog is in.
     let events = RefCell::new(Vec::new());
     let report = |event, value| events.borrow_mut().push((event, value));
-    let mut usb_2 = Usb2::default();
-    usb_2.turn(&report);
-    // A session ends with a read queued: a new reader finds the queue busy (why the
-    // client keeps one `Usb2` across USB 1's sessions), the kept one carries on.
+    let mut usb_2 = Stick::new(1);
+    assert_eq!(usb_2.turn(&report), Change::default());
+    // A read stays queued: a second reader finds the queue busy (why the client keeps
+    // one `Stick` per stick for its whole life), the first one carries on.
     let late = RefCell::new(Vec::new());
-    Usb2::default().turn(&|event, value| late.borrow_mut().push((event, value)));
+    Stick::new(1).turn(&|event, value| late.borrow_mut().push((event, value)));
     assert!(
         late.borrow().iter().any(|&(event, _)| event == FAILED),
         "a second reader got the queue: {:?}",
@@ -359,7 +362,12 @@ fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
     notify(&WORKER);
     let mut turns = 1;
     while !events.borrow().iter().any(|&(event, _)| event == CATALOG) {
-        usb_2.turn(&report);
+        let change = usb_2.turn(&report);
+        assert_eq!(
+            change.ready,
+            events.borrow().iter().any(|&(event, _)| event == CATALOG)
+        );
+        assert!(!change.gone);
         turns += 1;
         assert!(
             turns < 100_000,
@@ -371,15 +379,22 @@ fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
     assert!(turns > 1, "the import ran in one poll");
     let seen: Vec<u32> = events.borrow().iter().map(|&(event, _)| event).collect();
     assert_eq!(seen, [POLL_MAX_US, TOOK_MS, CATALOG]);
-    assert_eq!(events.borrow()[2], (CATALOG, 1));
+    // Each event carries the stick in bits 24 and up.
+    assert_eq!(events.borrow()[2], (CATALOG, 1 << 24 | 1));
+    assert!(usb_2.is_ready());
 
     // Further turns change nothing; the stick going drops its catalog once.
-    usb_2.turn(&report);
+    assert_eq!(usb_2.turn(&report), Change::default());
     assert_eq!(events.borrow().len(), 3);
     stop.store(true, Ordering::Release);
     assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
     worker.join().unwrap();
-    usb_2.turn(&report);
-    usb_2.turn(&report);
-    assert_eq!(events.borrow()[3..], [(GONE, 0)]);
+    let gone = Change {
+        gone: true,
+        ready: false,
+    };
+    assert_eq!(usb_2.turn(&report), gone);
+    assert_eq!(usb_2.turn(&report), Change::default());
+    assert!(!usb_2.is_ready());
+    assert_eq!(events.borrow()[3..], [(GONE, 1 << 24)]);
 }

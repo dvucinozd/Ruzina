@@ -942,6 +942,23 @@ impl<File> Producer<File> {
         }
     }
 
+    /// Closes the track's file on the stick it came from, before a load from another
+    /// stick (whose files would close it on the wrong volume).
+    #[cfg(feature = "idf-deck-engine")]
+    pub(crate) fn release<F: SourceFiles<File = File>>(&mut self, files: &mut F) {
+        self.prime = None;
+        self.close(files);
+    }
+
+    /// Lets go of the track's file without closing it: its stick is gone, with the
+    /// volume that held it.
+    #[cfg(feature = "idf-deck-engine")]
+    pub(crate) fn forget(&mut self) {
+        self.prime = None;
+        self.opening = None;
+        self.source = None;
+    }
+
     /// Opens track `index` and decodes its first block into a new ring
     /// epoch. The ring is silenced first, so the old track stops at once.
     pub(crate) fn begin_load<F: SourceFiles<File = File>>(

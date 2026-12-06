@@ -1,0 +1,862 @@
+//! The client task with the deck engine: both sticks and both decks on one task.
+//!
+//! Each stick (0 USB 1, 1 USB 2) has its own mount and Rekordbox catalog, read as one
+//! future polled once per decode turn, so a stick put in while a deck plays never stops
+//! the decks: each poll runs only until the import waits for a read, which the stick's
+//! own owner task does. A stick is offered to the decks once its catalog is in, and each
+//! deck then decodes from the stick its track is on. A stick pulled out stops only the
+//! decks reading it; the task runs while any stick is in, and waits for one while none is.
+
+use super::{
+    Binding, CatalogPath, DETAIL_PEAKS, LOAD_DETAIL_OWED, LOAD_SELECTED, Port, ReadClient,
+    ReadPort, VolumeFiles, block_on, filesystem_device, hot_cue_flash, load_event, play_event,
+    raw_waker, with_state,
+};
+use crate::deck_play::{COMMANDS, DECKS, Event, Producer, RINGS};
+use crate::deck_transport::{LoadRequest, LoadResult, SeekOutcome, SeekResult};
+use crate::deck_view::LoadedTrack;
+use alloc::boxed::Box;
+use core::future::Future;
+use core::pin::Pin;
+use core::sync::atomic::Ordering;
+use core::task::{Context, Poll, Waker};
+use ruzina_hot_cues::HotCueBank;
+use ruzina_media_catalog::{CatalogLoadCandidate, CatalogPublicationId};
+use ruzina_media_load::pdb::{PdbNameStage, VecCatalogStage};
+
+type Device = ruzina_media_io::read_ahead::ReadAhead<ReadClient<Port>>;
+type Volume = crate::exfat_fixture::Volume<Device>;
+type File = <Volume as ruzina_media_fs::AsyncFileSystem>::File;
+
+/// Load events for each stick, with the stick (0 USB 1, 1 USB 2) in bits 24 and up: its
+/// catalog's track count; a failure, `stage << 8 | code` (1 mount, 2 allocation,
+/// 3 import); its import's longest poll in microseconds; the stick gone; the import's
+/// time in milliseconds.
+pub(super) const CATALOG: u32 = 60;
+pub(super) const FAILED: u32 = 61;
+pub(super) const POLL_MAX_US: u32 = 62;
+pub(super) const GONE: u32 = 63;
+pub(super) const TOOK_MS: u32 = 64;
+/// A load's reads before its file opens, in microseconds (capped at 24 bits), with the
+/// stick in bits 24 and up: the track's preflight (cues and analysis); its cover.
+const PREFLIGHT_US: u32 = 65;
+#[cfg(feature = "idf-slint-ui")]
+const COVER_US: u32 = 66;
+/// USB 1's catalog handed to the screen, in microseconds.
+const PUBLISH_US: u32 = 67;
+
+/// `tag` with microseconds since `start`, capped at 24 bits.
+fn took(tag: u32, start: u64) -> u32 {
+    tag | now_us().saturating_sub(start).min(0xff_ffff) as u32
+}
+
+/// The C clock: IDF's monotonic timer.
+pub(super) fn now_us() -> u64 {
+    unsafe extern "C" {
+        fn esp_timer_get_time() -> i64;
+    }
+    // SAFETY: IDF monotonic task-safe clock, no retained pointer.
+    unsafe { esp_timer_get_time() as u64 }
+}
+
+/// Whether stick `source`'s session `binding` is still the live one.
+fn live(source: usize, binding: Binding) -> impl Fn() -> bool + Copy {
+    move || Port(source).is_current(binding)
+}
+
+/// A stick whose catalog is in: its volume, which owns its client, and the catalog.
+pub(super) struct Ready {
+    source: usize,
+    binding: Binding,
+    volume: Volume,
+    stage: VecCatalogStage,
+    publication: CatalogPublicationId,
+    tracks: usize,
+    playlists: Option<u32>,
+}
+
+impl Ready {
+    /// Track `index`'s id and BPM, for the engine.
+    fn track(&self, index: u32) -> Option<([u8; 16], u32)> {
+        let snapshot = self.stage.current()?;
+        let track = snapshot.get(index as usize)?;
+        Some((track.track_id.0, track.bpm_x100))
+    }
+
+    fn path(&self, index: u32) -> Option<CatalogPath> {
+        let snapshot = self.stage.current()?;
+        snapshot
+            .get(index as usize)
+            .map(|track| CatalogPath(track.audio_path))
+    }
+
+    /// Track `index`'s Rekordbox cues and its screen view (texts, analysis, cover), read
+    /// before the deck opens it.
+    fn prepare(
+        &mut self,
+        index: u32,
+        report: &impl Fn(u32, u32),
+    ) -> (Option<HotCueBank>, LoadedTrack) {
+        let Self {
+            source,
+            binding,
+            volume,
+            stage,
+            publication,
+            ..
+        } = self;
+        let Some(track) = stage
+            .current()
+            .and_then(|snapshot| snapshot.get(index as usize).copied())
+        else {
+            return (None, LoadedTrack::none());
+        };
+        let current = live(*source, *binding);
+        let publication = *publication;
+        let published = |candidate: CatalogPublicationId| {
+            candidate == publication
+                && stage.current().is_some_and(|snapshot| {
+                    snapshot.lease() == candidate.lease && snapshot.revision() == candidate.revision
+                })
+        };
+        let candidate = CatalogLoadCandidate {
+            publication,
+            index: index as u16,
+            track,
+        };
+        let tag = (*source as u32) << 24;
+        let start = now_us();
+        let prepared = block_on(Box::pin(crate::media_load::preflight(
+            volume, candidate, 1, &current, &published,
+        )))
+        .ok();
+        report(PREFLIGHT_US, took(tag, start));
+        let cues = prepared.as_ref().map(|prepared| prepared.source);
+        #[cfg(feature = "idf-slint-ui")]
+        let cover = {
+            let start = now_us();
+            let cover = super::read_cover(volume, track.artwork_path.as_str(), &current);
+            report(COVER_US, took(tag, start));
+            cover
+        };
+        #[cfg(not(feature = "idf-slint-ui"))]
+        let cover = None;
+        let view = LoadedTrack {
+            index,
+            title: track.title.as_str().into(),
+            artist: track.artist.as_str().into(),
+            key: track.key.as_str().into(),
+            duration_ms: track.duration_ms,
+            analysis: prepared.and_then(|prepared| prepared.publication),
+            cover,
+        };
+        (cues, view)
+    }
+
+    /// The selected track's detail for the C display, as the startup pass reported it.
+    fn detail(&mut self, index: u32) {
+        let Self {
+            source,
+            binding,
+            volume,
+            stage,
+            publication,
+            ..
+        } = self;
+        let Some(track) = stage
+            .current()
+            .and_then(|snapshot| snapshot.get(index as usize).copied())
+        else {
+            return;
+        };
+        let current = live(*source, *binding);
+        let publication = *publication;
+        let published = |candidate: CatalogPublicationId| {
+            candidate == publication
+                && stage.current().is_some_and(|snapshot| {
+                    snapshot.lease() == candidate.lease && snapshot.revision() == candidate.revision
+                })
+        };
+        let candidate = CatalogLoadCandidate {
+            publication,
+            index: index as u16,
+            track,
+        };
+        let Ok(prepared) = block_on(Box::pin(crate::media_load::preflight(
+            volume, candidate, 1, &current, &published,
+        ))) else {
+            return;
+        };
+        let view = prepared
+            .publication
+            .as_ref()
+            .map(|publication| publication.view());
+        let mut peaks = [0u8; DETAIL_PEAKS];
+        let (mut beats, mut cues, mut memory, mut columns) = (0, 0, 0, 0);
+        if let Some(view) = &view {
+            beats = view.beat_grid().map_or(0, |grid| grid.beats().len());
+            (cues, memory) = (view.cues().len(), view.memory_cues().len());
+            for (peak, column) in peaks.iter_mut().zip(view.preview()) {
+                *peak = (column.peak >> 8) as u8;
+                columns += 1;
+            }
+        }
+        let key = track.key.as_str();
+        // SAFETY: `key` and `peaks` outlive the call; C copies and keeps no pointer.
+        unsafe {
+            super::ruzina_bridge_load_detail(
+                index,
+                track.bpm_x100,
+                track.duration_ms,
+                key.as_ptr(),
+                key.len() as u32,
+                beats as u32,
+                cues as u32,
+                memory as u32,
+                peaks.as_ptr(),
+                columns,
+            )
+        };
+    }
+
+    /// USB 1's catalog for the screen, the C display and the soak DJ.
+    fn publish(&self) {
+        let Some(snapshot) = self.stage.current() else {
+            return;
+        };
+        for (index, track) in (0..self.tracks).filter_map(|i| snapshot.get(i).map(|t| (i, t))) {
+            let (artist, title) = (track.artist.as_str(), track.title.as_str());
+            // SAFETY: both slices outlive the call; C copies and keeps no pointer.
+            unsafe {
+                super::ruzina_bridge_load_title(
+                    index as u32,
+                    artist.as_ptr(),
+                    artist.len() as u32,
+                    title.as_ptr(),
+                    title.len() as u32,
+                )
+            };
+        }
+        #[cfg(feature = "idf-slint-ui")]
+        {
+            crate::deck_view::publish_library(
+                (0..self.tracks)
+                    .map(|i| {
+                        snapshot.get(i).map_or_else(Default::default, |track| {
+                            crate::deck_view::LibraryRow {
+                                title: track.title.as_str().into(),
+                                artist: track.artist.as_str().into(),
+                                key: track.key.as_str().into(),
+                                bpm_x100: track.bpm_x100,
+                                duration_ms: track.duration_ms,
+                            }
+                        })
+                    })
+                    .collect(),
+            );
+            if let Some(index) = self
+                .stage
+                .playlists()
+                .filter(|index| index.publication() == self.publication && !index.is_empty())
+            {
+                crate::deck_view::publish_shelf(crate::deck_view::Shelf::from_index(index));
+            }
+        }
+        #[cfg(feature = "soak-autoplay")]
+        crate::soak_autoplay::publish_catalog(self.tracks as u32);
+    }
+
+    fn files<'a>(
+        &'a mut self,
+        current: &'a impl Fn() -> bool,
+    ) -> VolumeFiles<'a, Device, impl Fn() -> bool> {
+        VolumeFiles {
+            volume: &mut self.volume,
+            current,
+        }
+    }
+}
+
+type Import = Pin<Box<dyn Future<Output = Result<Box<Ready>, u32>>>>;
+
+/// The stick's mount and catalog, owning its client (the volume keeps it).
+fn import(source: usize, binding: Binding) -> Import {
+    Box::pin(async move {
+        let current = live(source, binding);
+        let client =
+            filesystem_device(ReadClient::new(Port(source), binding)).ok_or(2u32 << 8 | 2)?;
+        let mut volume = crate::exfat_fixture::mount_owned(client, binding.lease, &current)
+            .await
+            .map_err(|error| 1u32 << 8 | error as u32)?;
+        let identity = crate::media_load::volume_identity(&volume);
+        let (Ok(mut names), Ok(mut stage)) = (PdbNameStage::try_new(), VecCatalogStage::try_new())
+        else {
+            return Err(2u32 << 8);
+        };
+        stage.prepare_generation(binding.lease);
+        // Boxed: its owned read buffers stay in the PSRAM heap.
+        let probe = Box::pin(crate::media_load::import_catalog(
+            &mut volume,
+            identity,
+            &current,
+            &mut names,
+            &mut stage,
+        ))
+        .await
+        .map_err(|_| 3u32 << 8)?;
+        drop(names);
+        let (publication, tracks) = {
+            let snapshot = stage.current().ok_or(3u32 << 8)?;
+            (
+                CatalogPublicationId {
+                    lease: snapshot.lease(),
+                    revision: snapshot.revision(),
+                },
+                snapshot.len(),
+            )
+        };
+        Ok(Box::new(Ready {
+            source,
+            binding,
+            volume,
+            stage,
+            publication,
+            tracks,
+            playlists: probe.playlists.map(|playlists| playlists.nodes),
+        }))
+    })
+}
+
+#[derive(Default)]
+enum Media {
+    /// No stick.
+    #[default]
+    Idle,
+    Importing(Import),
+    Ready(Box<Ready>),
+    /// The mount or import failed: nothing more until the stick changes.
+    Failed,
+}
+
+/// What a stick's turn changed.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct Change {
+    /// The stick the decks could read went: forget the files they had on it.
+    pub(super) gone: bool,
+    /// A catalog came in: the decks may read the stick.
+    pub(super) ready: bool,
+}
+
+/// One stick, as the client task follows it.
+pub(super) struct Stick {
+    source: usize,
+    binding: Option<Binding>,
+    media: Media,
+    poll_max_us: u32,
+    started_us: u64,
+}
+
+impl Stick {
+    pub(super) fn new(source: usize) -> Self {
+        Self {
+            source,
+            binding: None,
+            media: Media::Idle,
+            poll_max_us: 0,
+            started_us: 0,
+        }
+    }
+
+    pub(super) fn ready(&mut self) -> Option<&mut Ready> {
+        match &mut self.media {
+            Media::Ready(ready) => Some(ready),
+            _ => None,
+        }
+    }
+
+    pub(super) fn is_ready(&self) -> bool {
+        matches!(self.media, Media::Ready(_))
+    }
+
+    /// One decode turn's share: follows the stick (a new one starts its import, one gone
+    /// drops what it had) and polls its import once.
+    pub(super) fn turn(&mut self, report: &impl Fn(u32, u32)) -> Change {
+        let source = self.source;
+        let tag = (source as u32) << 24;
+        let mut change = Change::default();
+        let binding = with_state(source, |state| state.as_ref().map(|s| s.binding))
+            .filter(|&binding| Port(source).is_current(binding));
+        if binding != self.binding {
+            if self.binding.is_some() {
+                report(GONE, tag);
+                change.gone = self.is_ready();
+            }
+            self.binding = binding;
+            self.media = binding.map_or(Media::Idle, |binding| {
+                Media::Importing(import(source, binding))
+            });
+            self.poll_max_us = 0;
+            self.started_us = now_us();
+        }
+        let Media::Importing(future) = &mut self.media else {
+            return change;
+        };
+        // SAFETY: the static vtable only notifies the client task this runs on.
+        let waker = unsafe { Waker::from_raw(raw_waker()) };
+        let start = now_us();
+        let polled = future.as_mut().poll(&mut Context::from_waker(&waker));
+        let end = now_us();
+        self.poll_max_us = self
+            .poll_max_us
+            .max(end.saturating_sub(start).min(0xff_ffff) as u32);
+        let Poll::Ready(result) = polled else {
+            return change;
+        };
+        report(POLL_MAX_US, tag | self.poll_max_us);
+        report(
+            TOOK_MS,
+            tag | (end.saturating_sub(self.started_us) / 1000).min(0xff_ffff) as u32,
+        );
+        self.media = match result {
+            Ok(ready) => {
+                report(CATALOG, tag | (ready.tracks as u32).min(0xff_ffff));
+                change.ready = true;
+                Media::Ready(ready)
+            }
+            Err(code) => {
+                report(FAILED, tag | code);
+                Media::Failed
+            }
+        };
+        change
+    }
+}
+
+/// A finished load the engine has not taken yet, and the screen's view of it.
+struct Loading {
+    request: LoadRequest,
+    cues: Option<HotCueBank>,
+    view: LoadedTrack,
+}
+
+/// The client task's run: never returns, but for an allocation failure (-7).
+pub(super) fn run() -> i32 {
+    use crate::deck_resources::{GATE, prepare, prepare_again};
+    // SAFETY: diagnostic telemetry passes three u32 POD values only.
+    let report = |event, value| unsafe { super::ruzina_bridge_load_report(1, event, value) };
+    // The rings and producers, once for the life of the task: a stick pulled out keeps them.
+    report(14, 0);
+    let rings = &RINGS;
+    let Some(producers) =
+        prepare(&GATE, rings, || true).or_else(|| prepare_again(&GATE, rings, || true))
+    else {
+        report(load_event::FAILED, 2 << 8 | 1);
+        return -7;
+    };
+    report(15, 1);
+    let mut producers: [Producer<File>; 2] = producers;
+    let mut sticks = [Stick::new(0), Stick::new(1)];
+    // The stick each deck's producer reads, while it has a file there.
+    let mut deck_stick: [Option<usize>; 2] = [None; 2];
+    let mut loading: [Option<Loading>; 2] = [None, None];
+    let mut pending_results: [Option<LoadResult>; 2] = [None; 2];
+    let mut pending_seeks: [Option<SeekResult>; 2] = [None; 2];
+    let mut sources: [Option<LoadRequest>; 2] = [None; 2];
+    let mut active_seeks = [None; 2];
+    let mut hot_cues = Some(hot_cue_flash::store());
+    crate::deck_transport::HOT_CUE_STORE_UP.store(true, Ordering::Release);
+    // USB audio fills as last seen, and when they last moved; whether spare journal
+    // sectors may still hold data.
+    let (mut audio_fills, mut audio_seen_us, mut spares_left) = (u32::MAX, 0u64, true);
+    let mut deck_two_first = false;
+    let mut detail_deferred = false;
+    let mut last_turn_us = 0u64;
+    let mut maximum_gap_us = 0u64;
+    let mut turns = 0u32;
+    #[cfg(feature = "producer-profile")]
+    let mut last_profile_publish = 0u64;
+    #[cfg(feature = "producer-profile")]
+    let (mut owner_profile, mut owner_end) = (crate::producer_profile::Stats::default(), 0u64);
+    loop {
+        let now = now_us();
+        if last_turn_us != 0 {
+            maximum_gap_us = maximum_gap_us.max(now.saturating_sub(last_turn_us));
+        }
+        last_turn_us = now;
+        turns = turns.wrapping_add(1);
+        #[cfg(feature = "producer-profile")]
+        let mut poll_wall = 0u64;
+
+        // The sticks: one gone stops its decks; one whose catalog came in is offered.
+        for (source, stick) in sticks.iter_mut().enumerate() {
+            let change = stick.turn(&report);
+            if change.gone {
+                for deck in 0..DECKS {
+                    if deck_stick[deck] != Some(source) {
+                        continue;
+                    }
+                    producers[deck].forget();
+                    deck_stick[deck] = None;
+                    sources[deck] = None;
+                    if let Some(load) = loading[deck].take() {
+                        pending_results[deck] = Some(failed_load(load.request));
+                    }
+                    if let Some(request) = active_seeks[deck].take() {
+                        pending_seeks[deck] = Some(SeekResult {
+                            request,
+                            outcome: SeekOutcome::Cancelled,
+                            epoch: RINGS[deck].epoch(),
+                            position_ms: 0,
+                        });
+                    }
+                    crate::deck_view::publish_track(deck, Box::new(LoadedTrack::none()));
+                }
+                #[cfg(feature = "idf-slint-ui")]
+                if source == 0 {
+                    crate::deck_view::publish_library(alloc::vec::Vec::new());
+                }
+            }
+            if change.ready
+                && let Some(ready) = stick.ready()
+            {
+                let lease = ready.binding.lease;
+                if source == 0 {
+                    report(load_event::CATALOG, ready.tracks as u32);
+                    if let Some(nodes) = ready.playlists {
+                        report(load_event::PLAYLISTS, nodes);
+                    }
+                    let start = now_us();
+                    ready.publish();
+                    report(PUBLISH_US, took(0, start));
+                }
+                crate::media_signal::activate_source(source, lease);
+                let _ = crate::deck_transport::MEDIA[source].take();
+                let _ = crate::deck_transport::MEDIA[source].put(lease);
+            }
+        }
+
+        let playing = crate::media_signal::playing();
+        // The C display's selected track, from USB 1's catalog.
+        if playing.into_iter().any(|p| p) && LOAD_DETAIL_OWED.load(Ordering::Acquire) {
+            if !detail_deferred {
+                report(12, 0);
+                detail_deferred = true;
+            }
+        } else if LOAD_DETAIL_OWED.swap(false, Ordering::Acquire) {
+            detail_deferred = false;
+            let selected = LOAD_SELECTED.load(Ordering::Relaxed);
+            if let Some(ready) = sticks[0].ready()
+                && (selected as usize) < ready.tracks
+            {
+                ready.detail(selected);
+            }
+        }
+        // Flash stalls everything running from it, the USB audio task included,
+        // so a bank waits until no deck plays.
+        if !playing.into_iter().any(|p| p)
+            && let Some(bank) = crate::deck_transport::HOT_CUE_SAVES.take()
+        {
+            use ruzina_hot_cues::HotCueStore;
+            let saved = hot_cues.as_mut().map(|store| store.save(&bank).is_ok());
+            let took = now_us().saturating_sub(now);
+            // A rotation may have left a spare with data.
+            spares_left = true;
+            match saved {
+                Some(true) => report(load_event::HOT_CUES_SAVED, took as u32),
+                Some(false) => {
+                    hot_cues = None;
+                    crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
+                    report(load_event::HOT_CUES_FAILED, 2);
+                }
+                None => {}
+            }
+            // The engine keeps a bank flash did not take, for later.
+            crate::deck_transport::hot_cue_save_done(saved == Some(true));
+        }
+        // Erasing a flash sector stalls everything running from flash and PSRAM for
+        // tens of milliseconds, the USB audio fill included. With no audio flowing
+        // (no controller yet, or it is unplugged), the journal erases one spare sector
+        // ahead of time per turn, so that later saves need no erase.
+        {
+            let fills = crate::controller_audio::FILLS.load(Ordering::Relaxed);
+            if fills != audio_fills {
+                audio_fills = fills;
+                audio_seen_us = now;
+            } else if spares_left && now.saturating_sub(audio_seen_us) >= super::AUDIO_IDLE_US {
+                use ruzina_hot_cues::journal::HotCueJournalError;
+                let started = now_us();
+                let erased = hot_cues
+                    .as_mut()
+                    .map(|store| store.backend_mut().erase_spare());
+                let took = now_us().saturating_sub(started);
+                match erased {
+                    Some(Ok(Some(_))) => report(load_event::HOT_CUES_SPARE_ERASED, took as u32),
+                    Some(Ok(None)) | None => spares_left = false,
+                    Some(Err(HotCueJournalError::Flash(()) | HotCueJournalError::OutOfBounds)) => {
+                        hot_cues = None;
+                        crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
+                        report(load_event::HOT_CUES_FAILED, 3);
+                    }
+                    Some(Err(_)) => spares_left = false,
+                }
+            }
+        }
+
+        let mut busy = false;
+        // One poll per deck per turn, starting with the other deck each
+        // turn, so neither ring waits behind the other's reads.
+        let order = crate::producer_schedule::order(
+            [&RINGS[0], &RINGS[1]],
+            playing,
+            crate::media_signal::pitch(),
+            deck_two_first,
+        );
+        for deck in order.into_iter().filter(|&deck| deck < DECKS) {
+            if let Some(result) = pending_results[deck].take() {
+                if let Err(result) = crate::deck_transport::LOAD_RESULTS[deck].put(result) {
+                    pending_results[deck] = Some(result);
+                }
+                continue;
+            }
+            if let Some(result) = pending_seeks[deck].take() {
+                if let Err(result) = crate::deck_transport::SEEK_RESULTS[deck].put(result) {
+                    pending_seeks[deck] = Some(result);
+                }
+                continue;
+            }
+            let idle = loading[deck].is_none() && active_seeks[deck].is_none();
+            let request = if idle {
+                crate::deck_transport::LOAD_REQUESTS[deck].take()
+            } else {
+                None
+            };
+            let producer = &mut producers[deck];
+            let (worked, event) = if let Some(request) = request {
+                // The stick the track is on, and the other one.
+                let [usb_1, usb_2] = &mut sticks;
+                let (target, other) = match request.source {
+                    0 => (usb_1, usb_2),
+                    1 => (usb_2, usb_1),
+                    _ => {
+                        pending_results[deck] = Some(failed_load(request));
+                        continue;
+                    }
+                };
+                let Some(ready) = target
+                    .ready()
+                    .filter(|ready| ready.binding.lease == request.lease)
+                else {
+                    pending_results[deck] = Some(failed_load(request));
+                    continue;
+                };
+                #[cfg(feature = "idf-deck-mix")]
+                super::decoder_gap::wait(&RINGS[deck]);
+                // Its cues and screen view, read before the deck opens its file.
+                let (cues, view) = ready.prepare(request.index, &report);
+                let path = ready.path(request.index);
+                let (lease, current) = (ready.binding.lease, live(request.source, ready.binding));
+                // The deck's track plays on until the load takes its place (a PLAY or a
+                // touch may have cancelled it meanwhile).
+                if crate::deck_transport::claim_load(deck, request, lease).is_err() {
+                    (false, None)
+                } else {
+                    // A track on the other stick closes there, on its own volume.
+                    if deck_stick[deck] == Some(other.source) {
+                        match other.ready() {
+                            Some(old) => {
+                                let current = live(old.source, old.binding);
+                                producer.release(&mut old.files(&current));
+                            }
+                            None => producer.forget(),
+                        }
+                        sources[deck] = None;
+                    }
+                    deck_stick[deck] = Some(request.source);
+                    loading[deck] = Some(Loading {
+                        request,
+                        cues,
+                        view,
+                    });
+                    (
+                        true,
+                        producer.begin_load(
+                            &mut ready.files(&current),
+                            &RINGS[deck],
+                            request.index,
+                            path.as_ref().map(AsRef::as_ref),
+                        ),
+                    )
+                }
+            } else {
+                let Some(ready) = deck_stick[deck].and_then(|source| sticks[source].ready()) else {
+                    continue;
+                };
+                let source = ready.source;
+                #[cfg(feature = "idf-deck-mix")]
+                super::decoder_gap::wait(&RINGS[deck]);
+                let current = live(source, ready.binding);
+                let Ready { volume, stage, .. } = ready;
+                let mut files = VolumeFiles {
+                    volume,
+                    current: &current,
+                };
+                #[cfg(feature = "producer-profile")]
+                let (poll_start, poll_head) = (now_us(), RINGS[deck].profile_head());
+                // A CUE command reopens the deck's track by its path.
+                let path = |index: u32| {
+                    stage
+                        .current()
+                        .and_then(|snapshot| snapshot.get(index as usize))
+                        .map(|track| CatalogPath(track.audio_path))
+                };
+                let polled = if idle
+                    && let Some(request) = crate::deck_transport::SEEK_REQUESTS[deck].take()
+                {
+                    if sources[deck] != Some(request.source) {
+                        pending_seeks[deck] = Some(SeekResult {
+                            request,
+                            outcome: SeekOutcome::Cancelled,
+                            epoch: RINGS[deck].epoch(),
+                            position_ms: 0,
+                        });
+                        (true, None)
+                    } else {
+                        active_seeks[deck] = Some(request);
+                        (
+                            true,
+                            producer.begin_seek(&mut files, &RINGS[deck], request.target_ms),
+                        )
+                    }
+                } else {
+                    producer.poll(&mut files, &RINGS[deck], &COMMANDS[deck], &path)
+                };
+                #[cfg(feature = "producer-profile")]
+                {
+                    let poll_end = now_us();
+                    producer.profile_poll(&RINGS[deck], poll_start, poll_end, polled.0, poll_head);
+                    poll_wall = poll_wall.saturating_add(poll_end.saturating_sub(poll_start));
+                }
+                polled
+            };
+            if let Some(Event::Ready { .. } | Event::Failed { .. }) = event
+                && let Some(load) = loading[deck].take()
+            {
+                let ready = matches!(event, Some(Event::Ready { .. }));
+                let request = load.request;
+                sources[deck] = ready.then_some(request);
+                if !ready {
+                    deck_stick[deck] = None;
+                }
+                let (track_id, bpm_x100) = sticks[request.source]
+                    .ready()
+                    .and_then(|stick| stick.track(request.index))
+                    .unwrap_or(([0; 16], 0));
+                let id = ruzina_core::MediaTrackId(track_id);
+                let persisted_cues = if ready {
+                    use ruzina_hot_cues::HotCueStore;
+                    match hot_cues.as_mut().map(|store| store.load(id)) {
+                        Some(Ok(bank)) => bank,
+                        Some(Err(_)) => {
+                            hot_cues = None;
+                            crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
+                            report(load_event::HOT_CUES_FAILED, 1);
+                            None
+                        }
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                pending_results[deck] = Some(LoadResult {
+                    request,
+                    ready,
+                    track_id,
+                    bpm_x100,
+                    source_cues: load.cues.unwrap_or(HotCueBank::empty(id)),
+                    persisted_cues,
+                });
+                crate::deck_view::publish_track(
+                    deck,
+                    Box::new(if ready {
+                        load.view
+                    } else {
+                        LoadedTrack::none()
+                    }),
+                );
+            }
+            if let Some(Event::Seeked { ok, .. }) = event
+                && let Some(request) = active_seeks[deck].take()
+            {
+                pending_seeks[deck] = Some(crate::deck_transport::seek_result(deck, request, ok));
+            }
+            busy |= worked;
+            let tag = (deck as u32) << 24;
+            match event {
+                Some(Event::Ready { index, codec, rate }) => {
+                    report(play_event::READY, tag | index << 8 | codec);
+                    report(play_event::RATE, tag | rate);
+                }
+                Some(Event::Failed { index, stage }) => {
+                    report(play_event::FAILED, tag | index << 8 | stage)
+                }
+                Some(Event::Seeked {
+                    position_ms, ok, ..
+                }) => report(
+                    play_event::SEEKED,
+                    tag | u32::from(!ok) << 23 | position_ms.min(0x7f_ffff),
+                ),
+                Some(Event::Ended { index, faulted }) => {
+                    report(play_event::ENDED, tag | index << 8 | u32::from(faulted))
+                }
+                Some(Event::Indexed { elapsed_ms, .. }) => {
+                    report(play_event::INDEXED, tag | elapsed_ms.min(0xff_ffff))
+                }
+                None => {}
+            }
+        }
+        deck_two_first = !deck_two_first;
+        #[cfg(feature = "producer-profile")]
+        if now.saturating_sub(last_profile_publish) >= 1_000_000 {
+            let published_at = now_us();
+            for (deck, producer) in producers.iter().enumerate() {
+                producer.profile_publish(
+                    deck,
+                    &RINGS[deck],
+                    published_at,
+                    playing[deck],
+                    crate::media_signal::pitch()[deck],
+                );
+            }
+            let mut owner_words = owner_profile.words();
+            owner_words[2] = owner_end as u32;
+            owner_words[3] = (owner_end >> 32) as u32;
+            crate::producer_profile::publish(2, owner_words);
+            last_profile_publish = now;
+        }
+        if turns.is_multiple_of(1024) {
+            report(13, maximum_gap_us.min(u64::from(u32::MAX)) as u32);
+        }
+        if !busy {
+            // SAFETY: dedicated task only; one tick while the rings are full or no
+            // stick is in.
+            unsafe { super::ruzina_bridge_fixture_yield() };
+        }
+        #[cfg(feature = "producer-profile")]
+        {
+            owner_end = now_us();
+            owner_profile.owner_turn(now, owner_end, poll_wall);
+        }
+    }
+}
+
+/// The engine's answer to a load that did not start: the deck stays empty.
+fn failed_load(request: LoadRequest) -> LoadResult {
+    LoadResult {
+        request,
+        ready: false,
+        track_id: [0; 16],
+        bpm_x100: 0,
+        source_cues: HotCueBank::empty(ruzina_core::MediaTrackId([0; 16])),
+        persisted_cues: None,
+    }
+}
