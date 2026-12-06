@@ -45,7 +45,11 @@ pub(crate) fn revoke() {
 /// Stick `source`'s media session ends: only the decks reading it stop.
 pub(crate) fn revoke_source(source: usize) {
     ACTIVE[source].store(false, Ordering::SeqCst);
-    PLAYING.store(0, Ordering::Release);
+    // With no stick left nothing plays. A deck on the other stick plays on: the engine
+    // publishes which decks stopped, and flash writes wait while one plays.
+    if !ACTIVE.iter().any(|active| active.load(Ordering::SeqCst)) {
+        PLAYING.store(0, Ordering::Release);
+    }
     // The Web Remote's library is USB 1's.
     #[cfg(feature = "web-remote")]
     if source == 0 {

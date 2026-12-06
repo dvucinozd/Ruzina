@@ -793,7 +793,10 @@ fn a_stick_gone_stops_only_the_deck_reading_it() {
     }
 
     // USB 2 pulled out: deck 2 stops and empties, deck 1 plays on, nothing is muted.
+    // Deck 1 stays published as playing, so no flash write starts under it.
+    crate::media_signal::playback([true, true], [0, 0]);
     crate::media_signal::revoke_source(1);
+    assert_eq!(crate::media_signal::playing(), [true, true]);
     engine.transport();
     assert_eq!(
         (engine.loaded, engine.playing),
@@ -813,6 +816,7 @@ fn a_stick_gone_stops_only_the_deck_reading_it() {
 
     // USB 1 too: deck 1 stops, and with no stick left the decks are muted.
     crate::media_signal::revoke_source(0);
+    assert_eq!(crate::media_signal::playing(), [false, false]);
     engine.transport();
     assert_eq!(engine.loaded, [false, false]);
     assert!(crate::media_signal::muted());
