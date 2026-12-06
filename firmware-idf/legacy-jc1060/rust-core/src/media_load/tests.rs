@@ -19,8 +19,8 @@ const EXT: &[u8] = include_bytes!(
 const AUDIO: &str = "/track.wav";
 const ANLZ: &str = "/ANLZ0000.DAT";
 
-struct Card {
-    bytes: Vec<u8>,
+pub(crate) struct Card {
+    pub(crate) bytes: Vec<u8>,
     dat_lba: u64,
     pdb_tracks_lba: u64,
 }
@@ -69,7 +69,7 @@ fn export_pdb() -> Vec<u8> {
 
 /// Root directory holding a two-cluster audio file, the DAT/EXT pair and
 /// `PIONEER/rekordbox/export.pdb`, each a contiguous (NoFatChain) run.
-fn card() -> Card {
+pub(crate) fn card() -> Card {
     let files: [(&str, Vec<u8>); 3] = [
         ("track.wav", vec![0x52; 600]),
         ("ANLZ0000.DAT", DAT.to_vec()),

@@ -290,3 +290,89 @@ fn a_second_source_reads_apart_and_ends_alone() {
     assert!(crate::media_signal::muted());
     assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
 }
+
+/// One read-ahead line, aligned as the C owner's copy buffer is.
+#[cfg(feature = "idf-deck-engine")]
+#[repr(align(4))]
+struct Line([u8; 8192]);
+
+#[cfg(feature = "idf-deck-engine")]
+#[test]
+fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
+    use super::second_source::{CATALOG, FAILED, GONE, POLL_MAX_US, TOOK_MS, Usb2};
+    use core::cell::RefCell;
+    use std::sync::Arc;
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let _bridge = BRIDGE.lock().unwrap_or_else(|e| e.into_inner());
+
+    // USB 2 holds a stick with one exported track; USB 2's owner reads it.
+    let card = Arc::new(crate::media_load::tests::card().bytes);
+    assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
+    assert_eq!(ruzina_legacy_bridge_init(1, (card.len() / 512) as u32), 0);
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker = {
+        let (card, stop) = (card.clone(), stop.clone());
+        thread::spawn(move || {
+            let mut line = std::boxed::Box::new(Line([0; 8192]));
+            while !stop.load(Ordering::Acquire) {
+                let (mut first, mut count) = (0u32, 0u32);
+                // SAFETY: disjoint aligned outputs, USB 2's only worker.
+                match unsafe { ruzina_legacy_bridge_take(1, &mut first, &mut count) } {
+                    1 => {
+                        let (start, bytes) = (first as usize * 512, count as usize * 512);
+                        line.0[..bytes].copy_from_slice(&card[start..start + bytes]);
+                        let data = line.0.as_ptr();
+                        // SAFETY: `bytes` initialized, aligned bytes owned by this worker.
+                        assert_eq!(
+                            unsafe { ruzina_legacy_bridge_complete(1, 0, data, bytes as u32) },
+                            0
+                        );
+                    }
+                    0 => wait(&WORKER),
+                    _ => break,
+                }
+            }
+        })
+    };
+
+    // The decode turns poll the import until its catalog is in.
+    let events = RefCell::new(Vec::new());
+    let report = |event, value| events.borrow_mut().push((event, value));
+    let mut usb_2 = Usb2::default();
+    usb_2.turn(&report);
+    // A session ends with a read queued: a new reader finds the queue busy (why the
+    // client keeps one `Usb2` across USB 1's sessions), the kept one carries on.
+    thread::sleep(std::time::Duration::from_millis(50));
+    let late = RefCell::new(Vec::new());
+    Usb2::default().turn(&|event, value| late.borrow_mut().push((event, value)));
+    assert!(
+        late.borrow().iter().any(|&(event, _)| event == FAILED),
+        "a second reader got the queue: {:?}",
+        late.borrow()
+    );
+    let mut turns = 1;
+    while !events.borrow().iter().any(|&(event, _)| event == CATALOG) {
+        usb_2.turn(&report);
+        turns += 1;
+        assert!(
+            turns < 100_000,
+            "USB 2's import never ended: {:?}",
+            events.borrow()
+        );
+        thread::yield_now();
+    }
+    assert!(turns > 1, "the import ran in one poll");
+    let seen: Vec<u32> = events.borrow().iter().map(|&(event, _)| event).collect();
+    assert_eq!(seen, [POLL_MAX_US, TOOK_MS, CATALOG]);
+    assert_eq!(events.borrow()[2], (CATALOG, 1));
+
+    // Further turns change nothing; the stick going drops its catalog once.
+    usb_2.turn(&report);
+    assert_eq!(events.borrow().len(), 3);
+    stop.store(true, Ordering::Release);
+    assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
+    worker.join().unwrap();
+    usb_2.turn(&report);
+    usb_2.turn(&report);
+    assert_eq!(events.borrow()[3..], [(GONE, 0)]);
+}
