@@ -521,6 +521,21 @@ mod second_source {
         })
     }
 
+    /// The client task's `Usb2`, kept across USB 1's sessions: a read its import left
+    /// queued when one session ended is taken by the next. Dropped with the session, that
+    /// read would hold USB 2's queue busy until the stick came out.
+    struct ClientOnly(core::cell::UnsafeCell<Option<Usb2>>);
+    // SAFETY: only the client task reaches it, through `client_usb_2`.
+    unsafe impl Sync for ClientOnly {}
+    static CLIENT: ClientOnly = ClientOnly(core::cell::UnsafeCell::new(None));
+
+    /// # Safety
+    /// Client task only, while no other reference it returned is alive.
+    pub(super) unsafe fn client_usb_2() -> &'static mut Usb2 {
+        // SAFETY: the caller's contract: one task, one reference at a time.
+        unsafe { &mut *CLIENT.0.get() }.get_or_insert_with(Usb2::default)
+    }
+
     impl Usb2 {
         /// One decode turn's share: follows the stick in USB 2 (a new one starts its import,
         /// one gone drops what it had) and polls its import once.
@@ -1563,9 +1578,10 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
     // sectors may still hold data.
     #[cfg(feature = "idf-deck-engine")]
     let (mut audio_fills, mut audio_seen_us, mut spares_left) = (u32::MAX, 0u64, true);
-    // USB 2's catalog, read between decode turns.
+    // USB 2's catalog, read between decode turns; its reader outlives this session.
     #[cfg(feature = "idf-deck-engine")]
-    let mut usb_2 = second_source::Usb2::default();
+    // SAFETY: `serve_decks` runs only on the client task, one session at a time.
+    let usb_2 = unsafe { second_source::client_usb_2() };
     let mut deck_two_first = false;
     let mut detail_deferred = false;
     let mut last_turn_us = 0u64;

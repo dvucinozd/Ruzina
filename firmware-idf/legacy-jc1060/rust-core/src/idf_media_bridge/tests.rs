@@ -299,7 +299,7 @@ struct Line([u8; 8192]);
 #[cfg(feature = "idf-deck-engine")]
 #[test]
 fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
-    use super::second_source::{CATALOG, GONE, POLL_MAX_US, TOOK_MS, Usb2};
+    use super::second_source::{CATALOG, FAILED, GONE, POLL_MAX_US, TOOK_MS, Usb2};
     use core::cell::RefCell;
     use std::sync::Arc;
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -339,7 +339,18 @@ fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
     let events = RefCell::new(Vec::new());
     let report = |event, value| events.borrow_mut().push((event, value));
     let mut usb_2 = Usb2::default();
-    let mut turns = 0;
+    usb_2.turn(&report);
+    // A session ends with a read queued: a new reader finds the queue busy (why the
+    // client keeps one `Usb2` across USB 1's sessions), the kept one carries on.
+    thread::sleep(std::time::Duration::from_millis(50));
+    let late = RefCell::new(Vec::new());
+    Usb2::default().turn(&|event, value| late.borrow_mut().push((event, value)));
+    assert!(
+        late.borrow().iter().any(|&(event, _)| event == FAILED),
+        "a second reader got the queue: {:?}",
+        late.borrow()
+    );
+    let mut turns = 1;
     while !events.borrow().iter().any(|&(event, _)| event == CATALOG) {
         usb_2.turn(&report);
         turns += 1;
