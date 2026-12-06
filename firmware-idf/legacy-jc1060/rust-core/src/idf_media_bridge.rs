@@ -896,6 +896,10 @@ mod load_event {
     /// value is the time it took in microseconds.
     #[cfg(feature = "idf-deck-engine")]
     pub const HOT_CUES_SPARE_ERASED: u32 = 19;
+    /// A cover decoded on the cover task: the deck in bits 24 and up, bit 23 when it
+    /// did not decode, and the microseconds it took.
+    #[cfg(feature = "idf-slint-ui")]
+    pub const COVER_DECODE_US: u32 = 68;
 }
 
 /// The client task with the deck engine: both sticks' catalogs and both decks, for as
@@ -1131,19 +1135,17 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
     0
 }
 
-/// A track's cover for the deck screen: Rekordbox's larger copy (`a1_m.jpg`) when the
-/// export has one, else the 80-pixel `a1.jpg`, decoded to `COVER_EDGE` square. `None`
-/// when the track has no cover, the file is missing, too large or not a baseline JPEG,
-/// or the lease ended.
+/// A track's cover file for the deck screen: Rekordbox's larger copy (`a1_m.jpg`) when
+/// the export has one the deck can decode, else the 80-pixel `a1.jpg`. Only read here:
+/// the cover task decodes it (`cover::request`). `None` when the track has no cover, the
+/// file is missing, too large or not a baseline JPEG, or the lease ended.
 #[cfg(feature = "idf-slint-ui")]
 fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
     volume: &mut crate::exfat_fixture::Volume<D>,
     path: &str,
     current: &impl Fn() -> bool,
-) -> Option<alloc::vec::Vec<u16>> {
-    use crate::deck_view::COVER_EDGE;
-    use ruzina_media_catalog::artwork::{ARTWORK_MAX_FILE_BYTES, decode_thumbnail};
-    use ruzina_media_catalog::jpeg::BaselineJpegDecoder;
+) -> Option<alloc::vec::Vec<u8>> {
+    use ruzina_media_catalog::artwork::{ARTWORK_MAX_FILE_BYTES, thumbnail_source};
     use ruzina_media_fs::{AsyncFileSystem, FileHandle};
     let stem = path.strip_suffix(".jpg")?;
     let medium = alloc::format!("{stem}_m.jpg");
@@ -1171,17 +1173,79 @@ fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
             jpeg.truncate(filled);
         }
         let _ = block_on(volume.close_file(file));
-        if !fits || jpeg.len() as u64 != len || !current() {
-            continue;
-        }
-        let mut cover = alloc::vec![0u16; usize::from(COVER_EDGE) * usize::from(COVER_EDGE)];
-        // The decoder's accumulators are tens of KiB: PSRAM, not the task's stack.
-        let mut decoder = alloc::boxed::Box::new(BaselineJpegDecoder::new());
-        if decode_thumbnail(&jpeg, COVER_EDGE, &mut cover, &mut *decoder).is_ok() {
-            return Some(cover);
+        if fits && jpeg.len() as u64 == len && current() && thumbnail_source(&jpeg).is_ok() {
+            return Some(jpeg);
         }
     }
     None
+}
+
+/// The deck screen's covers, decoded on their own task (`main/load_display.c`,
+/// `cover_task`) below the client task and the screen: a cover takes the CPU about
+/// 200 ms, which the decoders' turn and the screen's frames no longer wait for.
+#[cfg(feature = "idf-slint-ui")]
+pub(crate) mod cover {
+    use crate::deck_view::{COVER_EDGE, Mailbox};
+    use alloc::boxed::Box;
+    use alloc::vec::Vec;
+
+    unsafe extern "C" {
+        fn ruzina_bridge_cover_wake();
+        fn ruzina_bridge_cover_wait();
+    }
+
+    /// A deck's cover file, for its track `serial`.
+    struct Job {
+        serial: u32,
+        jpeg: Vec<u8>,
+    }
+
+    static JOBS: [Mailbox<Job>; 2] = [Mailbox::new(), Mailbox::new()];
+
+    /// Decode `jpeg` for deck `deck`'s track `serial`; a newer request for the deck
+    /// replaces one not started yet.
+    pub(crate) fn request(deck: usize, serial: u32, jpeg: Vec<u8>) {
+        JOBS[deck].put(Box::new(Job { serial, jpeg }));
+        // SAFETY: notifies the cover task; no arguments.
+        unsafe { ruzina_bridge_cover_wake() };
+    }
+
+    /// The cover task's run: never returns.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn ruzina_legacy_cover_run() {
+        use ruzina_media_catalog::artwork::decode_thumbnail;
+        use ruzina_media_catalog::jpeg::BaselineJpegDecoder;
+        // The decoder's accumulators are tens of KiB: PSRAM, not the task's stack.
+        let mut decoder = Box::new(BaselineJpegDecoder::new());
+        loop {
+            for (deck, jobs) in JOBS.iter().enumerate() {
+                let Some(job) = jobs.take() else {
+                    continue;
+                };
+                let start = super::sticks::now_us();
+                let mut pixels =
+                    alloc::vec![0u16; usize::from(COVER_EDGE) * usize::from(COVER_EDGE)];
+                let decoded =
+                    decode_thumbnail(&job.jpeg, COVER_EDGE, &mut pixels, &mut *decoder).is_ok();
+                drop(job.jpeg);
+                // SAFETY: diagnostic telemetry passes three u32 values only.
+                unsafe {
+                    super::ruzina_bridge_load_report(
+                        1,
+                        super::load_event::COVER_DECODE_US,
+                        (deck as u32) << 24
+                            | u32::from(!decoded) << 23
+                            | super::sticks::now_us().saturating_sub(start).min(0x7f_ffff) as u32,
+                    )
+                };
+                if decoded {
+                    crate::deck_view::publish_cover(deck, job.serial, pixels);
+                }
+            }
+            // SAFETY: waits for `request`'s notification; no arguments.
+            unsafe { ruzina_bridge_cover_wait() };
+        }
+    }
 }
 
 #[cfg(feature = "idf-deck-play")]

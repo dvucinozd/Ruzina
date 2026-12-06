@@ -664,3 +664,39 @@ fn a_new_track_stays_shown_until_its_deck_has_been_loaded_and_is_no_longer() {
     assert!(shown.keep(true));
     assert!(!shown.keep(false));
 }
+
+#[test]
+fn a_cover_shows_for_its_own_track_and_waits_for_one_not_shown_yet() {
+    let cover = |serial| {
+        Some(Box::new(Cover {
+            serial,
+            pixels: std::vec![serial as u16],
+        }))
+    };
+    let shown = |cover: Option<Box<Cover>>| cover.map(|cover| cover.serial);
+    let mut pending = PendingCover::default();
+    // The cover for the track shown shows at once.
+    assert_eq!(shown(pending.for_track(Some(3), cover(3))), Some(3));
+    assert_eq!(shown(pending.for_track(Some(3), None)), None);
+    // One that came before its track waits for it, through frames with nothing new.
+    assert_eq!(shown(pending.for_track(Some(3), cover(4))), None);
+    assert_eq!(shown(pending.for_track(None, None)), None);
+    assert_eq!(shown(pending.for_track(Some(4), None)), Some(4));
+    // One for an older track is dropped, and a newer one replaces one still waiting.
+    assert_eq!(shown(pending.for_track(Some(6), cover(5))), None);
+    assert_eq!(shown(pending.for_track(Some(7), cover(8))), None);
+    assert_eq!(shown(pending.for_track(Some(7), cover(9))), None);
+    assert_eq!(shown(pending.for_track(Some(9), None)), Some(9));
+}
+
+#[test]
+fn each_published_track_counts_up_its_deck_serial() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let first = publish_track(0, Box::new(LoadedTrack::none()));
+    let second = publish_track(0, Box::new(LoadedTrack::none()));
+    assert_eq!(second, first + 1);
+    assert_eq!(take_track(0).map(|track| track.serial), Some(second));
+    publish_cover(0, second, std::vec![0; 4]);
+    assert_eq!(take_cover(0).map(|cover| cover.serial), Some(second));
+    assert!(take_cover(0).is_none());
+}

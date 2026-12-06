@@ -274,3 +274,20 @@ fn deck_owner_publishes_a_decoded_cover_and_the_logo_for_bad_files() {
         ArtworkView::Fallback(ArtworkFallback::DecodeFailed)
     );
 }
+
+#[test]
+fn a_cover_file_is_checked_from_its_headers_before_any_decode() {
+    use ruzina_media_catalog::artwork::{ARTWORK_MAX_FILE_BYTES, thumbnail_source};
+    let info = thumbnail_source(include_bytes!("fixtures/artwork/cover-420.jpg")).unwrap();
+    assert_eq!((info.width, info.height), (96, 72));
+    assert_eq!(
+        thumbnail_source(include_bytes!("fixtures/artwork/cover-progressive.jpg")),
+        Err(ArtworkFallback::NotBaseline)
+    );
+    assert_eq!(
+        thumbnail_source(b"not a jpeg"),
+        Err(ArtworkFallback::NotJpeg)
+    );
+    let large = vec![0u8; ARTWORK_MAX_FILE_BYTES as usize + 1];
+    assert_eq!(thumbnail_source(&large), Err(ArtworkFallback::TooLarge));
+}

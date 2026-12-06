@@ -1396,8 +1396,11 @@ pub(crate) struct LoadedTrack {
     /// Beat grid, waveforms and cues, when the export has an analysis.
     pub(crate) analysis: Option<AnalysisPublication>,
     /// The cover, `COVER_EDGE` pixels square in RGB565, when the export has a readable
-    /// one.
+    /// one. It comes after the track, as a [`Cover`] (`publish_cover`).
     pub(crate) cover: Option<Vec<u16>>,
+    /// Which of the deck's published tracks this is, counted by `publish_track`: a cover
+    /// names it.
+    pub(crate) serial: u32,
 }
 
 /// The deck screen's cover edge in pixels.
@@ -1414,20 +1417,57 @@ impl LoadedTrack {
             duration_ms: 0,
             analysis: None,
             cover: None,
+            serial: 0,
+        }
+    }
+}
+
+/// A deck's cover, decoded after its track was published, for the track `serial`. Host
+/// tests have no deck screen to show it.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) struct Cover {
+    pub(crate) serial: u32,
+    pub(crate) pixels: Vec<u16>,
+}
+
+/// The cover the screen waits for: one that came for the track shown is shown, one for a
+/// track not taken yet waits for it, and one for an older track is dropped.
+#[derive(Default)]
+pub(crate) struct PendingCover(Option<Box<Cover>>);
+
+impl PendingCover {
+    /// The cover to show now for the track shown (`shown`, its serial), given the cover
+    /// just taken, if any.
+    pub(crate) fn for_track(
+        &mut self,
+        shown: Option<u32>,
+        taken: Option<Box<Cover>>,
+    ) -> Option<Box<Cover>> {
+        if taken.is_some() {
+            self.0 = taken;
+        }
+        let waiting = self.0.as_ref()?.serial;
+        match shown {
+            Some(shown) if waiting == shown => self.0.take(),
+            Some(shown) if waiting < shown => {
+                self.0 = None;
+                None
+            }
+            _ => None,
         }
     }
 }
 
 /// A one-place mailbox: the newest value waits for its reader, and one the reader never
 /// took is dropped by the writer.
-struct Mailbox<T>(AtomicPtr<T>);
+pub(crate) struct Mailbox<T>(AtomicPtr<T>);
 
 impl<T> Mailbox<T> {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self(AtomicPtr::new(core::ptr::null_mut()))
     }
 
-    fn put(&self, value: Box<T>) {
+    pub(crate) fn put(&self, value: Box<T>) {
         let old = self.0.swap(Box::into_raw(value), Ordering::AcqRel);
         if !old.is_null() {
             // SAFETY: only `put` stores into the slot, from `Box::into_raw`, and the swap
@@ -1436,7 +1476,7 @@ impl<T> Mailbox<T> {
         }
     }
 
-    fn take(&self) -> Option<Box<T>> {
+    pub(crate) fn take(&self) -> Option<Box<T>> {
         let value = self.0.swap(core::ptr::null_mut(), Ordering::AcqRel);
         // SAFETY: as in `put`: the swap hands the pointer to this caller alone.
         (!value.is_null()).then(|| unsafe { Box::from_raw(value) })
@@ -1444,10 +1484,17 @@ impl<T> Mailbox<T> {
 }
 
 static TRACKS: [Mailbox<LoadedTrack>; 2] = [Mailbox::new(), Mailbox::new()];
+static COVERS: [Mailbox<Cover>; 2] = [Mailbox::new(), Mailbox::new()];
+/// Each deck's last published track's serial.
+static SERIALS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 
 /// Hands deck `deck`'s new track to the UI, and its beat grid and memory cues to the
-/// deck engine.
-pub(crate) fn publish_track(deck: usize, track: Box<LoadedTrack>) {
+/// deck engine. Returns the track's serial, which its cover names.
+pub(crate) fn publish_track(deck: usize, mut track: Box<LoadedTrack>) -> u32 {
+    let serial = SERIALS[deck]
+        .fetch_add(1, Ordering::Relaxed)
+        .wrapping_add(1);
+    track.serial = serial;
     let view = track.analysis.as_ref().map(|analysis| analysis.view());
     let beats = view
         .as_ref()
@@ -1475,6 +1522,19 @@ pub(crate) fn publish_track(deck: usize, track: Box<LoadedTrack>) {
         ),
     }));
     TRACKS[deck].put(track);
+    serial
+}
+
+/// Hands deck `deck`'s cover for its track `serial` to the UI.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn publish_cover(deck: usize, serial: u32, pixels: Vec<u16>) {
+    COVERS[deck].put(Box::new(Cover { serial, pixels }));
+}
+
+/// Deck `deck`'s cover, if one arrived since the last call.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn take_cover(deck: usize) -> Option<Box<Cover>> {
+    COVERS[deck].take()
 }
 
 /// Deck `deck`'s track, if a new one arrived since the last call.

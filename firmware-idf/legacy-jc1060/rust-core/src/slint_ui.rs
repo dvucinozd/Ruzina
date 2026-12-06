@@ -2453,6 +2453,8 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     let frame = unsafe { core::slice::from_raw_parts_mut(shown, WIDTH * HEIGHT) };
     let mut tracks: [Option<Box<LoadedTrack>>; 2] = [None, None];
     let mut shown_tracks = [deck_view::ShownTrack::default(); 2];
+    // A cover decoded after its track came, waiting for that track (`PendingCover`).
+    let mut pending_covers: [deck_view::PendingCover; 2] = Default::default();
     let mut shown_texts: [Option<DeckTexts>; 2] = [None, None];
     let mut shown_fx = None;
     // The channel meters' lit segments; they fall a segment a frame.
@@ -2619,6 +2621,16 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 show_memory(&ui, deck, None);
                 tracks[deck] = None;
                 lane_at[deck] = None;
+            }
+            // Its cover, decoded after it came.
+            if let Some(cover) = pending_covers[deck].for_track(
+                tracks[deck].as_ref().map(|track| track.serial),
+                deck_view::take_cover(deck),
+            ) {
+                show_cover(&ui, deck, Some(&cover.pixels));
+                if let Some(track) = tracks[deck].as_mut() {
+                    track.cover = Some(cover.pixels);
+                }
             }
             let texts = texts(tracks[deck].as_deref(), decks[deck]);
             if shown_texts[deck].as_ref() != Some(&texts) {
