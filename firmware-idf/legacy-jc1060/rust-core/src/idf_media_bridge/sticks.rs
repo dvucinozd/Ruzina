@@ -37,6 +37,18 @@ pub(super) const FAILED: u32 = 61;
 pub(super) const POLL_MAX_US: u32 = 62;
 pub(super) const GONE: u32 = 63;
 pub(super) const TOOK_MS: u32 = 64;
+/// A load's reads before its file opens, in microseconds (capped at 24 bits), with the
+/// stick in bits 24 and up: the track's preflight (cues and analysis); its cover.
+const PREFLIGHT_US: u32 = 65;
+#[cfg(feature = "idf-slint-ui")]
+const COVER_US: u32 = 66;
+/// USB 1's catalog handed to the screen, in microseconds.
+const PUBLISH_US: u32 = 67;
+
+/// `tag` with microseconds since `start`, capped at 24 bits.
+fn took(tag: u32, start: u64) -> u32 {
+    tag | now_us().saturating_sub(start).min(0xff_ffff) as u32
+}
 
 /// The C clock: IDF's monotonic timer.
 pub(super) fn now_us() -> u64 {
@@ -80,7 +92,11 @@ impl Ready {
 
     /// Track `index`'s Rekordbox cues and its screen view (texts, analysis, cover), read
     /// before the deck opens it.
-    fn prepare(&mut self, index: u32) -> (Option<HotCueBank>, LoadedTrack) {
+    fn prepare(
+        &mut self,
+        index: u32,
+        report: &impl Fn(u32, u32),
+    ) -> (Option<HotCueBank>, LoadedTrack) {
         let Self {
             source,
             binding,
@@ -108,11 +124,23 @@ impl Ready {
             index: index as u16,
             track,
         };
+        let tag = (*source as u32) << 24;
+        let start = now_us();
         let prepared = block_on(Box::pin(crate::media_load::preflight(
             volume, candidate, 1, &current, &published,
         )))
         .ok();
+        report(PREFLIGHT_US, took(tag, start));
         let cues = prepared.as_ref().map(|prepared| prepared.source);
+        #[cfg(feature = "idf-slint-ui")]
+        let cover = {
+            let start = now_us();
+            let cover = super::read_cover(volume, track.artwork_path.as_str(), &current);
+            report(COVER_US, took(tag, start));
+            cover
+        };
+        #[cfg(not(feature = "idf-slint-ui"))]
+        let cover = None;
         let view = LoadedTrack {
             index,
             title: track.title.as_str().into(),
@@ -120,10 +148,7 @@ impl Ready {
             key: track.key.as_str().into(),
             duration_ms: track.duration_ms,
             analysis: prepared.and_then(|prepared| prepared.publication),
-            #[cfg(feature = "idf-slint-ui")]
-            cover: super::read_cover(volume, track.artwork_path.as_str(), &current),
-            #[cfg(not(feature = "idf-slint-ui"))]
-            cover: None,
+            cover,
         };
         (cues, view)
     }
@@ -500,7 +525,9 @@ pub(super) fn run() -> i32 {
                     if let Some(nodes) = ready.playlists {
                         report(load_event::PLAYLISTS, nodes);
                     }
+                    let start = now_us();
                     ready.publish();
+                    report(PUBLISH_US, took(0, start));
                 }
                 crate::media_signal::activate_source(source, lease);
                 let _ = crate::deck_transport::MEDIA[source].take();
@@ -625,7 +652,7 @@ pub(super) fn run() -> i32 {
                 #[cfg(feature = "idf-deck-mix")]
                 super::decoder_gap::wait(&RINGS[deck]);
                 // Its cues and screen view, read before the deck opens its file.
-                let (cues, view) = ready.prepare(request.index);
+                let (cues, view) = ready.prepare(request.index, &report);
                 let path = ready.path(request.index);
                 let (lease, current) = (ready.binding.lease, live(request.source, ready.binding));
                 // The deck's track plays on until the load takes its place (a PLAY or a
