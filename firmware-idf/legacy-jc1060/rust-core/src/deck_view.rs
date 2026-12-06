@@ -554,8 +554,9 @@ static LIBRARY_LEN: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)]
 /// The stick whose tracks the Library shows (0 USB 1, 1 USB 2): LOAD loads from it.
 /// Written by the engine, as the level is.
 static STICK: AtomicU32 = AtomicU32::new(0);
-/// The selected row of the level shown.
-static SELECTED: AtomicU32 = AtomicU32::new(0);
+/// Each stick's selected row, of the level it shows. Kept apart, so a view the screen
+/// task built for one stick never moves the other's selection.
+static SELECTED: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
 
 /// One folder or playlist of the export's playlist tree.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -625,13 +626,13 @@ static SHELF: [AtomicPtr<Shelf>; STICKS] = [
     AtomicPtr::new(core::ptr::null_mut()),
 ];
 
-/// The level the Library shows: `ALL` the catalog's tracks, `TOP` the playlist tree's
-/// top level, otherwise a node index. Written by the engine.
-static LEVEL: AtomicU32 = AtomicU32::new(ALL);
+/// The level each stick's Library shows: `ALL` the catalog's tracks, `TOP` the playlist
+/// tree's top level, otherwise a node index. Written by the engine.
+static LEVEL: [AtomicU32; STICKS] = [AtomicU32::new(ALL), AtomicU32::new(ALL)];
 const ALL: u32 = u32::MAX;
 const TOP: u32 = u32::MAX - 1;
-/// The selection in the track list, while the playlists are shown.
-static ALL_SELECTED: AtomicU32 = AtomicU32::new(0);
+/// Each stick's selection in its track list, while its playlists are shown.
+static ALL_SELECTED: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
 
 /// A level of the Library.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -666,9 +667,7 @@ pub(crate) fn publish_shelf(stick: usize, shelf: Shelf) {
     }
     #[cfg(not(test))]
     let _ = old;
-    if stick == self::stick() {
-        LEVEL.store(ALL, Ordering::Relaxed);
-    }
+    LEVEL[stick].store(ALL, Ordering::Relaxed);
 }
 
 /// Takes the playlist trees back down and shows USB 1, for the next test.
@@ -682,7 +681,11 @@ pub(crate) fn clear_shelf() {
         }
     }
     STICK.store(0, Ordering::Relaxed);
-    LEVEL.store(ALL, Ordering::Relaxed);
+    for stick in 0..STICKS {
+        LEVEL[stick].store(ALL, Ordering::Relaxed);
+        SELECTED[stick].store(0, Ordering::Relaxed);
+        ALL_SELECTED[stick].store(0, Ordering::Relaxed);
+    }
 }
 
 /// The shown stick's playlist tree, if its catalog has one.
@@ -696,22 +699,15 @@ pub(crate) fn stick() -> usize {
     STICK.load(Ordering::Relaxed) as usize & 1
 }
 
-/// Shows stick `stick`'s tracks, from the top of its track list; nothing when it is
-/// already shown. The engine's side, as the level is.
+/// Shows stick `stick`'s tracks, at the level and row it was left on. The engine's
+/// side, as the level is.
 pub(crate) fn show_stick(stick: usize) {
-    let stick = stick & 1;
-    if stick == self::stick() {
-        return;
-    }
-    STICK.store(stick as u32, Ordering::Relaxed);
-    LEVEL.store(ALL, Ordering::Relaxed);
-    SELECTED.store(0, Ordering::Relaxed);
-    ALL_SELECTED.store(0, Ordering::Relaxed);
+    STICK.store(stick as u32 & 1, Ordering::Relaxed);
 }
 
 /// The level shown.
 pub(crate) fn level() -> Level {
-    match LEVEL.load(Ordering::Relaxed) {
+    match LEVEL[stick()].load(Ordering::Relaxed) {
         ALL => Level::All,
         TOP => Level::Top,
         node => Level::Node(node),
@@ -744,7 +740,7 @@ const fn level_code(level: Level) -> u32 {
 /// task's side. Rows past `VIEW_MAX` are left out.
 pub(crate) fn publish_view(stick: usize, level: Level, rows: Option<&[u32]>, selected: u32) {
     VIEW_SEQUENCE.fetch_add(1, Ordering::AcqRel);
-    SELECTED.store(selected, Ordering::Relaxed);
+    SELECTED[stick].store(selected, Ordering::Relaxed);
     VIEW_STICK.store(stick as u32, Ordering::Relaxed);
     match rows {
         Some(rows) => {
@@ -852,7 +848,7 @@ pub(crate) fn selected_row() -> Option<Row> {
     let position = through_view(level, || {
         let len = VIEW_LEN.load(Ordering::Relaxed);
         (len != 0).then(|| {
-            let index = SELECTED.load(Ordering::Relaxed).min(len - 1);
+            let index = SELECTED[stick()].load(Ordering::Relaxed).min(len - 1);
             VIEW_ROWS[index as usize].load(Ordering::Relaxed)
         })
     });
@@ -861,7 +857,7 @@ pub(crate) fn selected_row() -> Option<Row> {
         ViewRead::Absent => {
             let len = base_len(level);
             (len != 0)
-                .then(|| SELECTED.load(Ordering::Relaxed).min(len - 1))
+                .then(|| SELECTED[stick()].load(Ordering::Relaxed).min(len - 1))
                 .and_then(|index| base_row_at(level, index))
         }
         ViewRead::Busy => None,
@@ -874,8 +870,8 @@ pub(crate) fn open() -> bool {
     let Some(Row::Node(node)) = selected_row() else {
         return false;
     };
-    LEVEL.store(node, Ordering::Relaxed);
-    SELECTED.store(0, Ordering::Relaxed);
+    LEVEL[stick()].store(node, Ordering::Relaxed);
+    SELECTED[stick()].store(0, Ordering::Relaxed);
     true
 }
 
@@ -890,10 +886,11 @@ pub(crate) fn back() -> bool {
             if base_len(Level::Top) == 0 {
                 return false;
             }
-            ALL_SELECTED.store(SELECTED.load(Ordering::Relaxed), Ordering::Relaxed);
+            ALL_SELECTED[stick()]
+                .store(SELECTED[stick()].load(Ordering::Relaxed), Ordering::Relaxed);
             (TOP, 0)
         }
-        Level::Top => (ALL, ALL_SELECTED.load(Ordering::Relaxed)),
+        Level::Top => (ALL, ALL_SELECTED[stick()].load(Ordering::Relaxed)),
         Level::Node(node) => {
             let shelf = shelf();
             let parent = shelf
@@ -912,9 +909,9 @@ pub(crate) fn back() -> bool {
             (parent.unwrap_or(TOP), row as u32)
         }
     };
-    LEVEL.store(up, Ordering::Relaxed);
+    LEVEL[stick()].store(up, Ordering::Relaxed);
     let len = level_len(level());
-    SELECTED.store(selected.min(len.saturating_sub(1)), Ordering::Relaxed);
+    SELECTED[stick()].store(selected.min(len.saturating_sub(1)), Ordering::Relaxed);
     true
 }
 
@@ -943,9 +940,9 @@ pub(crate) fn playlists() -> bool {
         .iter()
         .position(|&child| child == top)
         .unwrap_or(0) as u32;
-    LEVEL.store(TOP, Ordering::Relaxed);
+    LEVEL[stick()].store(TOP, Ordering::Relaxed);
     let len = level_len(Level::Top);
-    SELECTED.store(row.min(len.saturating_sub(1)), Ordering::Relaxed);
+    SELECTED[stick()].store(row.min(len.saturating_sub(1)), Ordering::Relaxed);
     true
 }
 
@@ -1256,14 +1253,14 @@ pub(crate) fn take_library(stick: usize) -> Option<Box<Library>> {
 /// The selected row of the level shown; `None` while it has no rows.
 pub(crate) fn selected() -> Option<u32> {
     let len = level_len(level());
-    (len != 0).then(|| SELECTED.load(Ordering::Relaxed).min(len - 1))
+    (len != 0).then(|| SELECTED[stick()].load(Ordering::Relaxed).min(len - 1))
 }
 
 /// Selects row `index` of the level shown, within it.
 pub(crate) fn select(index: u32) {
     let len = level_len(level());
     if len != 0 {
-        SELECTED.store(index.min(len - 1), Ordering::Relaxed);
+        SELECTED[stick()].store(index.min(len - 1), Ordering::Relaxed);
     }
 }
 

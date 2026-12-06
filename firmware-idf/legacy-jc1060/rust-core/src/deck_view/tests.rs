@@ -290,6 +290,11 @@ fn the_library_shows_one_stick_and_its_view_and_playlists_stay_its_own() {
     // USB 1's view is not USB 2's: USB 2's two tracks in their own order.
     assert_eq!(level_len(Level::All), 2);
     assert_eq!(selected_row(), Some(Row::Track(0)), "from the top");
+    // A view the screen task built for USB 1 before the switch, published after it,
+    // moves neither USB 2's list nor its selection.
+    publish_view(0, Level::All, Some(&[1, 0, 3]), 1);
+    assert_eq!(level_len(Level::All), 2);
+    assert_eq!(selected_row(), Some(Row::Track(0)));
     browse(5);
     assert_eq!(selected_row(), Some(Row::Track(1)));
     // USB 1's playlists come in: USB 2's Library stays where it is, with none.
@@ -306,8 +311,20 @@ fn the_library_shows_one_stick_and_its_view_and_playlists_stay_its_own() {
     show_stick(0);
     assert_eq!(stick(), 0);
     assert!(shelf().is_some());
-    assert_eq!(selected(), Some(0));
     assert_eq!(level_len(Level::All), 3, "USB 1's view again");
+    assert_eq!(
+        selected_row(),
+        Some(Row::Track(0)),
+        "on the row USB 1's last view selected"
+    );
+    // Each stick keeps its own level: USB 1 on its playlists, USB 2 on its tracks.
+    assert!(back());
+    assert_eq!(level(), Level::Top);
+    show_stick(1);
+    assert_eq!(level(), Level::All);
+    assert_eq!(selected(), Some(1));
+    show_stick(0);
+    assert_eq!(level(), Level::Top);
     clear_shelf();
     publish_view(0, Level::All, None, 0);
     for stick in 0..STICKS {
