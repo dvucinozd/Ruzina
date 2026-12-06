@@ -31,9 +31,18 @@ type Device = Sliced<ruzina_media_io::read_ahead::ReadAhead<ReadClient<Port>>>;
 /// Reads it held let one poll run 95 ms (USB 2's 189 tracks at boot, s275).
 const IMPORT_SLICE_US: u32 = 4_000;
 
-/// When the import poll under way began (`esp_timer`, low 32 bits), 0 for none. Only the
-/// client task touches it.
+/// Whether an import poll is under way and has its slice still, and when it began
+/// (`esp_timer`, low 32 bits). Only the client task touches them.
+static SLICE_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 static SLICE_START: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// An import poll begins at `now`, with its slice; or ends (`None`).
+fn slice(now: Option<u32>) {
+    if let Some(now) = now {
+        SLICE_START.store(now, Ordering::Relaxed);
+    }
+    SLICE_ON.store(now.is_some(), Ordering::Relaxed);
+}
 
 /// The stick's read path for its volume: the read-ahead, giving the turn back once a
 /// catalog import's poll has had its slice (`IMPORT_SLICE_US`). The decks' own reads,
@@ -43,10 +52,10 @@ pub(super) struct Sliced<D>(D);
 /// Whether the import poll under way has had its slice; the first caller to see it
 /// spent ends the slice, so a poll gives the turn back once.
 fn slice_spent(now: u32) -> bool {
-    let start = SLICE_START.load(Ordering::Relaxed);
-    let spent = start != 0 && now.wrapping_sub(start) >= IMPORT_SLICE_US;
+    let spent = SLICE_ON.load(Ordering::Relaxed)
+        && now.wrapping_sub(SLICE_START.load(Ordering::Relaxed)) >= IMPORT_SLICE_US;
     if spent {
-        SLICE_START.store(0, Ordering::Relaxed);
+        slice(None);
     }
     spent
 }
@@ -491,9 +500,9 @@ impl Stick {
         // SAFETY: the static vtable only notifies the client task this runs on.
         let waker = unsafe { Waker::from_raw(raw_waker()) };
         let start = now_us();
-        SLICE_START.store((start as u32).max(1), Ordering::Relaxed);
+        slice(Some(start as u32));
         let polled = future.as_mut().poll(&mut Context::from_waker(&waker));
-        SLICE_START.store(0, Ordering::Relaxed);
+        slice(None);
         let end = now_us();
         self.poll_max_us = self
             .poll_max_us
@@ -989,16 +998,19 @@ mod tests {
     #[test]
     fn an_import_poll_gives_its_turn_back_once_after_its_slice() {
         // No import poll under way: the decks' reads never wait.
-        SLICE_START.store(0, Ordering::Relaxed);
+        slice(None);
         assert!(!slice_spent(1_000_000));
         // A poll that began at 1 000 us has its slice until 5 000 us, then gives the
         // turn back once.
-        SLICE_START.store(1_000, Ordering::Relaxed);
+        slice(Some(1_000));
         assert!(!slice_spent(4_999));
         assert!(slice_spent(5_000));
         assert!(!slice_spent(9_000));
-        // Across the 32-bit clock's wrap.
-        SLICE_START.store(u32::MAX - 1_000, Ordering::Relaxed);
+        // From the clock's start, and across its 32-bit wrap.
+        slice(Some(0));
+        assert!(!slice_spent(0));
+        assert!(slice_spent(4_000));
+        slice(Some(u32::MAX - 1_000));
         assert!(!slice_spent(2_000));
         assert!(slice_spent(3_000));
 
