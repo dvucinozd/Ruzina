@@ -2440,6 +2440,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     // SAFETY: the caller hands over the shown frame buffer.
     let frame = unsafe { core::slice::from_raw_parts_mut(shown, WIDTH * HEIGHT) };
     let mut tracks: [Option<Box<LoadedTrack>>; 2] = [None, None];
+    let mut shown_tracks = [deck_view::ShownTrack::default(); 2];
     let mut shown_texts: [Option<DeckTexts>; 2] = [None, None];
     let mut shown_fx = None;
     // The channel meters' lit segments; they fall a segment a frame.
@@ -2598,9 +2599,13 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 show_cover(&ui, deck, track.cover.as_deref());
                 show_memory(&ui, deck, Some(&track));
                 tracks[deck] = Some(track);
+                shown_tracks[deck].arrived();
                 lane_at[deck] = None;
             }
-            if !decks[deck].has(deck_view::LOADED) && tracks[deck].is_some() {
+            // A new track comes before the engine has it LOADED; it goes once unloaded.
+            if !shown_tracks[deck].keep(decks[deck].has(deck_view::LOADED))
+                && tracks[deck].is_some()
+            {
                 show_cover(&ui, deck, None);
                 show_memory(&ui, deck, None);
                 tracks[deck] = None;
