@@ -16,6 +16,8 @@ pub struct StatusStamp {
     pub boot: u32,
     pub sequence: u32,
     pub catalog: Option<CatalogPublicationId>,
+    /// USB 2's listed revision, as `catalog` is USB 1's; `None` while it has none.
+    pub revision_2: Option<u32>,
     pub load_generations: [u32; 2],
 }
 
@@ -42,6 +44,7 @@ impl StatusSequencer {
     pub fn stamp(
         &mut self,
         catalog: Option<CatalogPublicationId>,
+        revision_2: Option<u32>,
         load_generations: [u32; 2],
     ) -> StatusStamp {
         self.sequence = self.sequence.wrapping_add(1);
@@ -49,6 +52,7 @@ impl StatusSequencer {
             boot: self.boot,
             sequence: self.sequence,
             catalog,
+            revision_2,
             load_generations,
         }
     }
@@ -121,15 +125,15 @@ mod tests {
     #[test]
     fn responses_apply_only_in_snapshot_order_or_after_a_reboot() {
         let mut server = StatusSequencer::new(0xabcd);
-        let first = server.stamp(None, [0, 0]);
-        let second = server.stamp(None, [1, 0]);
+        let first = server.stamp(None, None, [0, 0]);
+        let second = server.stamp(None, None, [1, 0]);
         assert!(second.supersedes(&first));
         assert!(
             !first.supersedes(&second),
             "a slow older response is dropped"
         );
         assert!(!second.supersedes(&second));
-        let rebooted = StatusSequencer::new(0x1234).stamp(None, [0, 0]);
+        let rebooted = StatusSequencer::new(0x1234).stamp(None, None, [0, 0]);
         assert!(rebooted.supersedes(&second));
         let wrapped = StatusStamp {
             sequence: 0,

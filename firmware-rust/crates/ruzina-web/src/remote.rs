@@ -51,8 +51,8 @@ pub enum RemoteCommand {
     },
     /// `track` is the export's track id, `revision` the catalog revision the
     /// page listed it from (see [`crate::status::resolve_load`]). `stick` is the USB
-    /// port the track is on (`source=`): 1, the listed library, or 2, which has no
-    /// listing yet: its `track` is the catalog index plus one, and `revision` is 0.
+    /// port whose listing it came from (`source=`, 1 when absent): each stick has its
+    /// own listing and revision.
     Load {
         deck: DeckId,
         stick: u8,
@@ -237,15 +237,10 @@ pub fn parse_remote(query: &str) -> Result<RemoteCommand, RemoteError> {
                     .and_then(parse::parse_u32)
                     .filter(|track| *track != 0)
                     .ok_or(RemoteError::Track)?,
-                // USB 2 has no listing whose revision a page could have seen.
-                revision: if stick == 2 {
-                    0
-                } else {
-                    parse::query_value(query, "revision")
-                        .and_then(parse::parse_u32)
-                        .filter(|revision| *revision != 0)
-                        .ok_or(RemoteError::Track)?
-                },
+                revision: parse::query_value(query, "revision")
+                    .and_then(parse::parse_u32)
+                    .filter(|revision| *revision != 0)
+                    .ok_or(RemoteError::Track)?,
             }
         }
         _ => return Err(RemoteError::UnknownAction),
@@ -426,6 +421,7 @@ mod tests {
                 RemoteError::Value,
             ),
             ("action=load&deck=1&source=2", RemoteError::Track),
+            ("action=load&deck=1&track=5&source=2", RemoteError::Track),
             ("action=cue&deck=1&password=x", RemoteError::SecretInQuery),
         ] {
             assert_eq!(parse_remote(query), Err(error), "{query}");
@@ -440,12 +436,12 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_remote("action=load&deck=1&track=5&source=2"),
+            parse_remote("action=load&deck=1&track=5&revision=2&source=2"),
             Ok(RemoteCommand::Load {
                 deck: DeckId::One,
                 stick: 2,
                 track: 5,
-                revision: 0
+                revision: 2
             })
         );
         assert_eq!(

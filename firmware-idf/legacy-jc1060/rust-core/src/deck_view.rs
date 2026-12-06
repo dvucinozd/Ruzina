@@ -978,28 +978,30 @@ pub(crate) static SHOW_OVERVIEW: AtomicBool = AtomicBool::new(false);
 /// Rows one Shift + browse detent moves the selection.
 pub(crate) const SHIFT_BROWSE_ROWS: i32 = 10;
 
-/// Hands stick `stick`'s tracks, by catalog index, to the Library page. The selection
-/// stays, within the new list. The Web Remote lists USB 1's.
+/// Hands stick `stick`'s tracks, by catalog index, to the Library page and the Web
+/// Remote. The selection stays, within the new list.
 pub(crate) fn publish_library(stick: usize, rows: Vec<LibraryRow>) {
     LIBRARY_LEN[stick].store(rows.len() as u32, Ordering::Release);
     #[cfg(feature = "web-remote")]
-    if stick == 0 {
-        WEB_LIBRARY.put(Box::new(WebLibrary {
-            revision: WEB_REVISION
-                .fetch_add(1, Ordering::Relaxed)
-                .wrapping_add(1)
-                .max(1),
-            media: WEB_MEDIA.load(Ordering::Acquire),
-            rows: rows.clone(),
-        }));
-    }
+    WEB_LIBRARY[stick].put(Box::new(WebLibrary {
+        stick,
+        revision: WEB_REVISION[stick]
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1)
+            .max(1),
+        media: WEB_MEDIA[stick].load(Ordering::Acquire),
+        rows: rows.clone(),
+    }));
     LIBRARY[stick].put(Box::new(Library { rows }));
 }
 
-/// The catalog as the Web Remote lists it: its own copy, as the screen owns the other.
-/// `revision` changes with each new list, so a page loads only what it listed.
+/// A stick's catalog as the Web Remote lists it: its own copy, as the screen owns the
+/// other. `revision` changes with each new list of that stick, so a page loads only what
+/// it listed.
 #[cfg(feature = "web-remote")]
 pub(crate) struct WebLibrary {
+    /// 0 USB 1, 1 USB 2.
+    pub(crate) stick: usize,
     pub(crate) revision: u32,
     /// The media session it was read in, as [`WEB_MEDIA`] counts them.
     media: u32,
@@ -1007,31 +1009,32 @@ pub(crate) struct WebLibrary {
 }
 
 #[cfg(feature = "web-remote")]
-static WEB_LIBRARY: Mailbox<WebLibrary> = Mailbox::new();
+static WEB_LIBRARY: [Mailbox<WebLibrary>; STICKS] = [Mailbox::new(), Mailbox::new()];
 #[cfg(feature = "web-remote")]
-static WEB_REVISION: AtomicU32 = AtomicU32::new(0);
-/// Media sessions ended since boot: a catalog read in an earlier one is gone.
+static WEB_REVISION: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
+/// Each stick's media sessions ended since boot: a catalog read in an earlier one is gone.
 #[cfg(feature = "web-remote")]
-static WEB_MEDIA: AtomicU32 = AtomicU32::new(0);
+static WEB_MEDIA: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
 
-/// The media went away: the Web Remote stops listing its catalog at once, rather than
-/// until the next one is read, and a load from that list is refused.
+/// Stick `stick` went away: the Web Remote stops listing its catalog at once, rather
+/// than until the next one is read, and a load from that list is refused.
 #[cfg(feature = "web-remote")]
-pub(crate) fn revoke_web_library() {
-    WEB_MEDIA.fetch_add(1, Ordering::Release);
-    WEB_REVISION.fetch_add(1, Ordering::Relaxed);
+pub(crate) fn revoke_web_library(stick: usize) {
+    WEB_MEDIA[stick].fetch_add(1, Ordering::Release);
+    WEB_REVISION[stick].fetch_add(1, Ordering::Relaxed);
 }
 
-/// Whether `library` belongs to the media in use now.
+/// Whether `library` belongs to its stick's media in use now.
 #[cfg(feature = "web-remote")]
 pub(crate) fn web_library_current(library: &WebLibrary) -> bool {
-    library.media == WEB_MEDIA.load(Ordering::Acquire)
+    library.media == WEB_MEDIA[library.stick].load(Ordering::Acquire)
 }
 
-/// The catalog for the Web Remote, if a new list arrived since the last call. Web task.
+/// Stick `stick`'s catalog for the Web Remote, if a new list arrived since the last
+/// call. Web task.
 #[cfg(feature = "web-remote")]
-pub(crate) fn take_web_library() -> Option<Box<WebLibrary>> {
-    WEB_LIBRARY.take()
+pub(crate) fn take_web_library(stick: usize) -> Option<Box<WebLibrary>> {
+    WEB_LIBRARY[stick].take()
 }
 
 /// A deck's loaded track as the Web Remote shows it.
@@ -1039,6 +1042,8 @@ pub(crate) fn take_web_library() -> Option<Box<WebLibrary>> {
 pub(crate) struct WebTrack {
     /// Catalog index; `u32::MAX` for no track.
     pub(crate) index: u32,
+    /// The stick it was read from: 0 USB 1, 1 USB 2.
+    pub(crate) stick: u8,
     pub(crate) title: String,
     pub(crate) artist: String,
     pub(crate) duration_ms: u32,
@@ -1081,11 +1086,11 @@ pub(crate) fn take_web_track(deck: usize) -> Option<Box<WebTrack>> {
     WEB_TRACKS[deck].take()
 }
 
-/// The revision of the newest catalog list, as [`WebLibrary::revision`] gives it. The
-/// USB task checks a Web Remote load against it.
+/// The revision of stick `stick`'s newest catalog list, as [`WebLibrary::revision`]
+/// gives it. The USB task checks a Web Remote load against it.
 #[cfg(feature = "web-remote")]
-pub(crate) fn web_revision() -> u32 {
-    WEB_REVISION.load(Ordering::Relaxed).max(1)
+pub(crate) fn web_revision(stick: usize) -> u32 {
+    WEB_REVISION[stick].load(Ordering::Relaxed).max(1)
 }
 
 /// The Web Remote's other controls (the mixer, SYNC, PFL, Tempo, loops), from the web task
@@ -1458,6 +1463,7 @@ pub(crate) fn publish_track(deck: usize, track: Box<LoadedTrack>) {
     #[cfg(feature = "web-remote")]
     WEB_TRACKS[deck].put(Box::new(WebTrack {
         index: track.index,
+        stick: track.stick,
         title: track.title.clone(),
         artist: track.artist.clone(),
         duration_ms: track.duration_ms,

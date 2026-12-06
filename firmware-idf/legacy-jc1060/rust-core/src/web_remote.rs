@@ -7,7 +7,7 @@
 //! controls (the mixer, SYNC, PFL, Tempo, loops) go as the controller sends them, through
 //! [`deck_view::WEB_EVENTS`]. The USB task's side of all of it is [`service`].
 //!
-//! The page lists the catalog from the Web Remote's own copy
+//! The page lists each stick's catalog from the Web Remote's own copy
 //! ([`deck_view::take_web_library`]) and shows each deck's title and duration
 //! ([`deck_view::take_web_track`]). A load goes to the USB task through [`WEB_LOAD`], into
 //! the same admission as a LOAD, without moving the screen's selection. A seek goes
@@ -150,8 +150,8 @@ impl Exchange {
 /// Web task only: each request's ticket comes from here.
 static TICKET: AtomicU32 = AtomicU32::new(0);
 
-/// Each deck's Web Remote load: the catalog index plus one, and the catalog revision the
-/// page listed it from.
+/// Each deck's Web Remote load: the catalog index plus one, the catalog revision the page
+/// listed it from, and its stick (0 USB 1, 1 USB 2).
 pub(crate) static WEB_LOAD: [Exchange; 2] = [const { Exchange::new() }; 2];
 /// Each deck's Web Remote seek: the position in ms, whether the page sent the deck's load
 /// generation, and that generation.
@@ -191,7 +191,8 @@ fn wait() {
 struct WebState {
     /// The deck's name, as `ruzina_web_set_name` set it.
     name: alloc::string::String,
-    library: Option<Box<WebLibrary>>,
+    /// Each stick's catalog: USB 1, USB 2.
+    libraries: [Option<Box<WebLibrary>>; deck_view::STICKS],
     tracks: [Option<Box<WebTrack>>; 2],
 }
 
@@ -212,23 +213,30 @@ impl WebState {
                 .collect();
             self.name = alloc::string::String::from_utf8(bytes).unwrap_or_default();
         }
-        if let Some(library) = deck_view::take_web_library() {
-            self.library = Some(library);
-        }
-        // A catalog of media that has gone: the status then has no revision, the page
-        // empties its list and a load from it is refused.
-        if self
-            .library
-            .as_deref()
-            .is_some_and(|library| !deck_view::web_library_current(library))
-        {
-            self.library = None;
+        for (stick, slot) in self.libraries.iter_mut().enumerate() {
+            if let Some(library) = deck_view::take_web_library(stick) {
+                *slot = Some(library);
+            }
+            // A catalog of a stick that has gone: the status then has no revision for it,
+            // the page empties that list and a load from it is refused.
+            if slot
+                .as_deref()
+                .is_some_and(|library| !deck_view::web_library_current(library))
+            {
+                *slot = None;
+            }
         }
         for (deck, track) in self.tracks.iter_mut().enumerate() {
             if let Some(new) = deck_view::take_web_track(deck) {
                 *track = Some(new);
             }
         }
+    }
+
+    /// The listing of stick `stick` as the page numbers it (1 USB 1, 2 USB 2).
+    fn library(&self, stick: u8) -> Option<&WebLibrary> {
+        let index = usize::from(stick).checked_sub(1)?;
+        self.libraries.get(index)?.as_deref()
     }
 
     /// Deck `deck`'s track, while the engine has it loaded.
@@ -364,7 +372,7 @@ impl WebBackend for Backend<'_> {
         };
         let media = if crate::media_signal::muted() {
             Media::Removed
-        } else if self.state.library.is_none() {
+        } else if self.state.library(1).is_none() {
             Media::Reading
         } else {
             Media::Ready
@@ -515,7 +523,7 @@ impl WebBackend for Backend<'_> {
         };
         StatusParts {
             name: state.name.as_str(),
-            catalog: state.library.as_ref().map(|library| CatalogPublicationId {
+            catalog: state.library(1).map(|library| CatalogPublicationId {
                 lease: LEASE,
                 revision: library.revision,
             }),
@@ -591,9 +599,15 @@ impl WebBackend for Backend<'_> {
         }
     }
 
-    /// `track` is the row's `track_key`: the catalog index plus one.
+    /// From USB 1. `track` is the row's `track_key`: the catalog index plus one.
     fn load(&mut self, deck: DeckId, track: u32, revision: u32) -> LoadOutcome {
-        let Some(library) = self.state.library.as_deref() else {
+        self.load_from(deck, 1, track, revision)
+    }
+
+    /// `track` is the row's `track_key` in stick `stick`'s listing: the catalog index plus
+    /// one.
+    fn load_from(&mut self, deck: DeckId, stick: u8, track: u32, revision: u32) -> LoadOutcome {
+        let Some(library) = self.state.library(stick) else {
             return LoadOutcome::NotFound;
         };
         if library.revision != revision {
@@ -605,16 +619,8 @@ impl WebBackend for Backend<'_> {
         // The engine decides, as for a LOAD on the controller: LOAD LOCK, a load in flight
         // from any source, the media. `Loaded` means it took the load; a track that then
         // fails to open leaves the deck empty in the status.
-        load_outcome(WEB_LOAD[deck_index(deck)].ask([track, revision, 0]))
-    }
-
-    /// `track` is USB 2's catalog index plus one; a track it does not have leaves the
-    /// deck empty.
-    fn load_from_stick_2(&mut self, deck: DeckId, track: u32) -> LoadOutcome {
-        if track == 0 {
-            return LoadOutcome::NotFound;
-        }
-        load_outcome(WEB_LOAD[deck_index(deck)].ask([track, 0, 1]))
+        let source = library.stick as u32;
+        load_outcome(WEB_LOAD[deck_index(deck)].ask([track, revision, source]))
     }
 
     fn duration_ms(&self, deck: DeckId) -> Option<u32> {
@@ -624,10 +630,17 @@ impl WebBackend for Backend<'_> {
     }
 
     fn library(&self) -> Option<(u32, usize)> {
+        self.library_of(1)
+    }
+
+    fn library_of(&self, stick: u8) -> Option<(u32, usize)> {
         self.state
-            .library
-            .as_deref()
+            .library(stick)
             .map(|library| (library.revision, library.rows.len()))
+    }
+
+    fn deck_sticks(&self) -> [u8; 2] {
+        core::array::from_fn(|deck| self.state.track(deck).map_or(1, |track| track.stick + 1))
     }
 
     fn wave(&self, deck: DeckId) -> Option<(u32, &[u8])> {
@@ -638,7 +651,11 @@ impl WebBackend for Backend<'_> {
     }
 
     fn library_row(&self, index: usize) -> Option<LibraryRow<'_>> {
-        let row = self.state.library.as_deref()?.rows.get(index)?;
+        self.library_row_of(1, index)
+    }
+
+    fn library_row_of(&self, stick: u8, index: usize) -> Option<LibraryRow<'_>> {
+        let row = self.state.library(stick)?.rows.get(index)?;
         Some(LibraryRow {
             track_key: index as u32 + 1,
             title: if row.title.is_empty() {
@@ -709,13 +726,14 @@ pub(crate) fn service(mix: &mut crate::deck_mix::Mix) {
     }
     use crate::deck_engine::{LoadRefused, SeekRefused};
     for (i, deck) in DECKS.into_iter().enumerate() {
-        // The third word is the stick: 0 USB 1, whose listing the page saw, 1 USB 2.
+        // The third word is the stick whose listing the page saw: 0 USB 1, 1 USB 2.
         if let Some((ticket, [track, revision, source])) = WEB_LOAD[i].take() {
             crate::screen_idle::remote();
-            let answer = if source == 0 && revision != deck_view::web_revision() {
+            let source = source as usize & 1;
+            let answer = if revision != deck_view::web_revision(source) {
                 CHANGED
             } else {
-                match mix.engine().try_load_from(deck, source as usize, track - 1) {
+                match mix.engine().try_load_from(deck, source, track - 1) {
                     Ok(()) => DONE,
                     Err(LoadRefused::Locked) => LOCKED,
                     Err(LoadRefused::Busy) => BUSY,

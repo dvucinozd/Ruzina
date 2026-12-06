@@ -20,8 +20,10 @@ struct Fake {
     controls: Vec<ControlEvent>,
     seeks: Vec<(DeckId, u32, Option<u32>)>,
     loads: Vec<(DeckId, u32, u32)>,
-    /// Loads from USB 2: deck and track.
-    stick_2_loads: Vec<(DeckId, u32)>,
+    /// Loads from USB 2: deck, track and revision.
+    stick_2_loads: Vec<(DeckId, u32, u32)>,
+    /// (revision, rows) of USB 2's listed catalog.
+    stick_2: Option<(u32, Vec<(u32, String)>)>,
     busy: bool,
     seek_outcome: Option<SeekOutcome>,
     load_outcome: Option<LoadOutcome>,
@@ -80,9 +82,37 @@ impl WebBackend for Fake {
         self.loads.push((deck, track, revision));
         self.load_outcome.unwrap_or(LoadOutcome::Loaded)
     }
-    fn load_from_stick_2(&mut self, deck: DeckId, track: u32) -> LoadOutcome {
-        self.stick_2_loads.push((deck, track));
+    fn load_from(&mut self, deck: DeckId, stick: u8, track: u32, revision: u32) -> LoadOutcome {
+        if stick == 1 {
+            return self.load(deck, track, revision);
+        }
+        self.stick_2_loads.push((deck, track, revision));
         self.load_outcome.unwrap_or(LoadOutcome::Loaded)
+    }
+    fn library_of(&self, stick: u8) -> Option<(u32, usize)> {
+        match stick {
+            1 => self.library(),
+            _ => self
+                .stick_2
+                .as_ref()
+                .map(|(revision, rows)| (*revision, rows.len())),
+        }
+    }
+    fn library_row_of(&self, stick: u8, index: usize) -> Option<LibraryRow<'_>> {
+        if stick == 1 {
+            return self.library_row(index);
+        }
+        let (key, title) = self.stick_2.as_ref()?.1.get(index)?;
+        Some(LibraryRow {
+            track_key: *key,
+            title,
+            artist: "Artist 2",
+            bpm: 126,
+            duration_ms: 20_000,
+        })
+    }
+    fn deck_sticks(&self) -> [u8; 2] {
+        [2, 1]
     }
     fn duration_ms(&self, _: DeckId) -> Option<u32> {
         self.duration
@@ -540,15 +570,32 @@ fn seeks_are_clamped_and_loads_carry_the_listed_revision() {
     );
     assert_eq!(body(&ok), "OK");
     assert_eq!(fake.loads, [(DeckId::Two, 42, 3)]);
-    // USB 2 has no listing: its load carries no revision and takes its own path.
+    // A load from USB 2 names the revision of USB 2's listing, on either route.
     let usb_2 = exchange(
         &mut server,
         &mut fake,
-        &post("/api/control?action=load&deck=1&track=5&source=2"),
+        &post("/api/control?action=load&deck=1&track=5&revision=9&source=2"),
     );
     assert_eq!(body(&usb_2), "OK");
-    assert_eq!(fake.stick_2_loads, [(DeckId::One, 5)]);
+    let usb_2 = exchange(
+        &mut server,
+        &mut fake,
+        &post("/api/load?track_key=6&generation=9&deck=2&source=2"),
+    );
+    assert_eq!(body(&usb_2), "OK");
+    assert_eq!(
+        fake.stick_2_loads,
+        [(DeckId::One, 5, 9), (DeckId::Two, 6, 9)]
+    );
     assert_eq!(fake.loads.len(), 1);
+    for query in [
+        "/api/control?action=load&deck=1&track=5&source=2",
+        "/api/load?track_key=6&generation=9&deck=2&source=3",
+    ] {
+        let refused = exchange(&mut server, &mut fake, &post(query));
+        assert_eq!(status_line(&refused), "HTTP/1.1 400 Bad Request", "{query}");
+    }
+    assert_eq!(fake.stick_2_loads.len(), 2);
     for (outcome, line, message) in [
         (
             LoadOutcome::Locked,
@@ -720,6 +767,32 @@ fn library_pages_cover_one_catalog_revision() {
 
     let bad = exchange(&mut server, &mut fake, &get("?offset=-1"));
     assert_eq!(status_line(&bad), "HTTP/1.1 400 Bad Request");
+
+    // USB 2 lists its own catalog, with its own revision; USB 1 is the default.
+    let none = exchange(&mut server, &mut fake, &get("?source=2&offset=0"));
+    assert_eq!(status_line(&none), "HTTP/1.1 503 Service Unavailable");
+    fake.stick_2 = Some((9, vec![(3, "Other stick".into())]));
+    let page = exchange(&mut server, &mut fake, &get("?source=2&offset=0"));
+    let json = body(&page);
+    assert!(
+        json.starts_with("{\"generation\":9,\"total\":1,\"offset\":0,"),
+        "{json}"
+    );
+    assert!(json.contains("\"track_key\":3,\"title\":\"Other stick\""));
+    let page = exchange(&mut server, &mut fake, &get("?source=1&offset=0"));
+    assert!(body(&page).starts_with("{\"generation\":4,\"total\":40,"));
+    let bad = exchange(&mut server, &mut fake, &get("?source=3"));
+    assert_eq!(status_line(&bad), "HTTP/1.1 400 Bad Request");
+    assert_eq!(body(&bad), "Source must be 1 or 2");
+    // The status names each stick's revision and the stick of each deck's track.
+    let status = exchange(
+        &mut server,
+        &mut fake,
+        "GET /api/status HTTP/1.1\r\nHost: ruzina.local\r\n\r\n",
+    );
+    let json = body(&status);
+    assert!(json.contains("\"library_revisions\":[null,9]"), "{json}");
+    assert!(json.contains("\"track_key\":0,\"source\":2}"), "{json}");
 }
 
 #[test]

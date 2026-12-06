@@ -18,7 +18,8 @@ class Element {
 function harness() {
   const document=new Element(); document.createElement=()=>new Element();
   const waves=[1,2].map(deck=>{const wave=document.querySelector(`.wave[data-deck="${deck}"]`); wave.dataset.deck=String(deck); return wave;});
-  document.querySelectorAll=s=>s==='.wave'?waves:[];
+  const sticks=[1,2].map(n=>{const b=document.querySelector(`[data-stick="${n}"]`); b.dataset.stick=String(n); return b;});
+  document.querySelectorAll=s=>s==='.wave'?waves:s==='[data-stick]'?sticks:[];
   const calls=[]; const timers=[]; let now=0; const uploads=[];
   class XMLHttpRequest {
     constructor() { this.headers={}; this.upload={}; uploads.push(this); }
@@ -36,7 +37,7 @@ function harness() {
     deck1:{state_text:'IDLE',pitch_percent:0},deck2:{state_text:'IDLE',pitch_percent:0},mixer:{}});
   const reply=(call,body)=>call.resolve({ok:true,json:async()=>body,text:async()=>''});
   const flush=async()=>{for(let i=0;i<12;i++) await Promise.resolve();};
-  return {document,calls,context,reply,flush,status,setNow:n=>{now=n},uploads,timers};
+  return {document,calls,context,reply,flush,status,setNow:n=>{now=n},uploads,timers,sticks};
 }
 const track=(title='Old')=>({track_key:42,title,artist:'Artist',bpm:120,duration_ms:1000});
 test('old row cannot load with a new generation',async()=>{
@@ -79,6 +80,25 @@ test('mismatched page and repeated next offset never publish partial rows',async
     assert.equal(h.document.querySelector('#tracks').children.length,0);
     assert.equal(h.calls.length,2);
   }
+});
+test('USB 2 lists and loads with its own revision, and a stick switch drops the other list',async()=>{
+  const h=harness(); const s=h.status(7); s.stamp.library_revisions=[7,3];
+  h.reply(h.calls[0],s); await h.flush();
+  assert.match(h.calls[1].url,/source=1&offset=0/);
+  h.reply(h.calls[1],{generation:7,tracks:[track('One')],next:null}); await h.flush();
+  const usb1=h.document.querySelector('#tracks').children[0].children[2];
+  h.sticks[1].click(); await h.flush();
+  assert.match(h.calls[2].url,/api\/library\?source=2&offset=0/);
+  let before=h.calls.length; usb1.click(); assert.equal(h.calls.length,before);
+  h.reply(h.calls[2],{generation:3,tracks:[track('Two')],next:null}); await h.flush();
+  assert.equal(h.document.querySelector('#tracks').children[0].children[0].children[0].textContent,'Two');
+  h.document.querySelector('#tracks').children[0].children[3].click();
+  const load=h.calls[h.calls.length-1].url;
+  assert.match(load,/api\/load\?/); assert.match(load,/generation=3/); assert.match(load,/deck=2/); assert.match(load,/source=2/);
+  h.context.testApi.pollStatus(); const gone=h.status(7); gone.stamp.library_revisions=[7,null];
+  const poll=h.calls[h.calls.length-1]; assert.match(poll.url,/api\/status/); h.reply(poll,gone); await h.flush();
+  assert.equal(h.document.querySelector('#library-info').textContent,'No media on USB 2');
+  assert.equal(h.document.querySelector('#tracks').children.length,0);
 });
 
 test('pitch reflects raw fader, preserves drag and never emits control on render',()=>{

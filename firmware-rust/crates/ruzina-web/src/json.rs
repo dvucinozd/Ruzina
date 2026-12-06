@@ -93,6 +93,8 @@ pub struct StatusSnapshot<'a> {
     /// The deck's name, as its page shows it; empty for none.
     pub name: &'a str,
     pub decks: [DeckStatus<'a>; 2],
+    /// The stick (1 or 2) each deck's track came from.
+    pub sticks: [u8; 2],
     pub mixer: MixerStatus,
 }
 
@@ -193,11 +195,20 @@ pub fn write_status(status: &StatusSnapshot<'_>, out: &mut [u8]) -> Result<usize
     json.unsigned(stamp.boot)?;
     json.raw(",\"sequence\":")?;
     json.unsigned(stamp.sequence)?;
-    json.raw(",\"library_revision\":")?;
-    match stamp.catalog {
-        Some(catalog) => json.unsigned(catalog.revision)?,
-        None => json.raw("null")?,
+    // USB 1's revision as before, and each stick's.
+    let usb_1 = stamp.catalog.map(|catalog| catalog.revision);
+    for (key, revision) in [
+        (",\"library_revision\":", usb_1),
+        (",\"library_revisions\":[", usb_1),
+        (",", stamp.revision_2),
+    ] {
+        json.raw(key)?;
+        match revision {
+            Some(revision) => json.unsigned(revision)?,
+            None => json.raw("null")?,
+        }
     }
+    json.raw("]")?;
     json.raw(",\"load_generations\":[")?;
     json.unsigned(stamp.load_generations[0])?;
     json.raw(",")?;
@@ -239,6 +250,8 @@ pub fn write_status(status: &StatusSnapshot<'_>, out: &mut [u8]) -> Result<usize
         json.unsigned(u32::from(deck.hot_cues))?;
         json.raw(",\"track_key\":")?;
         json.unsigned(deck.track_key)?;
+        json.raw(",\"source\":")?;
+        json.unsigned(u32::from(status.sticks[index]))?;
         json.raw("}")?;
     }
     let mixer = status.mixer;
@@ -466,6 +479,7 @@ mod tests {
                     },
                     revision: 3,
                 }),
+                revision_2: catalog.then_some(4),
                 load_generations: [5, 0],
             },
             name: "Ruzina-AB2D",
@@ -489,6 +503,7 @@ mod tests {
                 },
                 DeckStatus::EMPTY,
             ],
+            sticks: [2, 1],
             mixer: MixerStatus {
                 volume: [16383, 0],
                 crossfader: 8192,
@@ -506,16 +521,17 @@ mod tests {
             core::str::from_utf8(&out[..len]).unwrap(),
             concat!(
                 "{\"stamp\":{\"boot\":7,\"sequence\":42,\"library_revision\":3,",
+                "\"library_revisions\":[3,4],",
                 "\"load_generations\":[5,0]},\"name\":\"Ruzina-AB2D\",",
                 "\"deck1\":{\"title\":\"Helpless \\\"live\\\"\\\\\\u0001\",\"artist\":\"Grid Lab\",",
                 "\"bpm\":113,\"pitch_percent\":-6.25,\"pitch_raw\":100,\"position_ms\":1770,\"duration_ms\":10000,",
                 "\"playing\":true,\"sync_enabled\":false,\"sync_master\":true,",
                 "\"state_text\":\"PLAYING\",\"tempo_x100\":11294,\"level\":7,\"hot_cues\":5,",
-                "\"track_key\":12},",
+                "\"track_key\":12,\"source\":2},",
                 "\"deck2\":{\"title\":\"\",\"artist\":\"\",\"bpm\":0,\"pitch_percent\":0.00,",
                 "\"pitch_raw\":8192,\"position_ms\":0,\"duration_ms\":0,\"playing\":false,\"sync_enabled\":false,",
                 "\"sync_master\":false,\"state_text\":\"IDLE\",\"tempo_x100\":0,\"level\":0,",
-                "\"hot_cues\":0,\"track_key\":0},",
+                "\"hot_cues\":0,\"track_key\":0,\"source\":1},",
                 "\"mixer\":{\"volume1\":16383,\"volume2\":0,\"crossfader\":8192,",
                 "\"master_volume\":0,\"headphone_mix\":0,\"eq1_low\":0,\"eq1_mid\":0,",
                 "\"eq1_high\":0,\"eq2_low\":0,\"eq2_mid\":0,\"eq2_high\":0,\"filter1\":0,",
@@ -532,6 +548,7 @@ mod tests {
         let text = core::str::from_utf8(&out[..len]).unwrap();
         assert!(text.contains("\"title\":\"Jura Stublić · 周防\""));
         assert!(text.contains("\"library_revision\":null"));
+        assert!(text.contains("\"library_revisions\":[null,null]"));
         assert_eq!(
             write_status(&snapshot("x", true), &mut [0u8; 64]),
             Err(Overflow)

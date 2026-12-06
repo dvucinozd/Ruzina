@@ -1,7 +1,8 @@
 'use strict';
 // RUZINA Web Remote: polls /api/status, sends taps, pads, loops and faders (decks
 // and mixer) to /api/control, draws each deck's overview from /api/wave and loads
-// from the paged /api/library (ruzina-web). Every mutation carries
+// from the paged /api/library of the stick shown (USB 1 or USB 2; ruzina-web).
+// Every mutation carries
 // X-DDJ-Control; faders carry this page's client token and a sequence, so a
 // late request can never move a fader backwards.
 
@@ -9,6 +10,8 @@ const CLIENT = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
 let sequence = 0;
 let applied = null;          // last applied status stamp
 let desiredIdentity = null;
+let stick = 1;               // the library shown: USB 1 or USB 2
+let lastStamp = null;        // the latest status stamp, for a switch between sticks
 let loadedSnapshot = null;
 let libraryRequestToken = 0;
 let libraryInFlight = false;
@@ -289,18 +292,8 @@ async function pollStatus() {
         if (load !== null && load !== decks[deck].load) loadWave(deck, status[`deck${deck}`].track_key, load);
       }
       renderMixer(status.mixer, status);
-      const identity = {boot: status.stamp.boot, revision: status.stamp.library_revision};
-      if (!sameIdentity(identity, desiredIdentity)) {
-        desiredIdentity = identity;
-        libraryRequestToken++;
-        libraryInFlight = false;
-        loadedSnapshot = null;
-        tracks = [];
-        retryAttempt = 0;
-        retryAt = 0;
-        $('#library-info').textContent = identity.revision === null ? 'No media connected' : 'Loading library';
-        renderLibrary();
-      }
+      lastStamp = status.stamp;
+      showLibrary(libraryIdentity(status.stamp));
     }
     if (desiredIdentity?.revision !== null && desiredIdentity && !loadedSnapshot &&
         !libraryInFlight && Date.now() >= retryAt) loadLibrary();
@@ -309,6 +302,37 @@ async function pollStatus() {
     $('#live-text').textContent = 'OFFLINE';
   }
   setTimeout(pollStatus, 300);
+}
+
+// Each stick has its own listing and revision; USB 1's is also library_revision.
+function libraryIdentity(stamp) {
+  const revision = stick === 1 ? stamp.library_revision : (stamp.library_revisions || [])[1];
+  return {boot: stamp.boot, stick, revision: revision ?? null};
+}
+
+// A new listing (another boot, revision or stick) drops the old rows and any request
+// still on its way, so a row can never load from a listing that is no longer shown.
+function showLibrary(identity) {
+  if (sameIdentity(identity, desiredIdentity)) return;
+  desiredIdentity = identity;
+  libraryRequestToken++;
+  libraryInFlight = false;
+  loadedSnapshot = null;
+  tracks = [];
+  retryAttempt = 0;
+  retryAt = 0;
+  $('#library-info').textContent = identity.revision === null ? `No media on USB ${identity.stick}` : 'Loading library';
+  renderLibrary();
+}
+
+function showStick(next) {
+  stick = next;
+  for (const button of document.querySelectorAll('[data-stick]')) {
+    button.classList.toggle('on', Number(button.dataset.stick) === stick);
+  }
+  if (!lastStamp) return;
+  showLibrary(libraryIdentity(lastStamp));
+  if (desiredIdentity.revision !== null && !loadedSnapshot && !libraryInFlight) loadLibrary();
 }
 
 async function loadLibrary() {
@@ -323,7 +347,7 @@ async function loadLibrary() {
     while (offset !== null) {
       if (seen.has(offset)) throw new Error('Repeated library page');
       seen.add(offset);
-      const response = await fetch(`/api/library?offset=${offset}`, { cache: 'no-store' });
+      const response = await fetch(`/api/library?source=${identity.stick}&offset=${offset}`, { cache: 'no-store' });
       if (!current()) return;
       if (!response.ok) throw new Error(await response.text());
       const page = await response.json();
@@ -350,7 +374,7 @@ async function loadLibrary() {
 }
 
 function sameIdentity(a, b) {
-  return !!a && !!b && a.boot === b.boot && a.revision === b.revision;
+  return !!a && !!b && a.boot === b.boot && a.stick === b.stick && a.revision === b.revision;
 }
 
 function renderLibrary() {
@@ -378,7 +402,9 @@ function renderLibrary() {
       button.textContent = `LOAD ${deck}`;
       button.addEventListener('click', () => {
         if (!snapshot || snapshot !== loadedSnapshot || !sameIdentity(snapshot.identity, desiredIdentity)) return;
-        const params = new URLSearchParams({ track_key: track.track_key, generation: snapshot.identity.revision, deck });
+        const params = new URLSearchParams({
+          track_key: track.track_key, generation: snapshot.identity.revision, deck, source: snapshot.identity.stick,
+        });
         mutate(`/api/load?${params}`).then((ok) => { if (ok) message(''); });
       });
       row.append(button);
@@ -659,6 +685,9 @@ function bindControls() {
   });
   $('#to-library').addEventListener('click', () => { $('#library').open = true; });
   $('#search').addEventListener('input', renderLibrary);
+  for (const button of document.querySelectorAll('[data-stick]')) {
+    button.addEventListener('click', () => showStick(Number(button.dataset.stick)));
+  }
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', () => { for (const deck of [1, 2]) drawWave(deck); });
   }
