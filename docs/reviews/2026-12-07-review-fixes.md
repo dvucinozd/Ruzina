@@ -60,6 +60,19 @@ NO STICK showed, and USB 2 back showed READING… and then its tracks. Free PSRA
 15 540 268 with USB 2 out and back to 13 076 564 with it in, the same each time, so the old
 trees are freed. Underruns 0/0.
 
+## PR C: the Hot Cue journal opens again after a fault
+
+| Finding | What went wrong | The fix |
+|---|---|---|
+| 7 | Since the client task became one task for the whole run, the journal was opened once before its loop. A failed read, write or spare erase turned it off until the next boot, so every bank set after that stayed in RAM only and was lost at the restart | The client task opens the journal again (`JournalRetry`). It waits until no deck plays, because the journal's first use reads flash. The first opening comes 30 s after the fault, and each later fault doubles the wait (60, 120, 240, 480 s), up to five openings. A bank saved resets the count. Each opening logs event 69 with its number, and the engine then offers the banks it kept. A fault that stays leaves the banks in RAM, where a reload in this session still finds them |
+
+Test: `a_failed_journal_opens_again_a_few_times_further_apart_while_no_deck_plays`
+(sticks).
+
+On the board: s281 (app `57e6c91f…`), PRs #220, #221 and #222 merged locally, in slot
+ota_0. A Hot Cue set while a deck played was saved once both decks stopped (event 17), with
+no 18 or 69. Underruns 0/0.
+
 ## PR D: a tap on the overview names its track and reaches any length
 
 | Finding | What went wrong | The fix |
