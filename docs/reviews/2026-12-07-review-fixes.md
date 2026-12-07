@@ -38,6 +38,28 @@ The window before the replacement (the preparation, about 60 ms) is too short to
 hand; the engine tests cover it. Before that, a USB 2 track on the empty deck 2, with
 USB 2 pulled after the load finished, emptied deck 2 while deck 1 played on.
 
+## PR B: the Library's playlists and the Web Remote's catalog over a stick's life
+
+| Finding | What went wrong | The fix |
+|---|---|---|
+| 3 | Each playlist tree published stayed in memory until a restart, so putting sticks back again and again used up memory | Readers go through `deck_view::with_shelf`, which counts them in and out. A tree taken down waits in `RETIRED` until a moment with no read in, and the client task frees it at its next turn (`reclaim_shelves`), never the engine or the screen |
+| 4 | A stick with no playlists, after one with them, still showed the old stick's playlists, and their rows named tracks of the new catalog | The tree is published as an `Option`: a stick gone (`withdraw_library`) and a catalog with no playlists both take the last tree down |
+| 6 | A stick pulled out was listed on the Web Remote as an empty catalog with a fresh revision, so the page could not tell it from an empty export | A stick gone empties the screen's list only (`withdraw_library`). The page keeps the revoke's answer: no revision, the list 503, until the next stick is read |
+| 10 | Web Settings counted USB 1's tracks only, and read its state from USB 1 | `/api/settings` carries `sticks: [{tracks, media}, …]` for USB 1 and USB 2, and the page shows a line for each: the tracks, READING… while a stick in is read (`media_signal::attached`), or NO STICK |
+
+Tests: `a_stick_with_no_playlists_after_one_with_them_shows_none`,
+`a_tree_taken_down_is_freed_once_no_read_holds_it` (deck_view);
+`a_stick_pulled_out_has_no_list_until_the_next_is_read`,
+`the_settings_page_shows_each_stick` (web_remote); the Settings JSON (ruzina-web) and the
+page's USB 1 and USB 2 lines (`app.test.cjs`).
+
+On the board: s281 (app `57e6c91f…`), PRs #220, #221 and #222 merged locally, in slot
+ota_0. Web Settings showed a line for USB 1 and for USB 2. USB 2 pulled out three times
+while a USB 1 track was loaded: each time the Library and the web lost USB 2's list and
+NO STICK showed, and USB 2 back showed READING… and then its tracks. Free PSRAM went to
+15 540 268 with USB 2 out and back to 13 076 564 with it in, the same each time, so the old
+trees are freed. Underruns 0/0.
+
 ## PR C: the Hot Cue journal opens again after a fault
 
 | Finding | What went wrong | The fix |
