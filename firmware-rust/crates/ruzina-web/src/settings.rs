@@ -25,15 +25,23 @@ impl Jog {
     }
 }
 
-/// Whether the deck's media can be read.
+/// Whether a stick's slot holds music that can load.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Media {
     /// Mounted, its catalog read.
     Ready,
     /// Being read: mounted, the catalog not yet in.
     Reading,
-    /// Pulled out.
+    /// No stick in the slot, or pulled out.
     Removed,
+}
+
+/// One stick's slot, as the deck's Settings page shows it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StickInfo {
+    /// Tracks in its catalog; 0 until it is read.
+    pub tracks: u32,
+    pub media: Media,
 }
 
 impl Media {
@@ -75,8 +83,8 @@ pub struct SettingsInfo<'a> {
     pub built: &'a str,
     /// The attached controller's name, or empty for none.
     pub controller: &'a str,
-    pub tracks: u32,
-    pub media: Media,
+    /// USB 1 and USB 2.
+    pub sticks: [StickInfo; 2],
     pub uptime_s: u32,
     /// The app slot the firmware runs from (`ota_0` or `ota_1`).
     pub slot: &'a str,

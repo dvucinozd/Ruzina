@@ -31,6 +31,7 @@ use ruzina_web::server::{
 };
 use ruzina_web::settings::{
     ControllerProfile, Jog, Media, PasswordOutcome, SettingChange, SettingsInfo, SettingsView,
+    StickInfo,
 };
 
 /// The access point's address; the guard admits requests for it.
@@ -370,13 +371,23 @@ impl WebBackend for Backend<'_> {
             Some((_, _, Some(name))) => name.into(),
             Some((vid, pid, None)) => alloc::format!("{vid:04X}:{pid:04X}"),
         };
-        let media = if crate::media_signal::muted() {
-            Media::Removed
-        } else if self.state.library(1).is_none() {
-            Media::Reading
-        } else {
-            Media::Ready
+        // Each stick as the page lists it: its catalog listed, a stick in being read, or
+        // none in the slot.
+        let stick = |stick: usize| match self.state.library(stick as u8 + 1) {
+            Some(library) => StickInfo {
+                tracks: library.rows.len() as u32,
+                media: Media::Ready,
+            },
+            None => StickInfo {
+                tracks: 0,
+                media: if crate::media_signal::attached(stick) {
+                    Media::Reading
+                } else {
+                    Media::Removed
+                },
+            },
         };
+        let sticks = [stick(0), stick(1)];
         let uptime_s = (now_us() / 1_000_000).clamp(0, i64::from(u32::MAX));
         self.profiles = crate::controller_midi::profiles()
             .map(|(name, vid, pid, tested, active)| ControllerProfile {
@@ -414,8 +425,7 @@ impl WebBackend for Backend<'_> {
                 firmware,
                 built: &self.built,
                 controller: &self.controller,
-                tracks: deck_view::library_len(0),
-                media,
+                sticks,
                 uptime_s: uptime_s as u32,
                 slot: crate::deck_ota::running_slot(),
                 clock_unix: rtc_clock(),
