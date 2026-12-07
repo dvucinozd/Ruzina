@@ -46,3 +46,7 @@ USB 2 pulled after the load finished, emptied deck 2 while deck 1 played on.
 
 Test: `a_failed_journal_opens_again_a_few_times_further_apart_while_no_deck_plays`
 (sticks).
+
+On the board: s281 (app `57e6c91f…`), PRs #220, #221 and #222 merged locally, in slot
+ota_0. A Hot Cue set while a deck played was saved once both decks stopped (event 17), with
+no 18 or 69. Underruns 0/0.
