@@ -13,7 +13,8 @@ The current profile format can express note/CC based control and LED behavior, b
 
 Preserve S3CP v2 control/LED compatibility and complete v3/v4 compatibility for
 R1 in the Rust table-driven runtime. This 2026-10-22 amendment follows the
-[M2.5 parity audit](../M2_5_PARITY_PLAN.md); current code still supports v2 only.
+[M2.5 parity audit](../M2_5_PARITY_PLAN.md). Since RP-02 the parser
+(`ruzina-controller-profile`) reads v2, v3 and v4.
 
 V3 adds center-preserving CC7-to-14-bit scaling. V4 adds NOTE_SELECT, initial
 output SysEx bounded to 128 bytes, LED scaling and a profile-owned channel-filter

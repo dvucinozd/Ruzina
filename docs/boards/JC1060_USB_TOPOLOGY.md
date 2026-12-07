@@ -106,6 +106,11 @@ It then passed three hot-plug cycles with no reset on attach. See the
 - Power the board only from the PC on the FS (COM3) port. Nothing that can
   source power goes on the HS port: no PC, charger, power bank or powered hub.
   `VIN` is not used.
+  - Since 2026-12-05 a powered hub does sit on the HS port, for the FLX4 and two sticks:
+    measured on 2026-12-05, it puts no 5 V back on its upstream USB-C, so the board
+    still has one live 5 V source on `USB5V_IN`
+    ([two sticks](../reviews/2026-12-06-two-sticks.md)). A hub that has not been measured
+    this way stays off the board.
 - Disconnect the battery during host tests, so IP5306 charging does not add to
   the PC port load.
 - Prefer a controller with its own power supply. With a bus-powered one,

@@ -77,8 +77,14 @@ Where the deck's firmware upload differs from the host contract above:
   2 KiB request buffer to `ruzina-web` in pieces of at most 2 KiB.
 - **Deadlines:** a streamed body may pause up to 10 s.
 - **Refusals:** a refused body is read to its end, so the answer reaches the browser.
-- **While a deck plays:** the upload is refused with 409.
-- **After the upload:** the deck restarts 1 s after a 200.
+- **While a deck plays:** the upload is refused with 409. Once it starts it holds both
+  decks' transport until it ends, so nothing starts a deck meanwhile.
+- **A second upload** while one runs is refused with 503 and cannot end the first.
+- **After the upload:** the deck restarts once the 200 has reached its client, at most
+  3 s after the install set the new image to boot. The new image is kept once its server
+  listens again and no deck plays; otherwise the bootloader goes back.
 
 The other management routes (`/api/ota/config`, profile upload, `/api/firmware`,
-resources and the diagnostic log) are not served by the deck.
+resources and the diagnostic log) are not served by the deck. Besides these, the deck
+serves the console's own routes: `/api/status`, `/api/control`, `/api/library` (with
+`source=` for USB 1 or USB 2), `/api/load`, `/api/wave` and `/api/clock`.

@@ -4,7 +4,7 @@ Native Rust DJ firmware and desktop simulator for Guition ESP32-P4 boards.
 Development targets are **JC1060P470C_I_W_Y** and **JC8012P4A1C_I_W_Y**, with
 v3.2 silicon required by the native target. The minimum configured revision is 302.
 
-## Current state — 2026-11-26
+## Current state — 2026-12-07
 
 **On the board:** the owner's JC1060 (ESP32-P4 v1.3, rev103) runs the legacy path:
 - ESP-IDF 6.1, with the shared `no_std` Rust core, in
@@ -29,7 +29,8 @@ runs.
   - no underruns in the 35 to 42-minute soaks, the last one from the stick (counters;
     nobody listened).
 - **Performance:**
-  - CUE, loops and scratch from a played-audio history;
+  - CUE, loops and scratch from a played-audio history; Shift and the jog search through
+    a track;
   - SYNC, also continuous;
   - Beat Jump and Quantize;
   - Master Tempo, with its own keylock;
@@ -41,7 +42,8 @@ runs.
   - on black, reviewed page by page with the owner
     ([GUI pass](docs/reviews/2026-11-26-gui-pass.md));
   - waveforms in rekordbox's 3-band colours with a neon green playhead, Hot Cue, loop and beat
-    marks, moving at every refresh; overviews with Hot Cue flags;
+    marks, moving at every refresh; overviews with Hot Cue flags, and a tap on one seeks
+    there;
   - a Library with Rekordbox playlists, sorting and the BPM filter, and each deck's cover;
   - Hot Cues, FX and Settings pages;
   - Rekordbox memory cues, called from the HOT CUES page or the FLX4's SAMPLER pads;
@@ -51,28 +53,34 @@ runs.
     screensaver shows the owner's sayings.
 - **Media:** two USB sticks, USB 1 and USB 2, share a powered hub with the FLX4. Each deck
   plays from its own track's stick; the Library and the Web Remote show one stick at a
-  time. A stick pulled out stops only its decks and shows MEDIA REMOVED; put back, it is
-  read again without a restart ([two sticks](docs/reviews/2026-12-06-two-sticks.md)). No
-  SD card is needed.
+  time. A track loads onto one deck while the other plays. A stick pulled out stops only
+  its decks and takes its playlists with it, and shows MEDIA REMOVED; put back, it is read
+  again without a restart ([two sticks](docs/reviews/2026-12-06-two-sticks.md),
+  [review fixes](docs/reviews/2026-12-07-review-fixes.md)). No SD card is needed.
 - **Network:** the deck's own Wi-Fi (ESP32-C6 via ESP-Hosted) and the Web Remote, with
-  play, cue, the library of either stick, mixer and SYNC, and a SETUP view: the deck's settings, its
-  network's password, the controller profiles and firmware updates.
+  play, cue, the library of either stick, mixer and SYNC, and a SETUP view: the deck's
+  settings, each stick's state, its network's password, the controller profiles and
+  firmware updates.
+- **Clock:** an RX8025T RTC with a backup battery keeps the time switched off; the Web
+  Remote sets it when it is unset or off.
 - **Firmware updates:** a `.ddjota` bundle signed with the owner's Ruzina key, sent from
   the Web Remote into the app slot the deck is not running. A new image is kept once its
-  Web Remote runs again; otherwise the bootloader goes back to the previous one
-  ([OTA](docs/reviews/2026-11-25-web-remote-ota.md)).
+  Web Remote runs again and no deck plays; otherwise the bootloader goes back to the
+  previous one ([OTA](docs/reviews/2026-11-25-web-remote-ota.md)).
 
 **Still to come:** the final layout, with the board's own power on CN2 and the FLX4 alone
 on the FS port. The console is already on UART0 ([service link](docs/boards/JC1060_UART0_SERVICE.md)).
 
 **Open:**
-- USB audio fills over the 3 ms target, with no underruns. With Master Tempo on, 13 to
-  16 % of fills still take over 3 ms, all under 5.3 ms (s197p: 13.5 %; s208p: 13.1 %).
-  Each figure, with its image and workload, is on the
+- USB audio fills over the 3 ms target, with no underruns. Since the decoders wait for a
+  gap between fills, 1.7 % of Master Tempo fills take over 3 ms, the longest 3.7 ms
+  (s252p; 15.1 % before). Each figure, with its image and workload, is on the
   [status page](docs/DEVELOPMENT_STATUS.md#open).
 - Slint's scene preparation is still 16 to 26 ms of a big frame.
 - While a firmware update is written, USB audio fills stall (both decks are stopped).
 - The FLX4 drops and enumerates again once at every boot.
+- A cover file is read in one turn of 80 to 90 ms, and a stick seated badly attaches at
+  full speed and stops the hub's events until a warm restart.
 - In the SD build only: an SD clock failure at the first boot after a flash.
 
 **Evidence layers:** each claim names its layer.
@@ -193,6 +201,8 @@ or flash command is selected.
 firmware-rust/apps/       desktop simulator and P4 firmware
 firmware-rust/crates/     reusable product, media, audio, controller and board modules
 firmware-rust/tools/      validation, stress and diagnostic packaging tools
+firmware-idf/legacy-jc1060/  the ESP-IDF 6.1 path with the shared Rust core: what runs on the JC1060
+tools/                   offline source, budget and readiness analyses
 docs/                    current product, board and development documentation
 .github/workflows/       host and P4 checks
 ```

@@ -1,6 +1,6 @@
 # Native firmware plan and next steps
 
-Updated: 2026-10-30, with a backend note on 2026-11-21. This page is the plan for the
+Updated: 2026-10-30, with a backend note on 2026-11-21 (brought up to date 2026-12-07). This page is the plan for the
 native `esp-hal` firmware (`apps/m1-firmware`, silicon rev 302 and up) and the shared host
 crates. The first JC1060 reports incompatible v1.3 silicon on COM3;
 see the [arrival/ESP-IDF assessment](boards/JC1060_ARRIVAL_2026-10-30.md).
@@ -17,8 +17,13 @@ with device evidence on the [status page](DEVELOPMENT_STATUS.md#what-runs-on-the
 - settings kept on flash (`ruzina_legacy_settings_service`, RP-11's `ruzina-settings`
   record);
 - each deck's cover on the Slint screen (RP-07);
+- Rekordbox exports read from two exFAT USB sticks (USB 1 and USB 2), each deck playing
+  from its own track's stick (`rust-core/src/idf_media_bridge/sticks.rs`);
+- own Hot Cues in a flash journal, written by the client task
+  (`rust-core/src/idf_media_bridge/sticks.rs`);
 - FLX4 audio: MAIN on channels 1/2 and the headphones on 3/4
-  (`rust-core/src/controller_audio.rs`);
+  (`rust-core/src/controller_audio.rs`); the Inpulse 500's and the S2 MK3's audio is
+  written and host-tested but has not played on the board;
 - signed firmware updates from the Web Remote into two app slots with rollback
   (`rust-core/src/deck_ota.rs`, `main/ota_slot.c`, `tools/ota_bundle.py`; RP-13's
   `ruzina-ota`), since 2026-11-25.
