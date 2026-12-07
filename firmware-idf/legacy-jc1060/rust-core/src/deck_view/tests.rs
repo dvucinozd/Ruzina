@@ -768,20 +768,69 @@ fn a_tap_on_the_overview_names_a_position_in_the_track_shown() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let mut track = LoadedTrack::none();
     (track.index, track.duration_ms) = (3, 200_000);
-    publish_track(1, Box::new(track));
-    assert_eq!(overview_position(1, 0.0), Some(0));
-    assert_eq!(overview_position(1, 0.25), Some(50_000));
-    // Past either end it stays on the track, short of its very end.
-    assert_eq!(overview_position(1, 1.5), Some(199_999));
-    assert_eq!(overview_position(1, -1.0), Some(0));
-    assert_eq!(overview_position(1, f32::NAN), None);
-    // No track, no position; the queue carries a position to the USB task whole.
-    publish_track(1, Box::new(LoadedTrack::none()));
-    assert_eq!(overview_position(1, 0.5), None);
+    let serial = publish_track(1, Box::new(track));
+    show_track(1, Some(serial));
+    // The tap goes through the touch queue whole, then lands in the track.
     let queue = TouchQueue::new();
-    assert!(queue.push(1, TouchControl::Seek(3_723_000)));
-    assert!(queue.push(0, TouchControl::Seek(u32::MAX)));
-    assert_eq!(queue.pop(), Some((1, TouchControl::Seek(3_723_000))));
-    assert_eq!(queue.pop(), Some((0, TouchControl::Seek(SEEK_MAX_MS))));
+    let at = |across: f32| {
+        assert!(queue.push(1, overview_tap(1, across).expect("a track shown")));
+        match queue.pop() {
+            Some((1, TouchControl::Seek { fraction, serial })) => tap_position(1, fraction, serial),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(at(0.0), Some(0));
+    assert_eq!(at(0.25), Some(50_000));
+    // Past either end it stays on the track, short of its very end.
+    assert_eq!(at(1.5), Some(199_999));
+    assert_eq!(at(-1.0), Some(0));
+    assert_eq!(overview_tap(1, f32::NAN), None);
+    // No track shown, no tap.
+    show_track(1, None);
+    assert_eq!(overview_tap(1, 0.5), None);
+    publish_track(1, Box::new(LoadedTrack::none()));
     take_track(1);
+}
+
+#[test]
+fn a_tap_on_a_track_replaced_since_does_nothing() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let track = |index: u32| {
+        let mut track = LoadedTrack::none();
+        (track.index, track.duration_ms) = (index, 200_000);
+        Box::new(track)
+    };
+    let old = publish_track(0, track(3));
+    show_track(0, Some(old));
+    let Some(TouchControl::Seek { fraction, serial }) = overview_tap(0, 0.5) else {
+        panic!("a track shown");
+    };
+    // A new track comes before the USB task takes the tap.
+    publish_track(0, track(4));
+    assert_eq!(tap_position(0, fraction, serial), None);
+    publish_track(0, Box::new(LoadedTrack::none()));
+    show_track(0, None);
+    take_track(0);
+}
+
+#[test]
+fn a_tap_reaches_the_end_of_a_three_hour_recording() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut track = LoadedTrack::none();
+    (track.index, track.duration_ms) = (0, 10_800_000);
+    let serial = publish_track(0, Box::new(track));
+    show_track(0, Some(serial));
+    let Some(TouchControl::Seek { fraction, serial }) = overview_tap(0, 0.9) else {
+        panic!("a track shown");
+    };
+    // 90 % of 3 h, to within one step of the 16-bit share (165 ms).
+    let at = tap_position(0, fraction, serial).expect("same track");
+    assert!(at.abs_diff(9_720_000) <= 165, "{at}");
+    let Some(TouchControl::Seek { fraction, serial }) = overview_tap(0, 1.0) else {
+        panic!("a track shown");
+    };
+    assert_eq!(tap_position(0, fraction, serial), Some(10_799_999));
+    publish_track(0, Box::new(LoadedTrack::none()));
+    show_track(0, None);
+    take_track(0);
 }

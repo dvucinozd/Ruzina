@@ -72,3 +72,21 @@ Test: `a_failed_journal_opens_again_a_few_times_further_apart_while_no_deck_play
 On the board: s281 (app `57e6c91f…`), PRs #220, #221 and #222 merged locally, in slot
 ota_0. A Hot Cue set while a deck played was saved once both decks stopped (event 17), with
 no 18 or 69. Underruns 0/0.
+
+## PR D: a tap on the overview names its track and reaches any length
+
+| Finding | What went wrong | The fix |
+|---|---|---|
+| 8 | A tap on a deck's overview went to the USB task as milliseconds alone. Had the deck taken another track before the tap was handled, the old track's position moved the new one | The screen records the serial of the track it shows on each deck (`deck_view::show_track`), and the tap carries its low 13 bits (`overview_tap`). The USB task finds the position only while the deck's last published track still has that serial (`tap_position`). A tap on a track replaced since does nothing |
+| 9 | The tap's milliseconds had 23 bits in the touch queue's word, so nothing past 2 h 19 min 48 s could be reached on a longer recording | The tap carries a 16-bit share of the track instead, and the USB task turns it into milliseconds with the track's own length. On a 3-hour recording one step of the share is 165 ms, and the end is reached |
+
+Tests: `a_tap_on_the_overview_names_a_position_in_the_track_shown`,
+`a_tap_on_a_track_replaced_since_does_nothing`,
+`a_tap_reaches_the_end_of_a_three_hour_recording` (deck_view).
+
+What stays: the screen shows a new track a moment before the engine takes its load. A tap
+in that moment would move the old track. A tap needs the new view drawn and a finger on
+it, which takes longer than the engine's next turn.
+
+On the board: s281 (app `57e6c91f…`), PRs #220, #221 and #222 merged locally, in slot
+ota_0. A tap on each deck's overview moved its track to the place tapped. Underruns 0/0.

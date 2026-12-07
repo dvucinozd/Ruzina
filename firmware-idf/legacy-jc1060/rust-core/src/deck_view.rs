@@ -368,13 +368,15 @@ pub(crate) enum TouchControl {
     /// The Library page's USB 1 (0) or USB 2 (1): that stick's tracks (`show_stick`).
     /// It belongs to no deck.
     LibraryStick(u8),
-    /// The deck's overview tapped: the track moves to this position, in ms (up to
-    /// `SEEK_MAX_MS`).
-    Seek(u32),
+    /// The deck's overview tapped: the track moves to `fraction` of its length (0 its
+    /// start, `u16::MAX` its end), if the deck still has the track the screen showed,
+    /// by its serial's low bits ([`tap_position`]).
+    Seek { fraction: u16, serial: u16 },
 }
 
-/// The furthest position a tap on the overview names: 2 h 19 min, 23 bits of ms.
-pub(crate) const SEEK_MAX_MS: u32 = 0x7f_ffff;
+/// The bits of a track's serial a tap on its overview carries: a track replaced since
+/// is told from it unless 8 192 tracks came between.
+const TAP_SERIAL_MASK: u32 = 0x1fff;
 
 /// What the FX page sets: an effect (0 Filter to 3 Delay), a beat (0 for 1/4 to 4 for 4
 /// beats), a channel (0 both, 1 deck 1, 2 deck 2), a depth (0 to 127), or FX ON pressed.
@@ -468,7 +470,9 @@ impl TouchQueue {
                 TouchControl::LibraryPlaylists => 1 << 21 | 1 << 22,
                 TouchControl::Memory(n) => 1 << 23 | u32::from(n & 15) << 24,
                 TouchControl::LibraryStick(stick) => 1 << 28 | u32::from(stick & 1) << 29,
-                TouchControl::Seek(ms) => 1 << 30 | ms.min(SEEK_MAX_MS) << 1,
+                TouchControl::Seek { fraction, serial } => {
+                    1 << 30 | u32::from(fraction) << 1 | (u32::from(serial) & TAP_SERIAL_MASK) << 17
+                }
             };
         self.slots[(head % TOUCH_SLOTS) as usize].store(word, Ordering::Relaxed);
         self.head.store(head.wrapping_add(1), Ordering::Release);
@@ -496,7 +500,10 @@ impl TouchQueue {
         let word = self.slots[(tail % TOUCH_SLOTS) as usize].load(Ordering::Relaxed);
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
         let control = if word & 1 << 30 != 0 {
-            TouchControl::Seek(word >> 1 & SEEK_MAX_MS)
+            TouchControl::Seek {
+                fraction: (word >> 1 & 0xffff) as u16,
+                serial: (word >> 17 & TAP_SERIAL_MASK) as u16,
+            }
         } else if word & 1 << 28 != 0 {
             TouchControl::LibraryStick((word >> 29 & 1) as u8)
         } else if word & 1 << 23 != 0 {
@@ -1570,23 +1577,48 @@ static SERIALS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 /// names a position from it.
 static DURATIONS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 
-/// Where a tap `across` deck `deck`'s overview (0 its start, 1 its end) falls in its
-/// track, in ms; `None` with no track of known length.
-pub(crate) fn overview_position(deck: usize, across: f32) -> Option<u32> {
-    let duration = DURATIONS.get(deck)?.load(Ordering::Acquire);
-    if duration == 0 || !across.is_finite() {
+/// The serial of the track the screen shows on each deck, 0 for none. The UI task's.
+static SHOWN: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+
+/// The screen shows `serial`'s track on deck `deck` (`None`: no track). The UI task's
+/// side.
+pub(crate) fn show_track(deck: usize, serial: Option<u32>) {
+    SHOWN[deck & 1].store(serial.unwrap_or(0), Ordering::Relaxed);
+}
+
+/// What a tap `across` deck `deck`'s overview (0 its start, 1 its end) asks: the share
+/// of the track shown there, and that track's serial. `None` with no track shown.
+pub(crate) fn overview_tap(deck: usize, across: f32) -> Option<TouchControl> {
+    let serial = SHOWN.get(deck)?.load(Ordering::Relaxed);
+    if serial == 0 || !across.is_finite() {
         return None;
     }
-    let position = (f64::from(duration) * f64::from(across.clamp(0.0, 1.0))) as u32;
-    Some(position.min(duration - 1).min(SEEK_MAX_MS))
+    Some(TouchControl::Seek {
+        // Rounded to the nearest step (no `f32::round` without std).
+        fraction: (across.clamp(0.0, 1.0) * f32::from(u16::MAX) + 0.5) as u16,
+        serial: (serial & TAP_SERIAL_MASK) as u16,
+    })
+}
+
+/// Where a tap at `fraction` of the track with serial `serial` falls in deck `deck`'s
+/// track, in ms, short of its very end; `None` once the deck has another track, or one
+/// of unknown length. The USB task's side.
+pub(crate) fn tap_position(deck: usize, fraction: u16, serial: u16) -> Option<u32> {
+    // The length before the serial: `publish_track` writes the serial first, so a length
+    // read here belongs to the serial read after it, or to an older one.
+    let duration = DURATIONS.get(deck)?.load(Ordering::Acquire);
+    let published = SERIALS[deck].load(Ordering::Acquire);
+    if published & TAP_SERIAL_MASK != u32::from(serial) || duration == 0 {
+        return None;
+    }
+    let position = u64::from(duration) * u64::from(fraction) / u64::from(u16::MAX);
+    Some((position as u32).min(duration - 1))
 }
 
 /// Hands deck `deck`'s new track to the UI, and its beat grid and memory cues to the
 /// deck engine. Returns the track's serial, which its cover names.
 pub(crate) fn publish_track(deck: usize, mut track: Box<LoadedTrack>) -> u32 {
-    let serial = SERIALS[deck]
-        .fetch_add(1, Ordering::Relaxed)
-        .wrapping_add(1);
+    let serial = SERIALS[deck].fetch_add(1, Ordering::AcqRel).wrapping_add(1);
     track.serial = serial;
     DURATIONS[deck].store(
         if track.index == u32::MAX {
