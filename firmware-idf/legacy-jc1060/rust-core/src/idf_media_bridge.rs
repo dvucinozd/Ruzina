@@ -890,10 +890,14 @@ mod load_event {
     /// A Hot Cue bank reached flash; value is the time it took in microseconds.
     #[cfg(feature = "idf-deck-engine")]
     pub const HOT_CUES_SAVED: u32 = 17;
-    /// The Hot Cue journal failed and is off until the next boot; value is 1
+    /// The Hot Cue journal failed and is off until it opens again; value is 1
     /// for a read, 2 for a write, 3 for erasing a spare sector ahead of time.
     #[cfg(feature = "idf-deck-engine")]
     pub const HOT_CUES_FAILED: u32 = 18;
+    /// The Hot Cue journal opened again after a fault, while no deck played; value
+    /// is the opening's number since it last saved a bank (1 to 5).
+    #[cfg(feature = "idf-deck-engine")]
+    pub const HOT_CUES_REOPENED: u32 = 69;
     /// A spare journal sector was erased ahead of time, while no USB audio flowed;
     /// value is the time it took in microseconds.
     #[cfg(feature = "idf-deck-engine")]

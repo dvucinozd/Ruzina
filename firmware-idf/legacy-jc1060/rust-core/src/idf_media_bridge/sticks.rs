@@ -558,6 +558,41 @@ impl Stick {
 /// each about 1 ms of flash reads (the boot's look over all 256 took 270 ms).
 const SPARE_SECTORS_PER_TURN: u32 = 4;
 
+/// When the Hot Cue journal is opened again after a fault: a few times, each wait twice
+/// the last, and only while no deck plays, as its first use reads flash. A fault that
+/// stays leaves the banks in RAM, where a reload in this session still finds them.
+#[derive(Debug, Default)]
+struct JournalRetry {
+    /// Openings since the journal last saved a bank.
+    tries: u32,
+    /// When the next opening may come, by the client task's clock.
+    due_us: u64,
+}
+
+impl JournalRetry {
+    const TRIES: u32 = 5;
+    const FIRST_WAIT_US: u64 = 30_000_000;
+
+    /// The journal failed at `now`.
+    fn failed(&mut self, now: u64) {
+        self.due_us = now.saturating_add(Self::FIRST_WAIT_US << self.tries.min(Self::TRIES));
+    }
+
+    /// The journal saved a bank: a later fault gets every opening again.
+    fn worked(&mut self) {
+        self.tries = 0;
+    }
+
+    /// Whether to open the journal again now.
+    fn reopen(&mut self, now: u64, playing: bool) -> bool {
+        if playing || self.tries >= Self::TRIES || now < self.due_us {
+            return false;
+        }
+        self.tries += 1;
+        true
+    }
+}
+
 /// A finished load the engine has not taken yet, and the screen's view of it.
 struct Loading {
     request: LoadRequest,
@@ -593,6 +628,7 @@ pub(super) fn run() -> i32 {
     #[cfg(feature = "idf-slint-ui")]
     let mut covers_owed: [Option<(LoadRequest, u32)>; 2] = [None; 2];
     let mut hot_cues = Some(hot_cue_flash::store());
+    let mut journal_retry = JournalRetry::default();
     crate::deck_transport::HOT_CUE_STORE_UP.store(true, Ordering::Release);
     // USB audio fills as last seen, and when they last moved; whether spare journal
     // sectors may still hold data.
@@ -677,6 +713,14 @@ pub(super) fn run() -> i32 {
                 ready.detail(selected);
             }
         }
+        // A journal that failed opens again, while no deck plays. The engine then offers
+        // the banks it kept.
+        if hot_cues.is_none() && journal_retry.reopen(now, playing.into_iter().any(|p| p)) {
+            hot_cues = Some(hot_cue_flash::store());
+            spares_left = true;
+            crate::deck_transport::HOT_CUE_STORE_UP.store(true, Ordering::Release);
+            report(load_event::HOT_CUES_REOPENED, journal_retry.tries);
+        }
         // Flash stalls everything running from it, the USB audio task included,
         // so a bank waits until no deck plays.
         if !playing.into_iter().any(|p| p)
@@ -688,9 +732,13 @@ pub(super) fn run() -> i32 {
             // A rotation may have left a spare with data.
             spares_left = true;
             match saved {
-                Some(true) => report(load_event::HOT_CUES_SAVED, took as u32),
+                Some(true) => {
+                    journal_retry.worked();
+                    report(load_event::HOT_CUES_SAVED, took as u32);
+                }
                 Some(false) => {
                     hot_cues = None;
+                    journal_retry.failed(now);
                     crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
                     report(load_event::HOT_CUES_FAILED, 2);
                 }
@@ -727,6 +775,7 @@ pub(super) fn run() -> i32 {
                     Some(Ok(SpareStep::Clean)) | None => spares_left = false,
                     Some(Err(HotCueJournalError::Flash(()) | HotCueJournalError::OutOfBounds)) => {
                         hot_cues = None;
+                        journal_retry.failed(now);
                         crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
                         report(load_event::HOT_CUES_FAILED, 3);
                     }
@@ -903,6 +952,7 @@ pub(super) fn run() -> i32 {
                         Some(Ok(bank)) => bank,
                         Some(Err(_)) => {
                             hot_cues = None;
+                            journal_retry.failed(now);
                             crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
                             report(load_event::HOT_CUES_FAILED, 1);
                             None
@@ -1015,6 +1065,31 @@ fn failed_load(request: LoadRequest) -> LoadResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_journal_opens_again_a_few_times_further_apart_while_no_deck_plays() {
+        const S: u64 = 1_000_000;
+        let mut retry = JournalRetry::default();
+        retry.failed(100 * S);
+        assert!(!retry.reopen(129 * S, false), "30 s after the fault");
+        assert!(!retry.reopen(130 * S, true), "a deck plays");
+        assert!(retry.reopen(130 * S, false));
+        // Each fault after an opening waits twice as long: 60, 120, 240, 480 s.
+        let mut at = 130 * S;
+        for wait in [60, 120, 240, 480] {
+            retry.failed(at);
+            assert!(!retry.reopen(at + (wait - 1) * S, false), "{wait} s");
+            at += wait * S;
+            assert!(retry.reopen(at, false), "{wait} s");
+        }
+        // Five openings and the fault stays: no more.
+        retry.failed(at);
+        assert!(!retry.reopen(at + 10_000 * S, false));
+        // A bank saved since gives a later fault every opening again.
+        retry.worked();
+        retry.failed(at);
+        assert!(retry.reopen(at + 30 * S, false));
+    }
 
     #[test]
     fn an_import_poll_gives_its_turn_back_once_after_its_slice() {

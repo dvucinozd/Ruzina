@@ -37,3 +37,12 @@ deck 1 went through at once, with no refused loads. Underruns 0/0 for the whole 
 The window before the replacement (the preparation, about 60 ms) is too short to hit by
 hand; the engine tests cover it. Before that, a USB 2 track on the empty deck 2, with
 USB 2 pulled after the load finished, emptied deck 2 while deck 1 played on.
+
+## PR C: the Hot Cue journal opens again after a fault
+
+| Finding | What went wrong | The fix |
+|---|---|---|
+| 7 | Since the client task became one task for the whole run, the journal was opened once before its loop. A failed read, write or spare erase turned it off until the next boot, so every bank set after that stayed in RAM only and was lost at the restart | The client task opens the journal again (`JournalRetry`). It waits until no deck plays, because the journal's first use reads flash. The first opening comes 30 s after the fault, and each later fault doubles the wait (60, 120, 240, 480 s), up to five openings. A bank saved resets the count. Each opening logs event 69 with its number, and the engine then offers the banks it kept. A fault that stays leaves the banks in RAM, where a reload in this session still finds them |
+
+Test: `a_failed_journal_opens_again_a_few_times_further_apart_while_no_deck_plays`
+(sticks).
