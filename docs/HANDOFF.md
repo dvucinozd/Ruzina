@@ -498,16 +498,59 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   rearranged, the screensaver's shine and sayings. A PPA copy that never ended stood the
   screen still (s214); copies now wait 50 ms at most, then the CPU draws. s229: owner "Sve
   je gotovo". Merged as #175.
+- **Big frames (2026-11-26):** [Slint's big frames copy while they draw](reviews/2026-11-26-big-frames.md).
+  The PPA copies one band of Slint's lines while the next band is drawn in the other half
+  of the strip, and the scene's preparation is timed inside Slint (events 50 to 52). On
+  s233p a page turn took 55 ms (s231p 63) and opening the Library 80 ms (s231p 89).
+  Merged as #177 and #178; s234 was the play image.
+- **S2 MK3 and Inpulse 500 audio (2026-11-26 and 2026-11-27):** [USB audio for the S2 MK3 and the Inpulse 500](reviews/2026-11-26-s2-inpulse-audio.md).
+  Eight steps, #179 to #186: asynchronous UAC1 with explicit feedback for the Inpulse 500
+  and UAC2 at high speed for the S2 MK3, written and host-tested against their captured
+  descriptors. Neither controller has played on this board. Each step's image (s235 to
+  s242) was checked with the FLX4 and the stick.
+- **Text heights (2026-11-27):** [every Text that can change has a height](reviews/2026-11-27-slint-text-heights.md).
+  A page turn no longer measures its texts in the dirty tracking: 43.8 ms on s246p against
+  55.8 ms on s245p, its dirty tracking 3.2 ms (14.4). Opening the Library stays at about
+  70 ms.
+- **The decoders wait for a fill gap (2026-12-02):** [the decoders wait for a gap between USB audio fills](reviews/2026-12-02-decoder-fill-gap.md).
+  As the screen does. Master Tempo fills over 3 ms: 1.7 % on s252p against 15.1 % on
+  s251p (main), the longest 3727 µs (4036), 0/0 underruns. Merged as #197.
+- **A new image is kept while no deck plays (2026-12-02):** [the OTA keep waits](reviews/2026-12-02-ota-keep-waits.md).
+  Keeping an image erases a flash sector, which stalled a fill for about 30 ms on some
+  boots. The keep now waits for a second with no deck playing. s247 was kept 32 s after
+  boot; the wait itself has not been seen on the board.
+- **Full brightness (2026-12-02):** [full brightness on the PC's USB power](reviews/2026-12-02-full-brightness.md).
+  s254f ran 17 minutes at 100 % brightness with the FLX4 and a stick on the hub, both
+  decks playing and loading: no reset, no brownout, no USB drop. The 50 % cap is gone
+  (#198).
+- **Review fixes for main `52b23ad` (2026-12-04 and 2026-12-05):** [ten findings, a load while a deck plays, the RTC's battery](reviews/2026-12-04-review-fixes.md).
+  Ten findings fixed in #200 to #204, each image checked on the board (s258 to s262). On
+  s262, fourteen loads onto one deck while the other played: 0/0 underruns, the playing
+  deck's decoder stopped for 326 ms at most of a 1.49 s reserve. The RTC keeps the time
+  switched off with its CR1220.
 - **Two sticks (2026-12-05 and 2026-12-06):** [two music sticks, USB 1 and USB 2](reviews/2026-12-06-two-sticks.md).
-- **Load turns (2026-12-07):** [covers off the load's turn, import slices, three deck fixes](reviews/2026-12-07-load-turns.md).
   Six steps, #206 to #213, each with its image checked on the board (s263 to s272): two
   stick slots, a transport and a catalog per stick, each deck reading its own track's
   stick, the screen's Library and the Web Remote with USB 1 / USB 2. On s272 each stick
   was pulled out while the other played: only its decks stopped, 0/0 underruns, no
   restart.
+- **Load turns (2026-12-07):** [covers off the load's turn, import slices, three deck fixes](reviews/2026-12-07-load-turns.md).
+  #218: covers decoded on their own task, catalog imports in 4 ms slices, a line per
+  stick on the Settings page, a tap on the overview seeks, Shift and the jog search, and
+  CUE after a track's end goes back to its cue. s277: owner "Sve radi"; the longest stall
+  at boot went from 131 to 60–74 ms.
+- **Review fixes for main `5a592f4` (2026-12-07):** [ten findings in four pull requests](reviews/2026-12-07-review-fixes.md).
+  #219: a stick pulled during a load no longer stops the other stick's deck, and ended
+  sessions stay ended (s278). #220: a stick's playlists go with it, old playlist trees
+  are freed, and the Web Remote's SETUP shows each stick. #221: a failed Hot Cue journal
+  opens again while no deck plays. #222: a tap on the overview names its track and reaches
+  any length. #220 to #222 were checked together on s281: USB 2 pulled out and put back
+  three times with the same free memory each time, a Hot Cue saved, the taps; 0/0
+  underruns.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
+  - s230 and later are listed on the [status page](DEVELOPMENT_STATUS.md#the-boards-images).
   - Since s210 the board has two app slots. Images s211 and later came through the Web
     Remote, with no flash backup: the image before stays in the other slot until the next
     update. s210's USB flash kept its backup in `s210-ota-flash`.
@@ -556,8 +599,8 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
 - **Parked work:** the matched control/opt3 source-compare preparation is on
   `ogranak/jc1060-source-compare-parked`, not for merge.
 - **Open:** the current open items are on the [status page](DEVELOPMENT_STATUS.md#open),
-  with the latest fill figures (s208p, 2026-11-25: 13.1 % of Master Tempo fills over 3 ms,
-  longest 5.14 ms). The items below are older, each with its campaign:
+  with the latest fill figures (s252p, 2026-12-02: 1.7 % of Master Tempo fills over 3 ms,
+  longest 3727 µs). The items below are older, each with its campaign:
   - 2026-11-05, loops campaign (SD build, [loops](reviews/2026-11-05-loops.md)):
     `fill_max_us` was 3.2 ms in production and
     3.4 ms under profiling while really mixing, over the 3000 µs headroom target, with no
@@ -890,7 +933,7 @@ identified seek outcomes including EOF/failure, media revocation, USB recovery
 and bounded producer work. The execution log is the authority for which gates
 passed. Host/build success does not qualify the candidate on hardware.
 
-## Device and publication boundary
+## Device and publication boundary (historical, 2026-11-01)
 
 Observed hardware: JC1060 NewPanel, ESP32-P4 v1.3/103. Native minimum remains
 302. Use only the separate IDF 6.1 backend for this unit. No COM3 access, flash,
@@ -912,7 +955,7 @@ published head. See the publication continuation in the execution log and the
 PR #73 remains unmerged. The subsequent device campaign result is separate from
 the published offline validation; passing CI does not close its timing gate.
 
-## Next physical campaign and later development
+## Next physical campaign and later development (historical, 2026-11-01)
 
 Start with the [callback profiling plan](reviews/2026-11-01-uac-callback-profiling-plan.md):
 the original candidate's aggregate maximum was 12260 us; the instrumented image

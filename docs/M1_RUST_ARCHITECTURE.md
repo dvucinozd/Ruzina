@@ -61,9 +61,10 @@ General settings storage and signed OTA are separate subsystems. On the legacy J
 both have target adapters (settings on flash; local signed OTA into two app slots with
 rollback, 2026-11-25); on the native target both are unfinished.
 
-The planned profile compatibility boundary is S3CP v2/v3/v4; the current Rust
-parser/compiler still support v2 only. CUE preview, explicit jog modes, shared
-async load admission and loop/source/memory cue extensions remain open. New
+The profile compatibility boundary is S3CP v2/v3/v4, and the Rust parser reads all
+three (RP-02). CUE preview, explicit jog modes, shared load admission and
+loop/source/memory cue extensions are host-implemented (RP-03, RP-04, RP-05); see the
+[status matrix](DEVELOPMENT_STATUS.md). New
 capabilities belong to semantic product owners rather than per-view or
 controller-name branches. Reconnect epochs must fence queued input and output.
 

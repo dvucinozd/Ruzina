@@ -49,7 +49,9 @@ The host build needs the desktop/window/font dependencies documented in
 
 WAV/MP3/FLAC sources feed the same bounded PCM/history/render path. Loops, scratch,
 Master Tempo, FX, PFL and output completion are host tested. The reference sink
-uses software timing; physical I2S/UAC cadence and listening remain pending.
+uses software timing; on the native path physical I2S/UAC cadence and listening remain
+pending (the legacy JC1060 path streams UAC to the FLX4, with listening checks; see the
+[status page](../docs/DEVELOPMENT_STATUS.md)).
 Headphones always use controller UAC channels; MAIN prefers a ready external
 stereo DAC and otherwise uses compatible controller MAIN audio.
 

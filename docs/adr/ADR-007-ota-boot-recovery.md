@@ -44,8 +44,12 @@ The legacy path implements local signed upload with A/B slots and rollback
 - **Slots:** two 6 MiB app slots and `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`.
 - **Upload:** `POST /api/ota/p4` streams through `ruzina-web` into `ruzina-ota`'s `Push`;
   nothing is written before the header, signature and image header pass.
-- **Readiness:** a candidate is kept once its Web Remote server listens again, and rolled
-  back if the server fails or has not started within three 30-second reports. Readiness
-  is the network only; critical tasks and allocations are not yet part of it.
-- **On the board:** upload, keep and rollback were tried on s210 to s213.
+- **Readiness:** a candidate is kept once its Web Remote server listens again and no
+  deck plays (since s247: the keep erases a flash sector), and rolled back if the server
+  fails or has not started within three 30-second reports. Readiness is the network
+  only; critical tasks and allocations are not yet part of it.
+- **While it is written:** an upload starts only with both decks stopped and holds their
+  transport until it ends; a second upload is refused (since s260).
+- **On the board:** upload, keep and rollback were tried on s210 to s213; every image
+  since has come this way.
 - **Still open:** pull OTA with TLS, the C6's firmware, and the native target's adapter.

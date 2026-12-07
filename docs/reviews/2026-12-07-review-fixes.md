@@ -9,10 +9,12 @@ are rated P2 here (1, 4, 7) and the rest P3. They are fixed in four pull request
 
 | PR | Findings | Area |
 |---|---|---|
-| A | 1, 2, 5 | The decks' transport and the sticks' sessions |
-| B | 3, 4, 6, 10 | The Library's playlists and the Web Remote's catalog over a stick's life |
-| C | 7 | The Hot Cue journal opened again after a flash fault |
-| D | 8, 9 | A tap on the overview names its track and reaches any length |
+| A, #219 | 1, 2, 5 | The decks' transport and the sticks' sessions |
+| B, #220 | 3, 4, 6, 10 | The Library's playlists and the Web Remote's catalog over a stick's life |
+| C, #221 | 7 | The Hot Cue journal opened again after a flash fault |
+| D, #222 | 8, 9 | A tap on the overview names its track and reaches any length |
+
+All four were merged on 2026-12-07; main `ce462a1` has them all.
 
 ## PR A: the transport and the sticks' sessions
 

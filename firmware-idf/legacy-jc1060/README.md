@@ -9,8 +9,10 @@ The `deck-engine` candidate prepares both decks' permanent PCM rings, decoder,
 checkpoint and encoded stores on the SD owner before UAC activation. The USB
 client polls UNINITIALIZED/PREPARING/READY/FAILED without blocking event/MIDI
 handling; only READY permits interface startup and prefill. Resource readiness
-does not grant a media lease. Failure/removal is terminal until reboot; published
-rings remain alive. Lower diagnostic profiles retain their previous startup.
+does not grant a media lease. Published rings remain alive. When this was written a
+failure or removal was terminal until reboot; since #170 (2026-11-25) a stick pulled out
+and put back is read again with no restart, and since #206 to #213 there are two sticks
+([two sticks](../../docs/reviews/2026-12-06-two-sticks.md)). Lower diagnostic profiles retain their previous startup.
 See the [implementation record](../../docs/reviews/2026-11-02-resource-readiness.md)
 for verification and open physical gates. That record is from 2026-11-02, when s07 was
 the accepted image. Which image the board keeps now, and the last one measured, is on the
@@ -22,11 +24,11 @@ The board runs `deck-engine` with the Slint deck screen. Two recipes, from the
 repository root in the pinned IDF environment (below), each into a NEW output directory.
 
 **Play image, music from the USB sticks.** These are the flags in the build manifest of
-s272, the image kept for play (`--version` names the image; see the
+s281, the image kept for play (`--version` names the image; see the
 [status page](../../docs/DEVELOPMENT_STATUS.md#the-boards-images)):
 
 ```sh
-python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --version s272
+python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --version s281
 ```
 
 Add `--soak-autoplay` for the soak DJ (both decks keep loading and playing).
@@ -75,6 +77,8 @@ cargo run --example render_screens --features "idf-soak-autoplay idf-slint-ui" -
 | `--uac-profile` | The fill profiler: `uac_profile` records and the overlap counts | `deck-engine` |
 | `--screen-still` | The screen stands still every other 30 s, to compare fills with and without it | `--uac-profile` and `--slint-ui` |
 | `--fill-gap-cycle` | The screen stops waiting for gaps between fills every other 30 s, to compare fills with and without the wait | `--uac-profile` and `--slint-ui`, no `--screen-still` |
+| `--uac-44k1` | A board check: the controller streams at 44.1 kHz where it can, through the 48 → 44.1 kHz conversion (s236d) | `deck-engine`, no `--producer-profile` |
+| `--usb-debug` | The USB host's hub, port and enumeration logs at debug level | — |
 | `--contention-bench` | A boot bench: the fill timed while the other core repeats one kind of the screen's memory work. Never in a play image: on s165 it left artefacts at the screen's edges | `--uac-profile` and `--slint-ui` |
 
 - **PowerShell:** `tools/build_legacy.ps1` passes only `-UacProfile` of these flags. For
@@ -547,8 +551,9 @@ in charge of transport.
 
 - **Controls.** Every controller event reaches the engine. It handles Play
   and CDJ CUE (return, set, preview), the Tempo faders, and the jog: scrub
-  while paused, bend while playing. The Hot Cue pads set and recall local hot
-  cues.
+  while paused, bend while playing, and under Shift a search of 40 ms a tick. The Hot
+  Cue pads set and recall local hot cues. A tap on a deck card's overview seeks in the
+  track that card shows.
 - **Effects.** Playback and pause gate the render, and seeks reopen the
   deck's decoder at the target (`StreamChange::SeekMilliseconds`).
 - **Feedback to the engine.** The renderer reports each deck's position back
@@ -564,8 +569,8 @@ in charge of transport.
 - **Loops, scratch and FX.** Loops and scratch render from a played-audio history
   ([loops](../../docs/reviews/2026-11-05-loops.md),
   [scratch](../../docs/reviews/2026-11-05-scratch.md)), and Beat FX and Pad FX run in the
-  render graph ([FX](../../docs/reviews/2026-11-05-fx.md)). Not in a device log yet: the
-  Delay effect and the Beat FX channel switch.
+  render graph ([FX](../../docs/reviews/2026-11-05-fx.md)). The owner tried the Delay
+  effect and the Beat FX channel switch on s203 ("Radi").
 
 See [deck engine](../../docs/reviews/2026-11-01-legacy-deck-engine.md) for the profile
 as first built, when scratch, loops and FX were only counted and a playing deck refused
