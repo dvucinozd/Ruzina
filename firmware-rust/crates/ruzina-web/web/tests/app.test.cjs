@@ -174,14 +174,14 @@ test('the same track key on another load fetches its own overview',async()=>{
   assert.equal(h.calls[5].url,'/api/wave?deck=1');
 });
 const deckSettings=()=>({load_lock:false,jog:['vinyl','cdj'],brightness:{percent:25,min:10,max:50,step:5},
-  trim_db:3,screensaver_min:2,info:{network:'Ruzina-AB2D',firmware:'v1',built:'Nov 25 2026 12:00:00',controller:'',tracks:25,media:'removed',uptime_s:3725,slot:'ota_1'},
+  trim_db:3,screensaver_min:2,info:{network:'Ruzina-AB2D',firmware:'v1',built:'Nov 25 2026 12:00:00',controller:'',sticks:[{tracks:25,media:'ready'},{tracks:0,media:'removed'}],uptime_s:3725,slot:'ota_1'},
   profiles:[{name:'Pioneer DDJ-FLX4',id:'2B73:0045',tested:true,active:true},{name:'Numark DJ2GO2 Touch',id:'15E4:0050',tested:false,active:false}]});
 test('the setup page shows the deck\'s settings and information',()=>{
   const h=harness(); h.context.testApi.renderSettings(deckSettings());
   assert.equal(h.document.querySelector('#brightness').textContent,'25 %');
   assert.equal(h.document.querySelector('#info-controller').textContent,'none');
-  assert.equal(h.document.querySelector('#info-media').textContent,'REMOVED');
-  assert.equal(h.document.querySelector('#info-tracks').textContent,'25');
+  assert.equal(h.document.querySelector('#info-usb-1').textContent,'25 TRACKS');
+  assert.equal(h.document.querySelector('#info-usb-2').textContent,'NO STICK');
   assert.equal(h.document.querySelector('#info-uptime').textContent,'1 h 2 min');
 });
 test('a setting change names one setting, and the brightness steps within its range',()=>{

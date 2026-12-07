@@ -10,6 +10,7 @@ use ruzina_web::{
     },
     settings::{
         ControllerProfile, Jog, Media, PasswordOutcome, SettingChange, SettingsInfo, SettingsView,
+        StickInfo,
     },
 };
 
@@ -151,8 +152,16 @@ impl WebBackend for Fake {
                 firmware: "v1 \"test\"",
                 built: "Nov 25 2026 12:00:00",
                 controller: "DDJ-FLX4",
-                tracks: 25,
-                media: Media::Ready,
+                sticks: [
+                    StickInfo {
+                        tracks: 25,
+                        media: Media::Ready,
+                    },
+                    StickInfo {
+                        tracks: 0,
+                        media: Media::Removed,
+                    },
+                ],
                 uptime_s: 61,
                 slot: "ota_1",
                 clock_unix: self.clocks.last().copied(),
@@ -248,8 +257,9 @@ fn the_setup_page_reads_and_changes_the_decks_settings() {
         "{\"load_lock\":false,\"jog\":[\"vinyl\",\"cdj\"],\
 \"brightness\":{\"percent\":25,\"min\":10,\"max\":50,\"step\":5},\"trim_db\":3,\
 \"screensaver_min\":2,\"info\":{\"network\":\"Ruzina-AB2D\",\"firmware\":\"v1 \\\"test\\\"\",\
-\"built\":\"Nov 25 2026 12:00:00\",\"controller\":\"DDJ-FLX4\",\"tracks\":25,\
-\"media\":\"ready\",\"uptime_s\":61,\"slot\":\"ota_1\",\"clock\":null},\"profiles\":[\
+\"built\":\"Nov 25 2026 12:00:00\",\"controller\":\"DDJ-FLX4\",\
+\"sticks\":[{\"tracks\":25,\"media\":\"ready\"},{\"tracks\":0,\"media\":\"removed\"}],\
+\"uptime_s\":61,\"slot\":\"ota_1\",\"clock\":null},\"profiles\":[\
 {\"name\":\"Pioneer DDJ-FLX4\",\"id\":\"2B73:0045\",\"tested\":true,\"active\":true},\
 {\"name\":\"Numark DJ2GO2 Touch\",\"id\":\"15E4:0050\",\"tested\":false,\"active\":false}]}"
     );

@@ -66,7 +66,7 @@ serves a subset, on the same admission rules:
 
 | Method / route | On the deck |
 |---|---|
-| GET /api/settings | the deck's settings, its information (network, firmware, slot, controller, media, tracks, uptime) and the controller profiles ([SETUP](reviews/2026-11-25-web-remote-setup.md)) |
+| GET /api/settings | the deck's settings, its information (network, firmware, slot, controller, each stick as `sticks: [{tracks, media}, …]` for USB 1 and USB 2 with `media` `ready`, `reading` or `removed`, uptime) and the controller profiles ([SETUP](reviews/2026-11-25-web-remote-setup.md)) |
 | POST /api/settings?name=…&value=… | one setting, as the deck's Settings page sets it |
 | POST /api/network | `{"password":"…"}` in the body only; 409 while a deck plays ([password](reviews/2026-11-25-web-remote-network.md)) |
 | POST /api/ota/p4 | a bundle signed with the Ruzina key (`ruz-001`), project `ruzina_legacy_probe` ([OTA](reviews/2026-11-25-web-remote-ota.md)) |

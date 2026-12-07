@@ -469,8 +469,14 @@ function renderSettings(data) {
   $('#info-slot').textContent = info.slot || '—';
   $('#info-built').textContent = info.built || '—';
   $('#info-controller').textContent = info.controller || 'none';
-  $('#info-media').textContent = { ready: 'READY', reading: 'READING…', removed: 'REMOVED' }[info.media] || '—';
-  $('#info-tracks').textContent = String(info.tracks ?? '—');
+  // Each stick: its tracks once read, READING… while a stick in is read, NO STICK otherwise.
+  const sticks = info.sticks || [];
+  for (const n of [1, 2]) {
+    const stick = sticks[n - 1] || {};
+    $(`#info-usb-${n}`).textContent = stick.media === 'ready'
+      ? `${stick.tracks} ${stick.tracks === 1 ? 'TRACK' : 'TRACKS'}`
+      : { reading: 'READING…', removed: 'NO STICK' }[stick.media] || '—';
+  }
   $('#info-uptime').textContent = uptime(info.uptime_s);
   $('#info-clock').textContent = typeof info.clock === 'number'
     ? new Date(info.clock * 1000).toLocaleString() : 'not set';
