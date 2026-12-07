@@ -2296,8 +2296,8 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     });
     ui.on_overview_seek(|deck, across| {
         let deck = deck as usize & 1;
-        if let Some(position_ms) = deck_view::overview_position(deck, across) {
-            deck_view::TOUCH.push(deck, deck_view::TouchControl::Seek(position_ms));
+        if let Some(tap) = deck_view::overview_tap(deck, across) {
+            deck_view::TOUCH.push(deck, tap);
         }
     });
     // The Library page's first row, which a tap counts from.
@@ -2615,6 +2615,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
             if let Some(track) = deck_view::take_track(deck) {
                 show_cover(&ui, deck, track.cover.as_deref());
                 show_memory(&ui, deck, Some(&track));
+                deck_view::show_track(deck, Some(track.serial));
                 tracks[deck] = Some(track);
                 shown_tracks[deck].arrived();
                 lane_at[deck] = None;
@@ -2626,6 +2627,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 show_cover(&ui, deck, None);
                 show_memory(&ui, deck, None);
                 tracks[deck] = None;
+                deck_view::show_track(deck, None);
                 lane_at[deck] = None;
             }
             // Its cover, decoded after it came.
