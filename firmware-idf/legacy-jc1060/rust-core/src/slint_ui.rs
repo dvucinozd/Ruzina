@@ -418,10 +418,21 @@ fn show_settings(models: &SettingsModels, uptime_ms: u64) {
         label: label.into(),
         value: value.into(),
     };
-    let mut left = alloc::vec![line(
-        "Tracks",
-        alloc::format!("{}", deck_view::library_len())
-    )];
+    // Each stick's tracks.
+    let mut left: alloc::vec::Vec<SettingLine> = ["USB 1", "USB 2"]
+        .into_iter()
+        .enumerate()
+        .map(|(stick, label)| {
+            line(
+                label,
+                match deck_view::library_len(stick) {
+                    0 => "no tracks".into(),
+                    1 => "1 track".into(),
+                    tracks => alloc::format!("{tracks} tracks"),
+                },
+            )
+        })
+        .collect();
     // Each deck on one line: its source rate, the audio buffered, and its underruns.
     for deck in 0..2 {
         let rate = stats[5 + deck];
@@ -2283,6 +2294,12 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     ui.on_cue(|deck, down| {
         deck_view::TOUCH.push(deck as usize & 1, deck_view::TouchControl::Cue(down));
     });
+    ui.on_overview_seek(|deck, across| {
+        let deck = deck as usize & 1;
+        if let Some(position_ms) = deck_view::overview_position(deck, across) {
+            deck_view::TOUCH.push(deck, deck_view::TouchControl::Seek(position_ms));
+        }
+    });
     // The Library page's first row, which a tap counts from.
     let library_top = Rc::new(core::cell::Cell::new(0u32));
     let top = library_top.clone();
@@ -2442,6 +2459,8 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     let frame = unsafe { core::slice::from_raw_parts_mut(shown, WIDTH * HEIGHT) };
     let mut tracks: [Option<Box<LoadedTrack>>; 2] = [None, None];
     let mut shown_tracks = [deck_view::ShownTrack::default(); 2];
+    // A cover decoded after its track came, waiting for that track (`PendingCover`).
+    let mut pending_covers: [deck_view::PendingCover; 2] = Default::default();
     let mut shown_texts: [Option<DeckTexts>; 2] = [None, None];
     let mut shown_fx = None;
     // The channel meters' lit segments; they fall a segment a frame.
@@ -2608,6 +2627,16 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 show_memory(&ui, deck, None);
                 tracks[deck] = None;
                 lane_at[deck] = None;
+            }
+            // Its cover, decoded after it came.
+            if let Some(cover) = pending_covers[deck].for_track(
+                tracks[deck].as_ref().map(|track| track.serial),
+                deck_view::take_cover(deck),
+            ) {
+                show_cover(&ui, deck, Some(&cover.pixels));
+                if let Some(track) = tracks[deck].as_mut() {
+                    track.cover = Some(cover.pixels);
+                }
             }
             let texts = texts(tracks[deck].as_deref(), decks[deck]);
             if shown_texts[deck].as_ref() != Some(&texts) {

@@ -1,6 +1,7 @@
 //! Soak diagnostic: an unattended DJ that keeps both decks playing.
 //!
-//! Deck 1 walks the catalog's even indices and deck 2 its odd ones. When a
+//! Deck 1 walks the catalog's even indices and deck 2 its odd ones; with a second
+//! stick in, deck 2 walks USB 2's catalog instead. When a
 //! deck's track plays out, that deck loads its next track and presses Play
 //! through the same product deck state a controller Play goes through, while
 //! the other deck keeps playing. A failed load or a Play the engine does not
@@ -19,15 +20,20 @@ use ruzina_controller_core::{
     ControlEvent, ControlValue, DeckId, PadAction, PadMode, SemanticControl,
 };
 
-/// Catalog tracks, published by the load task once its catalog is ready.
-static CATALOG: AtomicU32 = AtomicU32::new(0);
+/// Each stick's catalog tracks (0 USB 1, 1 USB 2), published by the load task once
+/// that catalog is ready.
+static CATALOG: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 
-pub(crate) fn publish_catalog(tracks: u32) {
-    CATALOG.store(tracks, Ordering::Release);
+pub(crate) fn publish_catalog(stick: usize, tracks: u32) {
+    if let Some(catalog) = CATALOG.get(stick) {
+        catalog.store(tracks, Ordering::Release);
+    }
 }
 
-pub(crate) fn catalog() -> u32 {
-    CATALOG.load(Ordering::Acquire)
+pub(crate) fn catalog(stick: usize) -> u32 {
+    CATALOG
+        .get(stick)
+        .map_or(0, |catalog| catalog.load(Ordering::Acquire))
 }
 
 /// Failed loads or unconfirmed Plays in a row before a deck is left alone.

@@ -24,7 +24,81 @@ use ruzina_hot_cues::HotCueBank;
 use ruzina_media_catalog::{CatalogLoadCandidate, CatalogPublicationId};
 use ruzina_media_load::pdb::{PdbNameStage, VecCatalogStage};
 
-type Device = ruzina_media_io::read_ahead::ReadAhead<ReadClient<Port>>;
+type Device = Sliced<ruzina_media_io::read_ahead::ReadAhead<ReadClient<Port>>>;
+
+/// A catalog import's share of one decode turn, in microseconds: a poll that has run
+/// this long gives the turn back at its next read, even one the read-ahead already holds.
+/// Reads it held let one poll run 95 ms (USB 2's 189 tracks at boot, s275).
+const IMPORT_SLICE_US: u32 = 4_000;
+
+/// Whether an import poll is under way and has its slice still, and when it began
+/// (`esp_timer`, low 32 bits). Only the client task touches them.
+static SLICE_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static SLICE_START: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// An import poll begins at `now`, with its slice; or ends (`None`).
+fn slice(now: Option<u32>) {
+    if let Some(now) = now {
+        SLICE_START.store(now, Ordering::Relaxed);
+    }
+    SLICE_ON.store(now.is_some(), Ordering::Relaxed);
+}
+
+/// The stick's read path for its volume: the read-ahead, giving the turn back once a
+/// catalog import's poll has had its slice (`IMPORT_SLICE_US`). The decks' own reads,
+/// outside an import's poll, never wait here.
+pub(super) struct Sliced<D>(D);
+
+/// Whether the import poll under way has had its slice; the first caller to see it
+/// spent ends the slice, so a poll gives the turn back once.
+fn slice_spent(now: u32) -> bool {
+    let spent = SLICE_ON.load(Ordering::Relaxed)
+        && now.wrapping_sub(SLICE_START.load(Ordering::Relaxed)) >= IMPORT_SLICE_US;
+    if spent {
+        slice(None);
+    }
+    spent
+}
+
+/// Pending once, then ready: the poll under way returns to its turn.
+struct GiveBack(bool);
+
+impl Future for GiveBack {
+    type Output = ();
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if self.0 {
+            return Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+
+impl<D: ruzina_media_io::OwnedBlockDevice<Buffer = [u8; 512]>> ruzina_media_io::OwnedBlockDevice
+    for Sliced<D>
+{
+    type Error = D::Error;
+    type Buffer = [u8; 512];
+
+    fn geometry(&self) -> ruzina_media_block::BlockGeometry {
+        self.0.geometry()
+    }
+
+    async fn read_blocks_owned(
+        &mut self,
+        first_block: u64,
+        block_count: u32,
+        buffer: Self::Buffer,
+    ) -> Result<Self::Buffer, (Self::Error, Self::Buffer)> {
+        if slice_spent(now_us() as u32) {
+            GiveBack(false).await;
+        }
+        self.0
+            .read_blocks_owned(first_block, block_count, buffer)
+            .await
+    }
+}
 type Volume = crate::exfat_fixture::Volume<Device>;
 type File = <Volume as ruzina_media_fs::AsyncFileSystem>::File;
 
@@ -37,8 +111,9 @@ pub(super) const FAILED: u32 = 61;
 pub(super) const POLL_MAX_US: u32 = 62;
 pub(super) const GONE: u32 = 63;
 pub(super) const TOOK_MS: u32 = 64;
-/// A load's reads before its file opens, in microseconds (capped at 24 bits), with the
-/// stick in bits 24 and up: the track's preflight (cues and analysis); its cover.
+/// A load's reads, in microseconds (capped at 24 bits), with the stick in bits 24 and
+/// up: the track's preflight (cues and analysis), before its file opens; its cover file,
+/// read in a later turn and decoded on the cover task.
 const PREFLIGHT_US: u32 = 65;
 #[cfg(feature = "idf-slint-ui")]
 const COVER_US: u32 = 66;
@@ -90,8 +165,8 @@ impl Ready {
             .map(|track| CatalogPath(track.audio_path))
     }
 
-    /// Track `index`'s Rekordbox cues and its screen view (texts, analysis, cover), read
-    /// before the deck opens it.
+    /// Track `index`'s Rekordbox cues and its screen view (texts, analysis), read before
+    /// the deck opens it. Its cover comes later (`cover`).
     fn prepare(
         &mut self,
         index: u32,
@@ -132,15 +207,6 @@ impl Ready {
         .ok();
         report(PREFLIGHT_US, took(tag, start));
         let cues = prepared.as_ref().map(|prepared| prepared.source);
-        #[cfg(feature = "idf-slint-ui")]
-        let cover = {
-            let start = now_us();
-            let cover = super::read_cover(volume, track.artwork_path.as_str(), &current);
-            report(COVER_US, took(tag, start));
-            cover
-        };
-        #[cfg(not(feature = "idf-slint-ui"))]
-        let cover = None;
         let view = LoadedTrack {
             index,
             stick: *source as u8,
@@ -149,9 +215,29 @@ impl Ready {
             key: track.key.as_str().into(),
             duration_ms: track.duration_ms,
             analysis: prepared.and_then(|prepared| prepared.publication),
-            cover,
+            cover: None,
+            serial: 0,
         };
         (cues, view)
+    }
+
+    /// Track `index`'s cover files, for the cover task to decode.
+    #[cfg(feature = "idf-slint-ui")]
+    fn cover(
+        &mut self,
+        index: u32,
+        report: &impl Fn(u32, u32),
+    ) -> Option<alloc::vec::Vec<alloc::vec::Vec<u8>>> {
+        let path = self
+            .stage
+            .current()?
+            .get(index as usize)
+            .map(|track| track.artwork_path)?;
+        let current = live(self.source, self.binding);
+        let start = now_us();
+        let jpegs = super::read_cover(&mut self.volume, path.as_str(), &current);
+        report(COVER_US, took((self.source as u32) << 24, start));
+        (!jpegs.is_empty()).then_some(jpegs)
     }
 
     /// The selected track's detail for the C display, as the startup pass reported it.
@@ -220,15 +306,19 @@ impl Ready {
         };
     }
 
-    /// The stick's catalog for the screen's Library; USB 1's also for the C display and
-    /// the soak DJ.
+    /// The stick's catalog for the screen's Library and the soak DJ; USB 1's also for
+    /// the C load screen, which builds without the Slint UI have.
     fn publish(&self) {
         let Some(snapshot) = self.stage.current() else {
             return;
         };
-        let usb_1 = self.source == 0;
-        // The C display lists USB 1's titles.
-        let titles = if usb_1 { self.tracks } else { 0 };
+        // The C load screen lists USB 1's titles. With the Slint UI it is never shown,
+        // and the controller browses the Slint Library.
+        let titles = if self.source == 0 && !cfg!(feature = "idf-slint-ui") {
+            self.tracks
+        } else {
+            0
+        };
         for (index, track) in (0..titles).filter_map(|i| snapshot.get(i).map(|t| (i, t))) {
             let (artist, title) = (track.artist.as_str(), track.title.as_str());
             // SAFETY: both slices outlive the call; C copies and keeps no pointer.
@@ -272,9 +362,7 @@ impl Ready {
             }
         }
         #[cfg(feature = "soak-autoplay")]
-        if usb_1 {
-            crate::soak_autoplay::publish_catalog(self.tracks as u32);
-        }
+        crate::soak_autoplay::publish_catalog(self.source, self.tracks as u32);
     }
 
     fn files<'a>(
@@ -294,8 +382,9 @@ type Import = Pin<Box<dyn Future<Output = Result<Box<Ready>, u32>>>>;
 fn import(source: usize, binding: Binding) -> Import {
     Box::pin(async move {
         let current = live(source, binding);
-        let client =
-            filesystem_device(ReadClient::new(Port(source), binding)).ok_or(2u32 << 8 | 2)?;
+        let client = filesystem_device(ReadClient::new(Port(source), binding))
+            .map(Sliced)
+            .ok_or(2u32 << 8 | 2)?;
         let mut volume = crate::exfat_fixture::mount_owned(client, binding.lease, &current)
             .await
             .map_err(|error| 1u32 << 8 | error as u32)?;
@@ -415,7 +504,9 @@ impl Stick {
         // SAFETY: the static vtable only notifies the client task this runs on.
         let waker = unsafe { Waker::from_raw(raw_waker()) };
         let start = now_us();
+        slice(Some(start as u32));
         let polled = future.as_mut().poll(&mut Context::from_waker(&waker));
+        slice(None);
         let end = now_us();
         self.poll_max_us = self
             .poll_max_us
@@ -478,6 +569,9 @@ pub(super) fn run() -> i32 {
     let mut pending_seeks: [Option<SeekResult>; 2] = [None; 2];
     let mut sources: [Option<LoadRequest>; 2] = [None; 2];
     let mut active_seeks = [None; 2];
+    // Each deck's track whose cover is still to be read, with its serial (`deck_view`).
+    #[cfg(feature = "idf-slint-ui")]
+    let mut covers_owed: [Option<(LoadRequest, u32)>; 2] = [None; 2];
     let mut hot_cues = Some(hot_cue_flash::store());
     crate::deck_transport::HOT_CUE_STORE_UP.store(true, Ordering::Release);
     // USB audio fills as last seen, and when they last moved; whether spare journal
@@ -528,6 +622,8 @@ pub(super) fn run() -> i32 {
                 }
                 #[cfg(feature = "idf-slint-ui")]
                 crate::deck_view::publish_library(source, alloc::vec::Vec::new());
+                #[cfg(feature = "soak-autoplay")]
+                crate::soak_autoplay::publish_catalog(source, 0);
             }
             if change.ready
                 && let Some(ready) = stick.ready()
@@ -620,6 +716,18 @@ pub(super) fn run() -> i32 {
                     Some(Err(_)) => spares_left = false,
                 }
             }
+        }
+
+        // One cover file a turn, in a turn of its own after its track's load.
+        #[cfg(feature = "idf-slint-ui")]
+        if let Some((deck, (request, serial))) =
+            (0..DECKS).find_map(|deck| covers_owed[deck].take().map(|owed| (deck, owed)))
+            && let Some(ready) = sticks[request.source]
+                .ready()
+                .filter(|ready| ready.binding.lease == request.lease)
+            && let Some(jpegs) = ready.cover(request.index, &report)
+        {
+            super::cover::request(deck, serial, jpegs);
         }
 
         let mut busy = false;
@@ -795,7 +903,7 @@ pub(super) fn run() -> i32 {
                     source_cues: load.cues.unwrap_or(HotCueBank::empty(id)),
                     persisted_cues,
                 });
-                crate::deck_view::publish_track(
+                let serial = crate::deck_view::publish_track(
                     deck,
                     Box::new(if ready {
                         load.view
@@ -803,6 +911,12 @@ pub(super) fn run() -> i32 {
                         LoadedTrack::none()
                     }),
                 );
+                #[cfg(feature = "idf-slint-ui")]
+                {
+                    covers_owed[deck] = ready.then_some((request, serial));
+                }
+                #[cfg(not(feature = "idf-slint-ui"))]
+                let _ = serial;
             }
             if let Some(Event::Seeked { ok, .. }) = event
                 && let Some(request) = active_seeks[deck].take()
@@ -878,5 +992,48 @@ fn failed_load(request: LoadRequest) -> LoadResult {
         bpm_x100: 0,
         source_cues: HotCueBank::empty(ruzina_core::MediaTrackId([0; 16])),
         persisted_cues: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_import_poll_gives_its_turn_back_once_after_its_slice() {
+        // No import poll under way: the decks' reads never wait.
+        slice(None);
+        assert!(!slice_spent(1_000_000));
+        // A poll that began at 1 000 us has its slice until 5 000 us, then gives the
+        // turn back once.
+        slice(Some(1_000));
+        assert!(!slice_spent(4_999));
+        assert!(slice_spent(5_000));
+        assert!(!slice_spent(9_000));
+        // From the clock's start, and across its 32-bit wrap.
+        slice(Some(0));
+        assert!(!slice_spent(0));
+        assert!(slice_spent(4_000));
+        slice(Some(u32::MAX - 1_000));
+        assert!(!slice_spent(2_000));
+        assert!(slice_spent(3_000));
+
+        // Giving the turn back: pending once, with the task woken, then ready.
+        use core::sync::atomic::AtomicUsize;
+        use std::sync::Arc;
+        use std::task::Wake;
+        struct Count(AtomicUsize);
+        impl Wake for Count {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let woken = Arc::new(Count(AtomicUsize::new(0)));
+        let waker = Waker::from(woken.clone());
+        let mut back = core::pin::pin!(GiveBack(false));
+        let mut cx = Context::from_waker(&waker);
+        assert_eq!(back.as_mut().poll(&mut cx), Poll::Pending);
+        assert_eq!(woken.0.load(Ordering::Relaxed), 1);
+        assert_eq!(back.as_mut().poll(&mut cx), Poll::Ready(()));
     }
 }

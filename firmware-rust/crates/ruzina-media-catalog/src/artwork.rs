@@ -121,15 +121,10 @@ pub trait ArtworkDecoder {
 pub const ARTWORK_ROW_EDGE: u16 = 40;
 pub const ARTWORK_ROW_PIXELS: usize = ARTWORK_ROW_EDGE as usize * ARTWORK_ROW_EDGE as usize;
 
-/// One complete cover file to an `edge`-square RGB565 thumbnail under the
-/// deck rules (size, baseline JPEG, source dimensions); any refusal is the
-/// reason the logo is shown instead.
-pub fn decode_thumbnail<D: ArtworkDecoder>(
-    jpeg: &[u8],
-    edge: u16,
-    out: &mut [u16],
-    decoder: &mut D,
-) -> Result<(), ArtworkFallback> {
+/// The deck rules `decode_thumbnail` checks before it decodes (size, baseline JPEG,
+/// source dimensions), from the file's headers alone: a reader can pick the file to
+/// decode without decoding it.
+pub fn thumbnail_source(jpeg: &[u8]) -> Result<JpegInfo, ArtworkFallback> {
     if jpeg.len() as u64 > ARTWORK_MAX_FILE_BYTES {
         return Err(ArtworkFallback::TooLarge);
     }
@@ -144,6 +139,19 @@ pub fn decode_thumbnail<D: ArtworkDecoder>(
     if !source.contains(&info.width) || !source.contains(&info.height) {
         return Err(ArtworkFallback::Dimensions);
     }
+    Ok(info)
+}
+
+/// One complete cover file to an `edge`-square RGB565 thumbnail under the
+/// deck rules (size, baseline JPEG, source dimensions); any refusal is the
+/// reason the logo is shown instead.
+pub fn decode_thumbnail<D: ArtworkDecoder>(
+    jpeg: &[u8],
+    edge: u16,
+    out: &mut [u16],
+    decoder: &mut D,
+) -> Result<(), ArtworkFallback> {
+    let info = thumbnail_source(jpeg)?;
     if decoder.decode(jpeg, info, edge, out) {
         Ok(())
     } else {

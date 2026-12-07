@@ -280,7 +280,8 @@ fn the_library_shows_one_stick_and_its_view_and_playlists_stay_its_own() {
     publish_library(1, std::vec![LibraryRow::default(); 2]);
     assert_eq!(take_library(1).map(|library| library.rows.len()), Some(2));
     assert_eq!(take_library(0).map(|library| library.rows.len()), Some(4));
-    assert_eq!(library_len(), 4, "the Web Remote and Settings count USB 1");
+    assert_eq!(library_len(0), 4, "USB 1's count");
+    assert_eq!(library_len(1), 2, "USB 2's count");
     // USB 1's sorted view, its third row selected.
     publish_view(0, Level::All, Some(&[3, 1, 0]), 2);
     assert_eq!(selected_row(), Some(Row::Track(0)));
@@ -662,4 +663,63 @@ fn a_new_track_stays_shown_until_its_deck_has_been_loaded_and_is_no_longer() {
     assert!(shown.keep(true));
     assert!(shown.keep(true));
     assert!(!shown.keep(false));
+}
+
+#[test]
+fn a_cover_shows_for_its_own_track_and_waits_for_one_not_shown_yet() {
+    let cover = |serial| {
+        Some(Box::new(Cover {
+            serial,
+            pixels: std::vec![serial as u16],
+        }))
+    };
+    let shown = |cover: Option<Box<Cover>>| cover.map(|cover| cover.serial);
+    let mut pending = PendingCover::default();
+    // The cover for the track shown shows at once.
+    assert_eq!(shown(pending.for_track(Some(3), cover(3))), Some(3));
+    assert_eq!(shown(pending.for_track(Some(3), None)), None);
+    // One that came before its track waits for it, through frames with nothing new.
+    assert_eq!(shown(pending.for_track(Some(3), cover(4))), None);
+    assert_eq!(shown(pending.for_track(None, None)), None);
+    assert_eq!(shown(pending.for_track(Some(4), None)), Some(4));
+    // One for an older track is dropped, and a newer one replaces one still waiting.
+    assert_eq!(shown(pending.for_track(Some(6), cover(5))), None);
+    assert_eq!(shown(pending.for_track(Some(7), cover(8))), None);
+    assert_eq!(shown(pending.for_track(Some(7), cover(9))), None);
+    assert_eq!(shown(pending.for_track(Some(9), None)), Some(9));
+}
+
+#[test]
+fn each_published_track_counts_up_its_deck_serial() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let first = publish_track(0, Box::new(LoadedTrack::none()));
+    let second = publish_track(0, Box::new(LoadedTrack::none()));
+    assert_eq!(second, first + 1);
+    assert_eq!(take_track(0).map(|track| track.serial), Some(second));
+    publish_cover(0, second, std::vec![0; 4]);
+    assert_eq!(take_cover(0).map(|cover| cover.serial), Some(second));
+    assert!(take_cover(0).is_none());
+}
+
+#[test]
+fn a_tap_on_the_overview_names_a_position_in_the_track_shown() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut track = LoadedTrack::none();
+    (track.index, track.duration_ms) = (3, 200_000);
+    publish_track(1, Box::new(track));
+    assert_eq!(overview_position(1, 0.0), Some(0));
+    assert_eq!(overview_position(1, 0.25), Some(50_000));
+    // Past either end it stays on the track, short of its very end.
+    assert_eq!(overview_position(1, 1.5), Some(199_999));
+    assert_eq!(overview_position(1, -1.0), Some(0));
+    assert_eq!(overview_position(1, f32::NAN), None);
+    // No track, no position; the queue carries a position to the USB task whole.
+    publish_track(1, Box::new(LoadedTrack::none()));
+    assert_eq!(overview_position(1, 0.5), None);
+    let queue = TouchQueue::new();
+    assert!(queue.push(1, TouchControl::Seek(3_723_000)));
+    assert!(queue.push(0, TouchControl::Seek(u32::MAX)));
+    assert_eq!(queue.pop(), Some((1, TouchControl::Seek(3_723_000))));
+    assert_eq!(queue.pop(), Some((0, TouchControl::Seek(SEEK_MAX_MS))));
+    take_track(1);
 }

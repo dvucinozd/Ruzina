@@ -368,7 +368,13 @@ pub(crate) enum TouchControl {
     /// The Library page's USB 1 (0) or USB 2 (1): that stick's tracks (`show_stick`).
     /// It belongs to no deck.
     LibraryStick(u8),
+    /// The deck's overview tapped: the track moves to this position, in ms (up to
+    /// `SEEK_MAX_MS`).
+    Seek(u32),
 }
+
+/// The furthest position a tap on the overview names: 2 h 19 min, 23 bits of ms.
+pub(crate) const SEEK_MAX_MS: u32 = 0x7f_ffff;
 
 /// What the FX page sets: an effect (0 Filter to 3 Delay), a beat (0 for 1/4 to 4 for 4
 /// beats), a channel (0 both, 1 deck 1, 2 deck 2), a depth (0 to 127), or FX ON pressed.
@@ -462,6 +468,7 @@ impl TouchQueue {
                 TouchControl::LibraryPlaylists => 1 << 21 | 1 << 22,
                 TouchControl::Memory(n) => 1 << 23 | u32::from(n & 15) << 24,
                 TouchControl::LibraryStick(stick) => 1 << 28 | u32::from(stick & 1) << 29,
+                TouchControl::Seek(ms) => 1 << 30 | ms.min(SEEK_MAX_MS) << 1,
             };
         self.slots[(head % TOUCH_SLOTS) as usize].store(word, Ordering::Relaxed);
         self.head.store(head.wrapping_add(1), Ordering::Release);
@@ -488,7 +495,9 @@ impl TouchQueue {
         }
         let word = self.slots[(tail % TOUCH_SLOTS) as usize].load(Ordering::Relaxed);
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
-        let control = if word & 1 << 28 != 0 {
+        let control = if word & 1 << 30 != 0 {
+            TouchControl::Seek(word >> 1 & SEEK_MAX_MS)
+        } else if word & 1 << 28 != 0 {
             TouchControl::LibraryStick((word >> 29 & 1) as u8)
         } else if word & 1 << 23 != 0 {
             TouchControl::Memory((word >> 24 & 15) as u8)
@@ -1276,10 +1285,12 @@ pub(crate) fn browse(delta: i32) {
     }
 }
 
-/// Tracks in USB 1's catalog.
+/// Tracks in stick `stick`'s catalog (0 USB 1, 1 USB 2); 0 with no stick there.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn library_len() -> u32 {
-    LIBRARY_LEN[0].load(Ordering::Acquire)
+pub(crate) fn library_len(stick: usize) -> u32 {
+    LIBRARY_LEN
+        .get(stick)
+        .map_or(0, |len| len.load(Ordering::Acquire))
 }
 
 /// The mix's figures for the Settings page, as `Mix::stats` gives them: rendered frames,
@@ -1394,8 +1405,11 @@ pub(crate) struct LoadedTrack {
     /// Beat grid, waveforms and cues, when the export has an analysis.
     pub(crate) analysis: Option<AnalysisPublication>,
     /// The cover, `COVER_EDGE` pixels square in RGB565, when the export has a readable
-    /// one.
+    /// one. It comes after the track, as a [`Cover`] (`publish_cover`).
     pub(crate) cover: Option<Vec<u16>>,
+    /// Which of the deck's published tracks this is, counted by `publish_track`: a cover
+    /// names it.
+    pub(crate) serial: u32,
 }
 
 /// The deck screen's cover edge in pixels.
@@ -1412,20 +1426,57 @@ impl LoadedTrack {
             duration_ms: 0,
             analysis: None,
             cover: None,
+            serial: 0,
+        }
+    }
+}
+
+/// A deck's cover, decoded after its track was published, for the track `serial`. Host
+/// tests have no deck screen to show it.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) struct Cover {
+    pub(crate) serial: u32,
+    pub(crate) pixels: Vec<u16>,
+}
+
+/// The cover the screen waits for: one that came for the track shown is shown, one for a
+/// track not taken yet waits for it, and one for an older track is dropped.
+#[derive(Default)]
+pub(crate) struct PendingCover(Option<Box<Cover>>);
+
+impl PendingCover {
+    /// The cover to show now for the track shown (`shown`, its serial), given the cover
+    /// just taken, if any.
+    pub(crate) fn for_track(
+        &mut self,
+        shown: Option<u32>,
+        taken: Option<Box<Cover>>,
+    ) -> Option<Box<Cover>> {
+        if taken.is_some() {
+            self.0 = taken;
+        }
+        let waiting = self.0.as_ref()?.serial;
+        match shown {
+            Some(shown) if waiting == shown => self.0.take(),
+            Some(shown) if waiting < shown => {
+                self.0 = None;
+                None
+            }
+            _ => None,
         }
     }
 }
 
 /// A one-place mailbox: the newest value waits for its reader, and one the reader never
 /// took is dropped by the writer.
-struct Mailbox<T>(AtomicPtr<T>);
+pub(crate) struct Mailbox<T>(AtomicPtr<T>);
 
 impl<T> Mailbox<T> {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self(AtomicPtr::new(core::ptr::null_mut()))
     }
 
-    fn put(&self, value: Box<T>) {
+    pub(crate) fn put(&self, value: Box<T>) {
         let old = self.0.swap(Box::into_raw(value), Ordering::AcqRel);
         if !old.is_null() {
             // SAFETY: only `put` stores into the slot, from `Box::into_raw`, and the swap
@@ -1434,7 +1485,7 @@ impl<T> Mailbox<T> {
         }
     }
 
-    fn take(&self) -> Option<Box<T>> {
+    pub(crate) fn take(&self) -> Option<Box<T>> {
         let value = self.0.swap(core::ptr::null_mut(), Ordering::AcqRel);
         // SAFETY: as in `put`: the swap hands the pointer to this caller alone.
         (!value.is_null()).then(|| unsafe { Box::from_raw(value) })
@@ -1442,10 +1493,39 @@ impl<T> Mailbox<T> {
 }
 
 static TRACKS: [Mailbox<LoadedTrack>; 2] = [Mailbox::new(), Mailbox::new()];
+static COVERS: [Mailbox<Cover>; 2] = [Mailbox::new(), Mailbox::new()];
+/// Each deck's last published track's serial.
+static SERIALS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+/// Each deck's last published track's length in ms, 0 for none: a tap on its overview
+/// names a position from it.
+static DURATIONS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+
+/// Where a tap `across` deck `deck`'s overview (0 its start, 1 its end) falls in its
+/// track, in ms; `None` with no track of known length.
+pub(crate) fn overview_position(deck: usize, across: f32) -> Option<u32> {
+    let duration = DURATIONS.get(deck)?.load(Ordering::Acquire);
+    if duration == 0 || !across.is_finite() {
+        return None;
+    }
+    let position = (f64::from(duration) * f64::from(across.clamp(0.0, 1.0))) as u32;
+    Some(position.min(duration - 1).min(SEEK_MAX_MS))
+}
 
 /// Hands deck `deck`'s new track to the UI, and its beat grid and memory cues to the
-/// deck engine.
-pub(crate) fn publish_track(deck: usize, track: Box<LoadedTrack>) {
+/// deck engine. Returns the track's serial, which its cover names.
+pub(crate) fn publish_track(deck: usize, mut track: Box<LoadedTrack>) -> u32 {
+    let serial = SERIALS[deck]
+        .fetch_add(1, Ordering::Relaxed)
+        .wrapping_add(1);
+    track.serial = serial;
+    DURATIONS[deck].store(
+        if track.index == u32::MAX {
+            0
+        } else {
+            track.duration_ms
+        },
+        Ordering::Release,
+    );
     let view = track.analysis.as_ref().map(|analysis| analysis.view());
     let beats = view
         .as_ref()
@@ -1473,6 +1553,19 @@ pub(crate) fn publish_track(deck: usize, track: Box<LoadedTrack>) {
         ),
     }));
     TRACKS[deck].put(track);
+    serial
+}
+
+/// Hands deck `deck`'s cover for its track `serial` to the UI.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn publish_cover(deck: usize, serial: u32, pixels: Vec<u16>) {
+    COVERS[deck].put(Box::new(Cover { serial, pixels }));
+}
+
+/// Deck `deck`'s cover, if one arrived since the last call.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn take_cover(deck: usize) -> Option<Box<Cover>> {
+    COVERS[deck].take()
 }
 
 /// Deck `deck`'s track, if a new one arrived since the last call.

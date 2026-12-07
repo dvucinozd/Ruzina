@@ -414,7 +414,7 @@ impl WebBackend for Backend<'_> {
                 firmware,
                 built: &self.built,
                 controller: &self.controller,
-                tracks: deck_view::library_len(),
+                tracks: deck_view::library_len(0),
                 media,
                 uptime_s: uptime_s as u32,
                 slot: crate::deck_ota::running_slot(),
@@ -747,7 +747,7 @@ pub(crate) fn service(mix: &mut crate::deck_mix::Mix) {
             let answer = if sent != 0 && generation != mix.engine().load_generation(deck) {
                 CHANGED
             } else {
-                match mix.engine().web_seek(deck, position_ms) {
+                match mix.engine().seek_to(deck, position_ms) {
                     Ok(()) => DONE,
                     Err(SeekRefused::NoTrack) => NO_TRACK,
                     Err(SeekRefused::Held) => HELD,

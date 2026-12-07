@@ -90,8 +90,8 @@ pub(crate) enum LoadRefused {
     NoMedia,
 }
 
-/// Why the engine refused a Web Remote seek.
-#[cfg(feature = "web-remote")]
+/// Why the engine refused a seek from the Web Remote or the screen.
+#[cfg(any(feature = "web-remote", feature = "slint-ui", test))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SeekRefused {
     /// The deck has no track.
@@ -254,22 +254,26 @@ impl Engine {
     }
 
     /// The soak DJ's turn, once per USB client loop turn after `tick`: loads
-    /// the next track on a deck whose track played out and presses Play.
+    /// the next track on a deck whose track played out and presses Play. Deck 2
+    /// loads from USB 2 while that stick's catalog is in, otherwise from USB 1.
     #[cfg(feature = "soak-autoplay")]
     pub(crate) fn autoplay(&mut self) {
-        use crate::soak_autoplay::{Action, View};
-        let tracks = crate::soak_autoplay::catalog();
+        use crate::soak_autoplay::{Action, View, catalog};
         for deck in DECKS {
             let i = index(deck);
+            let live =
+                |source: usize| self.leases[source].is_some_and(crate::media_signal::current);
+            let source = usize::from(i == 1 && catalog(1) > 0 && live(1));
+            let tracks = catalog(source);
             let view = View {
-                media: self.leases[0].is_some_and(crate::media_signal::current),
+                media: live(source),
                 loaded: self.loaded[i] && !self.faulted[i],
                 playing: self.playing[i],
                 pending_load: self.pending_load[i].is_some(),
             };
             match self.auto.step(i, view, tracks) {
                 Action::Load(track) => {
-                    if !self.request_load(deck, track) {
+                    if self.try_load_from(deck, source, track).is_err() {
                         self.auto.load_refused(i);
                     }
                 }
@@ -732,11 +736,11 @@ impl Engine {
         self.load_generation[index(deck)]
     }
 
-    /// A seek the Web Remote asked for: the deck moves there as a beat jump does, and the
-    /// producer reopens its source at it. Not during a scratch or a loop, nor without a
-    /// track.
-    #[cfg(feature = "web-remote")]
-    pub(crate) fn web_seek(&mut self, deck: DeckId, position_ms: u32) -> Result<(), SeekRefused> {
+    /// A seek the Web Remote or a tap on the screen's overview asked for: the deck moves
+    /// there as a beat jump does, and the producer reopens its source at it. Not during a
+    /// scratch or a loop, nor without a track.
+    #[cfg(any(feature = "web-remote", feature = "slint-ui", test))]
+    pub(crate) fn seek_to(&mut self, deck: DeckId, position_ms: u32) -> Result<(), SeekRefused> {
         let i = index(deck);
         let state = self.deck.deck(deck);
         if self.source[i].is_none() {

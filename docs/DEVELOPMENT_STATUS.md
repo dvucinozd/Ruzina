@@ -1,15 +1,20 @@
 # Current development status
 
-Updated 2026-12-06. This page is the one place that names the board's images; the other
+Updated 2026-12-07. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s272 (app `769eeafa…`, version `s272`), in slot ota_1: main
-  `0ad0fb6`, the play image recipe, sent from the Web Remote and kept. On it the owner
-  ran two sticks from the screen and the Web Remote, each pulled out while the other
-  played ([two sticks](reviews/2026-12-06-two-sticks.md)).
+- **On the board:** s277 (app `2207c691…`, version `s277`), in slot ota_1: PR #218
+  (`14cd86b`, main `33f3432` with the cover task, import slices, both sticks counted, a
+  tap on the overview, Shift and the jog, CUE after the end), sent from the Web Remote and
+  kept. The owner tried all of it ([load turns](reviews/2026-12-07-load-turns.md)).
 - **Before it:**
+  - s275 (`3357e0a8…`), #217 (the Hot Cue spare look, 4 sectors a turn); s273 and s274,
+    #215 and #216.
+  - s272 (`769eeafa…`), main `0ad0fb6`. On it the owner ran two sticks from the screen
+    and the Web Remote, each pulled out while the other played
+    ([two sticks](reviews/2026-12-06-two-sticks.md)).
   - s263 to s271, the images of the two-stick steps (#206 to #212), each checked on the
     board before its merge: s263 (`c7329031…`), s264d (the 100 ms port reset wait), s265
     (`a4020492…`), s266 (`3939d04d…`), s267 (`b38e884a…`), s268 (`016b1039…`), s269
@@ -123,7 +128,7 @@ them. The owner's listening checks are separate, shorter runs. The
 | SYNC and Quantize | Beat sync, continuous SYNC, Quantize | [beat sync](reviews/2026-11-11-beat-sync.md), [continuous](reviews/2026-11-13-continuous-sync.md), [Quantize](reviews/2026-11-12-quantize.md) |
 | Master Tempo | Its own keylock; with SYNC, phase within 1 ms | [Master Tempo](reviews/2026-11-13-master-tempo.md), [stops](reviews/2026-11-13-mt-phase.md), [controller](reviews/2026-11-14-mt-on-controller.md), [with SYNC](reviews/2026-11-16-sync-mt-line.md) |
 | USB audio fill and the screen | The screen waits for gaps between fills and draws Slint's lines and the lane caches through the PPA from internal RAM; on s170, 5.5 % of Master Tempo fills over 3 ms (s163: 18.3 %), all under 5 ms | [fill contention](reviews/2026-11-21-fill-contention.md), [fill gap](reviews/2026-11-22-fill-gap.md) |
-| Deck screen | Slint, with waveforms drawn by Rust; on black since the GUI pass (2026-11-26): rekordbox 3-band waveforms with a neon green playhead (red until 2026-12-06), 814×200 lanes with a grey phase strip between them (deck 1 red, deck 2 blue; no offset label since 2026-12-06), taller deck cards outlined in their deck's colour with 80-pixel overviews and Hot Cue flags on the overview page, the tempo in cyan; an empty deck's card keeps a loaded one's layout (NO TRACK, 00:00); larger PLAY, CUE, MT and Q; Library with ten larger rows, sort buttons, BPM ±4 % and key colours; Croatian letters. The pages can be drawn on the PC (`examples/render_screens.rs`) | [screen](reviews/2026-11-10-deck-screen.md), [palette](reviews/2026-11-21-rust-palette.md), [layout](reviews/2026-11-21-screen-layout.md), [Library filters](reviews/2026-11-21-library-filters.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [GUI pass](reviews/2026-11-26-gui-pass.md), [letters](reviews/2026-11-13-latin-glyphs.md) |
+| Deck screen | Slint, with waveforms drawn by Rust; on black since the GUI pass (2026-11-26): rekordbox 3-band waveforms with a neon green playhead (red until 2026-12-06), 814×200 lanes with a grey phase strip between them (deck 1 red, deck 2 blue; no offset label since 2026-12-06), taller deck cards outlined in their deck's colour with 80-pixel overviews and Hot Cue flags on the overview page, the tempo in cyan; an empty deck's card keeps a loaded one's layout (NO TRACK, 00:00); a tap on a card's overview seeks there (s277); larger PLAY, CUE, MT and Q; Library with ten larger rows, sort buttons, BPM ±4 % and key colours; Croatian letters. The pages can be drawn on the PC (`examples/render_screens.rs`) | [screen](reviews/2026-11-10-deck-screen.md), [palette](reviews/2026-11-21-rust-palette.md), [layout](reviews/2026-11-21-screen-layout.md), [Library filters](reviews/2026-11-21-library-filters.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [GUI pass](reviews/2026-11-26-gui-pass.md), [letters](reviews/2026-11-13-latin-glyphs.md), [load turns](reviews/2026-12-07-load-turns.md) |
 | Screen speed | Big frames 84 → 61 ms (Library), 50 → 41 ms (Settings); the lanes and the phase strip move at every refresh (61 a second); a PPA copy that does not end in 50 ms hands the drawing to the CPU, so the screen cannot stand still on it | [draw speed](reviews/2026-11-16-screen-draw-speed.md), [UI pool](reviews/2026-11-16-ui-pool.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [smooth lanes](reviews/2026-11-25-smooth-lanes.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Playlists and covers | Rekordbox's playlist tree in the Library, each deck's cover | [playlists and covers](reviews/2026-11-16-playlists-covers.md) |
 | Settings | LOAD LOCK, VINYL/CDJ, brightness, MAIN trim, screensaver wait, kept on flash | [settings](reviews/2026-11-17-settings.md), [screensaver](reviews/2026-11-21-screensaver.md) |
@@ -191,8 +196,8 @@ them. The owner's listening checks are separate, shorter runs. The
      4. Done in #212: the screen's Library: USB 1 / USB 2, as on a CDJ, with each stick's playlists.
         USB 1 and USB 2 sit under PLAYLIST; the Library shows one stick's tracks and
         playlists, and LOAD on the controller or the page loads from it. A stick that is
-        not in is grey; one pulled out shows MEDIA REMOVED. The C display, the soak DJ,
-        the Settings page's track count stay on USB 1 (the Web Remote got both in #213).
+        not in is grey; one pulled out shows MEDIA REMOVED. The C display, the soak DJ and
+        the Settings page's track count followed in #218.
      5. Done in #213: the Web Remote: the source in its library, status and loads. Each stick has its
         own listing and revision (`/api/library?source=2`, `library_revisions` in the
         status), a load names its stick (`source=2` with that stick's revision), and each
@@ -200,9 +205,10 @@ them. The owner's listening checks are separate, shorter runs. The
         above the search. A stick pulled out takes only its own listing away.
      6. Done on s272 (2026-12-06): each stick pulled out while the other played, from the
         screen and the Web Remote; 0/0 underruns, no restart. The 690 ms stall at boot is
-        fixed in #217 (131 ms on s275). Still open: the cover read in the load's own
-        turn, and a stick seated badly that attaches at full speed and stops the hub's
-        events until a warm restart.
+        fixed in #217 (131 ms on s275); #218 decodes covers on their own task and slices the
+        catalog import (60 ms on s277, [load turns](reviews/2026-12-07-load-turns.md)).
+        Still open: the cover file read (80 to 90 ms in one turn), and a stick seated
+        badly that attaches at full speed and stops the hub's events until a warm restart.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
 - **Other controllers on hardware:**
   - **Inpulse 500:** directly on the HS port, with no hub, since esp-usb has no

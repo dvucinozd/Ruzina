@@ -485,6 +485,13 @@ fn refresh_mix() {
                     crate::deck_view::show_stick(usize::from(stick));
                     continue;
                 }
+                // A tap on the deck's overview moves its track there, as a Web Remote
+                // seek does; a deck scratching or looping stays where it is.
+                crate::deck_view::TouchControl::Seek(position_ms) => {
+                    let deck = if deck == 0 { DeckId::One } else { DeckId::Two };
+                    let _ = mix.engine().seek_to(deck, position_ms);
+                    continue;
+                }
                 _ => {}
             }
             let fx = mix.engine().fx_view();
@@ -640,8 +647,9 @@ pub(crate) fn touch_events(
         }
         TouchControl::Load => events.presses(on, SemanticControl::Load, 1),
         TouchControl::LibraryOpen => events.presses(None, SemanticControl::BrowsePress, 1),
-        // No controller event: the USB task moves the Library itself (`refresh_mix`).
-        TouchControl::LibraryPlaylists | TouchControl::LibraryStick(_) => {}
+        // No controller event: the USB task moves the Library and the deck itself
+        // (`refresh_mix`).
+        TouchControl::LibraryPlaylists | TouchControl::LibraryStick(_) | TouchControl::Seek(_) => {}
         // The pad in Hot Cue mode, whatever mode the controller's pads are in.
         TouchControl::HotCue { pad, delete, down } => events.push(
             on,

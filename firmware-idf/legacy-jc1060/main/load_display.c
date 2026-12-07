@@ -321,6 +321,23 @@ static void slint_task(void *unused)
     ruzina_legacy_slint_run(frame);
     vTaskDelete(NULL);
 }
+/* Rust (idf_media_bridge.rs, `cover`): decodes the decks' covers; never returns. */
+extern void ruzina_legacy_cover_run(void);
+static TaskHandle_t cover_task_handle;
+static void cover_task(void *unused)
+{
+    (void)unused;
+    ruzina_legacy_cover_run();
+    vTaskDelete(NULL);
+}
+void ruzina_bridge_cover_wake(void)
+{
+    if (cover_task_handle) xTaskNotifyGive(cover_task_handle);
+}
+void ruzina_bridge_cover_wait(void)
+{
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
 /* Writes rendered rows of `buffer`, one of the two frame buffers, back from cache. */
 void ruzina_panel_flush(uint16_t *buffer, unsigned y, unsigned rows)
 {
@@ -427,6 +444,10 @@ esp_err_t ruzina_load_display_start(void)
     err = ruzina_touch_start();
     if (err != ESP_OK) printf("load_touch=INIT_FAILED error=%s\n", esp_err_to_name(err));
     if (xTaskCreatePinnedToCore(slint_task, "slint_ui", 49152, NULL, 4, NULL, 1) != pdPASS) return ESP_ERR_NO_MEM;
+    /* A cover takes about 200 ms of CPU to decode: below the SD owner (3) and the screen
+       (4), so neither waits for it, and below the Web Remote (2). */
+    if (xTaskCreatePinnedToCore(cover_task, "cover", 12288, NULL, 1, &cover_task_handle, 1) != pdPASS)
+        return ESP_ERR_NO_MEM;
 #else
     if (xTaskCreatePinnedToCore(ui_task, "load_ui", 4096, NULL, 1, NULL, 0) != pdPASS) return ESP_ERR_NO_MEM;
 #endif

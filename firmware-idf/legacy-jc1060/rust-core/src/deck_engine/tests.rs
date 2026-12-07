@@ -823,6 +823,51 @@ fn a_stick_gone_stops_only_the_deck_reading_it() {
     crate::media_signal::reset();
 }
 
+#[cfg(feature = "soak-autoplay")]
+#[test]
+fn the_soak_dj_plays_deck_2_from_usb_2_while_its_catalog_is_in() {
+    use crate::soak_autoplay::publish_catalog;
+    use ruzina_media_session::{ConnectResult, MediaSession, MediaSourceId};
+    let _lock = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::media_signal::reset();
+    let usb = [0x5344_0001, 0x5344_0002].map(|id| {
+        let ConnectResult::Accepted(lease) =
+            MediaSession::new().on_connect(MediaSourceId::new(id).unwrap())
+        else {
+            panic!()
+        };
+        lease
+    });
+    for (source, lease) in usb.into_iter().enumerate() {
+        crate::media_signal::activate_source(source, lease);
+    }
+    publish_catalog(0, 10);
+    publish_catalog(1, 6);
+    // A new engine, given both sticks, at its first turn.
+    let loads = |engine: &mut Engine| {
+        for i in 0..2 {
+            attach_ring(i);
+            LOAD_REQUESTS[i].take();
+            MEDIA[i].take();
+            MEDIA[i].put(usb[i]).unwrap();
+        }
+        engine.transport();
+        engine.autoplay();
+        DECKS.map(|deck| {
+            let request = LOAD_REQUESTS[index(deck)].take().unwrap();
+            GATES[index(deck)].finish(request.permit);
+            (request.source, request.index)
+        })
+    };
+    // Deck 1 takes USB 1's first even track, deck 2 USB 2's first odd one.
+    assert_eq!(loads(&mut Engine::new()), [(0, 0), (1, 1)]);
+    // Without USB 2's catalog, both decks load from USB 1.
+    publish_catalog(1, 0);
+    assert_eq!(loads(&mut Engine::new()), [(0, 0), (0, 1)]);
+    publish_catalog(0, 0);
+    crate::media_signal::reset();
+}
+
 #[test]
 fn controller_disconnect_releases_a_cue_preview_without_resuming_it() {
     let _lock = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -849,6 +894,74 @@ fn controller_disconnect_releases_a_cue_preview_without_resuming_it() {
 /// A seek while playing resumes only once the new epoch has buffered a
 /// cushion: resuming on the seek's first block underran on the device. A
 /// producer that never catches up holds the deck for at most a second.
+#[test]
+fn shift_and_the_jog_or_a_tap_on_the_overview_move_the_track() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    SEEK_REQUESTS[0].take();
+    SEEK_RESULTS[0].take();
+    serve(0);
+    post_load(
+        &mut mix,
+        LoadFixture {
+            ready: true,
+            index: 5,
+            bpm_x100: 12_000,
+            track_id: [5; 16],
+        },
+    );
+    run(&mut mix, 3);
+    press(&mut mix, SemanticControl::Play, true);
+    run(&mut mix, 10);
+    let from = deck(&mut mix).position_ms;
+    // Shift and the jog: 40 ms a tick, while it plays.
+    mix.control(&event(
+        SemanticControl::JogSearch,
+        ControlValue::Relative(100),
+    ));
+    assert_eq!(take_seek(), Some(from + 4_000));
+    assert!(deck(&mut mix).playing);
+    acknowledge_seek(&mut mix);
+    // A tap on the overview: straight there.
+    assert_eq!(mix.engine().seek_to(DeckId::One, 50_000), Ok(()));
+    assert_eq!(take_seek(), Some(50_000));
+    acknowledge_seek(&mut mix);
+}
+
+#[test]
+fn cue_after_the_track_ran_out_goes_back_to_the_start() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    SEEK_REQUESTS[0].take();
+    SEEK_RESULTS[0].take();
+    serve(0);
+    post_load(
+        &mut mix,
+        LoadFixture {
+            ready: true,
+            index: 5,
+            bpm_x100: 12_000,
+            track_id: [5; 16],
+        },
+    );
+    run(&mut mix, 3);
+    press(&mut mix, SemanticControl::Play, true);
+    RINGS[0].end();
+    run(&mut mix, 1_000);
+    assert!(!deck(&mut mix).playing);
+    assert!(deck(&mut mix).position_ms > 0);
+    // CUE goes back to the cue point, not one beat back from the end.
+    press(&mut mix, SemanticControl::Cue, true);
+    press(&mut mix, SemanticControl::Cue, false);
+    assert_eq!(take_seek(), Some(0));
+    assert_eq!(deck(&mut mix).cue_point_ms, 0);
+    acknowledge_seek(&mut mix);
+}
+
 #[test]
 fn a_seek_resumes_playback_only_after_a_buffered_cushion() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
