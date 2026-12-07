@@ -30,7 +30,7 @@ At boot (`s277-ota-1`), against s275 (#217):
 
 | Measure | s275 | s277 |
 | --- | --- | --- |
-| Decoders' longest stop after the import (`producer_stats max_gap_us`) | 131 ms | **60 ms** |
+| Decoders' longest stop after the import (`producer_stats max_gap_us`) | 131 ms | **60 ms**; 74 ms by the end of the capture |
 | USB 2 catalog import, longest poll (event 62) | 95 ms | **46 ms** |
 | USB 1 catalog import, longest poll (event 62) | 27 ms | 22 ms |
 

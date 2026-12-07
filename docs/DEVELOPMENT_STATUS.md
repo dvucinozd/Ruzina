@@ -5,11 +5,14 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s277 (app `2207c691…`, version `s277`), in slot ota_1: PR #218
-  (`14cd86b`, main `33f3432` with the cover task, import slices, both sticks counted, a
-  tap on the overview, Shift and the jog, CUE after the end), sent from the Web Remote and
-  kept. The owner tried all of it ([load turns](reviews/2026-12-07-load-turns.md)).
+- **On the board:** s278 (app `b787729a…`, version `s278`), in slot ota_0: PR #219
+  (`6af0e5b`, the transport fixes from the review of `5a592f4`), sent from the Web Remote
+  and kept. The owner pulled a stick during a load onto a playing deck
+  ([review fixes](reviews/2026-12-07-review-fixes.md)).
 - **Before it:**
+  - s277 (`2207c691…`), PR #218 (the cover task, import slices, both sticks counted, a
+    tap on the overview, Shift and the jog, CUE after the end). The owner tried all of it
+    ([load turns](reviews/2026-12-07-load-turns.md)).
   - s275 (`3357e0a8…`), #217 (the Hot Cue spare look, 4 sectors a turn); s273 and s274,
     #215 and #216.
   - s272 (`769eeafa…`), main `0ad0fb6`. On it the owner ran two sticks from the screen
@@ -206,7 +209,7 @@ them. The owner's listening checks are separate, shorter runs. The
      6. Done on s272 (2026-12-06): each stick pulled out while the other played, from the
         screen and the Web Remote; 0/0 underruns, no restart. The 690 ms stall at boot is
         fixed in #217 (131 ms on s275); #218 decodes covers on their own task and slices the
-        catalog import (60 ms on s277, [load turns](reviews/2026-12-07-load-turns.md)).
+        catalog import (60 to 74 ms on s277, [load turns](reviews/2026-12-07-load-turns.md)).
         Still open: the cover file read (80 to 90 ms in one turn), and a stick seated
         badly that attaches at full speed and stops the hub's events until a warm restart.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).

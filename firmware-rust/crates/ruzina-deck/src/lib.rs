@@ -3,7 +3,9 @@
 
 mod load_admission;
 
-pub use load_admission::{DeckClaim, DeckLoadGate, LoadAllowed, LoadPermit, LoadRefusal};
+pub use load_admission::{
+    DeckClaim, DeckLoadGate, LoadAllowed, LoadPermit, LoadRefusal, Withdrawal,
+};
 
 use ruzina_controller_core::{
     BeatFxTarget, ControlEvent, ControlValue, DeckExtAction, DeckId, PadMode, SemanticControl,

@@ -349,8 +349,6 @@ pub extern "C" fn ruzina_legacy_bridge_invalidate(source: u32) -> i32 {
     let Some(source) = source_index(source) else {
         return -1;
     };
-    #[cfg(feature = "deck-play")]
-    crate::media_signal::revoke_source(source);
     let (safe, waker) = with_state(source, |state| {
         let Some(s) = state.as_mut() else {
             return (true, None);
@@ -361,6 +359,10 @@ pub extern "C" fn ruzina_legacy_bridge_invalidate(source: u32) -> i32 {
             s.waker.take(),
         )
     });
+    // After the queue: a client starting this session checks the queue once it has
+    // made it live, so either it sees the queue ended or this revoke follows it.
+    #[cfg(feature = "deck-play")]
+    crate::media_signal::revoke_source(source);
     if let Some(waker) = waker {
         waker.wake();
     }

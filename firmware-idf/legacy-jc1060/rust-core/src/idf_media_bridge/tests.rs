@@ -383,12 +383,27 @@ fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
     assert_eq!(events.borrow()[2], (CATALOG, 1 << 24 | 1));
     assert!(usb_2.is_ready());
 
+    // Its session goes live for the engine.
+    crate::media_signal::reset();
+    let lease = usb_2.ready().unwrap().lease();
+    assert!(usb_2.ready().unwrap().go_live());
+    assert!(crate::media_signal::current(lease));
+    assert_eq!(crate::deck_transport::MEDIA[1].take(), Some(lease));
+    crate::media_signal::reset();
+
     // Further turns change nothing; the stick going drops its catalog once.
     assert_eq!(usb_2.turn(&report), Change::default());
     assert_eq!(events.borrow().len(), 3);
     stop.store(true, Ordering::Release);
     assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
     worker.join().unwrap();
+    // Gone between the turn that finished its import and the session going live:
+    // the stick stays gone, and the engine is not handed its lease.
+    crate::deck_transport::MEDIA[1].take();
+    assert!(!usb_2.ready().unwrap().go_live());
+    assert!(!crate::media_signal::current(lease));
+    assert!(crate::deck_transport::MEDIA[1].take().is_none());
+    crate::media_signal::reset();
     let gone = Change {
         gone: true,
         ready: false,

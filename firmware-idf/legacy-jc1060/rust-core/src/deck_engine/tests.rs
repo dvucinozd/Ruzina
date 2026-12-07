@@ -823,6 +823,124 @@ fn a_stick_gone_stops_only_the_deck_reading_it() {
     crate::media_signal::reset();
 }
 
+/// A fresh lease for stick slot `id`.
+fn fresh_lease(id: u32) -> ruzina_media_session::MediaLease {
+    use ruzina_media_session::{ConnectResult, MediaSession, MediaSourceId};
+    let ConnectResult::Accepted(lease) =
+        MediaSession::new().on_connect(MediaSourceId::new(id).unwrap())
+    else {
+        panic!()
+    };
+    lease
+}
+
+/// Both sticks in, and deck 1 playing track 3 of stick `from`.
+fn deck_1_plays_from(from: usize) -> (Engine, [ruzina_media_session::MediaLease; 2]) {
+    crate::media_signal::reset();
+    let usb = [fresh_lease(0x5344_0011), fresh_lease(0x5344_0012)];
+    for (source, lease) in usb.into_iter().enumerate() {
+        crate::media_signal::activate_source(source, lease);
+        MEDIA[source].take();
+        MEDIA[source].put(lease).unwrap();
+    }
+    let mut engine = Engine::new();
+    attach_ring(0);
+    LOAD_REQUESTS[0].take();
+    LOAD_RESULTS[0].take();
+    assert_eq!(engine.try_load_from(DeckId::One, from, 3), Ok(()));
+    let request = LOAD_REQUESTS[0].take().unwrap();
+    GATES[0].begin_replacement(request.permit).unwrap();
+    LOAD_RESULTS[0]
+        .put(LoadResult {
+            source_cues: NO_CUES,
+            persisted_cues: None,
+            request,
+            ready: true,
+            track_id: [3; 16],
+            bpm_x100: 12000,
+        })
+        .unwrap();
+    engine.transport();
+    engine.deck.set_load_lock(false);
+    engine.control(&ControlEvent {
+        deck: Some(DeckId::One),
+        control: SemanticControl::Play,
+        value: ControlValue::Pressed(true),
+    });
+    assert!(engine.loaded[0] && engine.playing[0]);
+    (engine, usb)
+}
+
+#[test]
+fn a_stick_pulled_during_a_load_from_it_leaves_the_track_from_the_other_stick_playing() {
+    let _lock = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    for (from, to) in [(0, 1), (1, 0)] {
+        // The load is still reserved: the producer has not closed the playing track.
+        let (mut engine, _) = deck_1_plays_from(from);
+        let playing = engine.source[0];
+        assert_eq!(engine.try_load_from(DeckId::One, to, 7), Ok(()));
+        let request = LOAD_REQUESTS[0].take().unwrap();
+        crate::media_signal::revoke_source(to);
+        engine.transport();
+        assert_eq!((engine.playing[0], engine.source[0]), (true, playing));
+        assert!(engine.pending_load[0].is_none() && GATES[0].is_idle());
+        // The producer's claim now fails, so it keeps the old track open.
+        assert!(GATES[0].begin_replacement(request.permit).is_err());
+        // The next load of that deck goes through.
+        assert_eq!(engine.try_load_from(DeckId::One, from, 8), Ok(()));
+        GATES[0].finish(LOAD_REQUESTS[0].take().unwrap().permit);
+
+        // The producer had begun the replacement: the old track is closed, the deck empties.
+        let (mut engine, _) = deck_1_plays_from(from);
+        assert_eq!(engine.try_load_from(DeckId::One, to, 7), Ok(()));
+        let request = LOAD_REQUESTS[0].take().unwrap();
+        GATES[0].begin_replacement(request.permit).unwrap();
+        crate::media_signal::revoke_source(to);
+        engine.transport();
+        assert!(!engine.playing[0] && !engine.loaded[0] && engine.source[0].is_none());
+        assert!(GATES[0].is_idle());
+    }
+    crate::media_signal::reset();
+}
+
+#[test]
+fn a_new_session_seen_before_the_old_one_ended_frees_the_deck_for_the_next_load() {
+    let _lock = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, usb) = deck_1_plays_from(0);
+    let playing = engine.source[0];
+    // A load from USB 2; before the engine runs again, USB 2 goes and another stick
+    // takes its place.
+    assert_eq!(engine.try_load_from(DeckId::One, 1, 7), Ok(()));
+    let request = LOAD_REQUESTS[0].take().unwrap();
+    assert_eq!(request.lease, usb[1]);
+    crate::media_signal::revoke_source(1);
+    let again = fresh_lease(0x5344_0013);
+    assert_ne!(again, usb[1]);
+    crate::media_signal::activate_source(1, again);
+    MEDIA[1].put(again).unwrap();
+    // The old load's failure arrives too, late.
+    LOAD_RESULTS[0]
+        .put(LoadResult {
+            source_cues: NO_CUES,
+            persisted_cues: None,
+            request,
+            ready: false,
+            track_id: [0; 16],
+            bpm_x100: 0,
+        })
+        .unwrap();
+    engine.transport();
+    assert_eq!((engine.playing[0], engine.source[0]), (true, playing));
+    assert!(engine.pending_load[0].is_none() && GATES[0].is_idle());
+    assert_eq!(engine.leases[1], Some(again));
+    // The next load from the new session goes through.
+    assert_eq!(engine.try_load_from(DeckId::One, 1, 7), Ok(()));
+    let request = LOAD_REQUESTS[0].take().unwrap();
+    assert_eq!(request.lease, again);
+    GATES[0].finish(request.permit);
+    crate::media_signal::reset();
+}
+
 #[cfg(feature = "soak-autoplay")]
 #[test]
 fn the_soak_dj_plays_deck_2_from_usb_2_while_its_catalog_is_in() {
