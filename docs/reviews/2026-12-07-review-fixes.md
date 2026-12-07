@@ -52,3 +52,10 @@ Tests: `a_stick_with_no_playlists_after_one_with_them_shows_none`,
 `a_stick_pulled_out_has_no_list_until_the_next_is_read`,
 `the_settings_page_shows_each_stick` (web_remote); the Settings JSON (ruzina-web) and the
 page's USB 1 and USB 2 lines (`app.test.cjs`).
+
+On the board: s281 (app `57e6c91f…`), PRs #220, #221 and #222 merged locally, in slot
+ota_0. Web Settings showed a line for USB 1 and for USB 2. USB 2 pulled out three times
+while a USB 1 track was loaded: each time the Library and the web lost USB 2's list and
+NO STICK showed, and USB 2 back showed READING… and then its tracks. Free PSRAM went to
+15 540 268 with USB 2 out and back to 13 076 564 with it in, the same each time, so the old
+trees are freed. Underruns 0/0.
