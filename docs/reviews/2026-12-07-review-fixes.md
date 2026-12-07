@@ -52,3 +52,6 @@ Tests: `a_tap_on_the_overview_names_a_position_in_the_track_shown`,
 What stays: the screen shows a new track a moment before the engine takes its load. A tap
 in that moment would move the old track. A tap needs the new view drawn and a finger on
 it, which takes longer than the engine's next turn.
+
+On the board: s281 (app `57e6c91f…`), PRs #220, #221 and #222 merged locally, in slot
+ota_0. A tap on each deck's overview moved its track to the place tapped. Underruns 0/0.

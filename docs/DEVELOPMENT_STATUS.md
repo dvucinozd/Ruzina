@@ -5,7 +5,7 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s278 (app `b787729a…`, version `s278`), in slot ota_0: PR #219
+- **On the board:** s281 (app `57e6c91f…`, version `s281`), in slot ota_0: PRs #220, #221 and #222 merged locally on main `eed7d26`
   (`6af0e5b`, the transport fixes from the review of `5a592f4`), sent from the Web Remote
   and kept. The owner pulled a stick during a load onto a playing deck
   ([review fixes](reviews/2026-12-07-review-fixes.md)).
