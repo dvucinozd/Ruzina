@@ -106,7 +106,7 @@ fn index(deck: DeckId) -> usize {
 
 use crate::deck_transport::{GATES, LOAD_REQUESTS, LOAD_RESULTS, LoadRequest, MEDIA};
 use crate::media_signal::SOURCES;
-use ruzina_deck::{DeckClaim, LoadPermit};
+use ruzina_deck::{DeckClaim, LoadPermit, Withdrawal};
 use ruzina_media_session::MediaLease;
 
 static TRACK_INDEX: [AtomicU32; 2] = [AtomicU32::new(u32::MAX), AtomicU32::new(u32::MAX)];
@@ -1143,48 +1143,59 @@ impl Engine {
         DECKS.map(|deck| self.deck.deck(deck).master_tempo)
     }
 
+    /// A stick gone stops the decks reading it, and only those. A load from it is
+    /// withdrawn: the deck's own track, maybe on the other stick, plays on unless the
+    /// producer had already closed it for that load.
+    fn media_gone(&mut self, gone: MediaLease) {
+        for (i, deck) in DECKS.into_iter().enumerate() {
+            let mut stops = self.source[i].is_some_and(|request| request.lease == gone);
+            if self.pending_lease[i] == Some(gone)
+                && let Some(permit) = self.pending_load[i].take()
+            {
+                stops |= GATES[i].withdraw(permit) == Withdrawal::DuringReplacement;
+            }
+            if !stops {
+                continue;
+            }
+            if self.source[i].take().is_some() {
+                self.load_generation[i] = self.load_generation[i].wrapping_add(1);
+            }
+            self.loaded[i] = false;
+            self.faulted[i] = false;
+            self.playing[i] = false;
+            self.seeking[i] = None;
+            self.unsent_seek[i] = None;
+            self.seek_epoch[i] = None;
+            self.cushion[i] = None;
+            self.nudge[i].clear();
+            self.loop_command[i] = Some(LoopCommand::Clear);
+            self.loop_ms[i] = None;
+            self.deck.unload_track(deck);
+            self.revision[i] = self.revision[i].wrapping_add(1);
+            TRACK_INDEX[i].store(u32::MAX, Ordering::Release);
+            STATUS[i][0].store(0, Ordering::Relaxed);
+            STATUS[i][1].store(0, Ordering::Relaxed);
+            crate::deck_view::LIVE[i].store(crate::deck_view::DeckSnapshot::default());
+        }
+    }
+
     /// Commits loads the producers published; returns each deck's playback
     /// and pitch (with the jog bend) for the next render block.
     pub(crate) fn transport(&mut self) -> ([bool; 2], [i16; 2]) {
-        for (lease, new) in self.leases.iter_mut().zip(&MEDIA) {
+        for (source, new) in MEDIA.iter().enumerate() {
             if let Some(started) = new.take() {
-                *lease = Some(started);
+                // A new session of the same stick ends the old one, even when the
+                // engine never saw it revoked in between.
+                if let Some(old) = self.leases[source].filter(|old| *old != started) {
+                    self.media_gone(old);
+                }
+                self.leases[source] = Some(started);
             }
         }
-        // A stick gone stops the decks reading it, and only those.
         for source in 0..SOURCES {
-            let Some(gone) = self.leases[source].filter(|l| !crate::media_signal::current(*l))
-            else {
-                continue;
-            };
-            self.leases[source] = None;
-            for (i, deck) in DECKS.into_iter().enumerate() {
-                let loading = self.pending_load[i].is_some() && self.pending_lease[i] == Some(gone);
-                if !loading && self.source[i].is_none_or(|request| request.lease != gone) {
-                    continue;
-                }
-                if loading && let Some(permit) = self.pending_load[i].take() {
-                    GATES[i].finish(permit);
-                }
-                if self.source[i].take().is_some() {
-                    self.load_generation[i] = self.load_generation[i].wrapping_add(1);
-                }
-                self.loaded[i] = false;
-                self.faulted[i] = false;
-                self.playing[i] = false;
-                self.seeking[i] = None;
-                self.unsent_seek[i] = None;
-                self.seek_epoch[i] = None;
-                self.cushion[i] = None;
-                self.nudge[i].clear();
-                self.loop_command[i] = Some(LoopCommand::Clear);
-                self.loop_ms[i] = None;
-                self.deck.unload_track(deck);
-                self.revision[i] = self.revision[i].wrapping_add(1);
-                TRACK_INDEX[i].store(u32::MAX, Ordering::Release);
-                STATUS[i][0].store(0, Ordering::Relaxed);
-                STATUS[i][1].store(0, Ordering::Relaxed);
-                crate::deck_view::LIVE[i].store(crate::deck_view::DeckSnapshot::default());
+            if let Some(gone) = self.leases[source].filter(|l| !crate::media_signal::current(*l)) {
+                self.leases[source] = None;
+                self.media_gone(gone);
             }
         }
         for deck in DECKS {
@@ -1196,6 +1207,10 @@ impl Engine {
                 || self.leases.get(result.request.source).copied().flatten()
                     != Some(result.request.lease)
             {
+                // A result of an older session of its stick ends its own load.
+                if self.pending_load[i] == Some(result.request.permit) {
+                    self.pending_load[i] = None;
+                }
                 GATES[i].finish(result.request.permit);
                 continue;
             }

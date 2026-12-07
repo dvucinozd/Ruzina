@@ -48,6 +48,19 @@ pub enum DeckClaim {
     Replacing,
 }
 
+/// What taking a load's permit back (its stick went away) found on the gate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Withdrawal {
+    /// The worker had not begun the replacement: the old session stays, and the
+    /// worker's own [`DeckLoadGate::begin_replacement`] now fails.
+    BeforeReplacement,
+    /// The worker had begun it: the old session is already gone.
+    DuringReplacement,
+    /// The permit had already ended: the worker refused it before any
+    /// replacement, or a newer load holds the gate. The old session stays.
+    Ended,
+}
+
 /// Single-flight token for one admitted load on one deck.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LoadPermit {
@@ -147,6 +160,24 @@ impl DeckLoadGate {
             })
     }
 
+    /// Takes the load's permit back, saying whether the old session survived.
+    /// Only the worker's [`Self::begin_replacement`] closes the old session, so
+    /// a permit still reserved leaves it whole.
+    pub fn withdraw(&self, permit: LoadPermit) -> Withdrawal {
+        let back = |expected| {
+            self.state
+                .compare_exchange(expected, IDLE, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        };
+        if back(permit.reserved()) {
+            Withdrawal::BeforeReplacement
+        } else if back(permit.replacing()) {
+            Withdrawal::DuringReplacement
+        } else {
+            Withdrawal::Ended
+        }
+    }
+
     pub fn is_replacing(&self) -> bool {
         self.state.load(Ordering::Acquire) & 1 == 1
     }
@@ -213,6 +244,31 @@ mod tests {
 
         assert!(gate.finish(permit));
         assert_eq!(gate.claim_for_transport(), DeckClaim::Free);
+    }
+
+    #[test]
+    fn a_withdrawn_permit_says_whether_the_old_session_survived() {
+        let gate = DeckLoadGate::new();
+        let reserved = gate.reserve().unwrap();
+        assert_eq!(gate.withdraw(reserved), Withdrawal::BeforeReplacement);
+        assert!(gate.is_idle());
+        assert_eq!(
+            gate.begin_replacement(reserved),
+            Err(LoadRefusal::Superseded)
+        );
+
+        let replacing = gate.reserve().unwrap();
+        gate.begin_replacement(replacing).unwrap();
+        assert_eq!(gate.withdraw(replacing), Withdrawal::DuringReplacement);
+        assert!(gate.is_idle());
+
+        // Refused by the worker, then a newer load: the old permit touches nothing.
+        let refused = gate.reserve().unwrap();
+        assert!(gate.finish(refused));
+        let newer = gate.reserve().unwrap();
+        assert_eq!(gate.withdraw(refused), Withdrawal::Ended);
+        assert!(!gate.is_idle());
+        assert!(gate.finish(newer));
     }
 
     #[test]

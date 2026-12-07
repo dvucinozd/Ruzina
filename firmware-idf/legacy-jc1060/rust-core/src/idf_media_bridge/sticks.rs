@@ -151,6 +151,26 @@ pub(super) struct Ready {
 }
 
 impl Ready {
+    /// Makes this stick's session live for the engine. Its owner may have ended it since
+    /// the turn began, and that revoke ran before this activation: then the activation
+    /// is taken back at once, so a stick that is gone never reads as present.
+    pub(super) fn go_live(&self) -> bool {
+        let lease = self.binding.lease;
+        crate::media_signal::activate_source(self.source, lease);
+        if !Port(self.source).is_current(self.binding) {
+            crate::media_signal::revoke_source(self.source);
+            return false;
+        }
+        let _ = crate::deck_transport::MEDIA[self.source].take();
+        let _ = crate::deck_transport::MEDIA[self.source].put(lease);
+        true
+    }
+
+    #[cfg(test)]
+    pub(super) fn lease(&self) -> ruzina_media_session::MediaLease {
+        self.binding.lease
+    }
+
     /// Track `index`'s id and BPM, for the engine.
     fn track(&self, index: u32) -> Option<([u8; 16], u32)> {
         let snapshot = self.stage.current()?;
@@ -628,7 +648,6 @@ pub(super) fn run() -> i32 {
             if change.ready
                 && let Some(ready) = stick.ready()
             {
-                let lease = ready.binding.lease;
                 if source == 0 {
                     report(load_event::CATALOG, ready.tracks as u32);
                     if let Some(nodes) = ready.playlists {
@@ -638,9 +657,7 @@ pub(super) fn run() -> i32 {
                 let start = now_us();
                 ready.publish();
                 report(PUBLISH_US, took((source as u32) << 24, start));
-                crate::media_signal::activate_source(source, lease);
-                let _ = crate::deck_transport::MEDIA[source].take();
-                let _ = crate::deck_transport::MEDIA[source].put(lease);
+                ready.go_live();
             }
         }
 

@@ -206,7 +206,7 @@ them. The owner's listening checks are separate, shorter runs. The
      6. Done on s272 (2026-12-06): each stick pulled out while the other played, from the
         screen and the Web Remote; 0/0 underruns, no restart. The 690 ms stall at boot is
         fixed in #217 (131 ms on s275); #218 decodes covers on their own task and slices the
-        catalog import (60 ms on s277, [load turns](reviews/2026-12-07-load-turns.md)).
+        catalog import (60 to 74 ms on s277, [load turns](reviews/2026-12-07-load-turns.md)).
         Still open: the cover file read (80 to 90 ms in one turn), and a stick seated
         badly that attaches at full speed and stops the hub's events until a warm restart.
 - **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
