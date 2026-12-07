@@ -83,6 +83,7 @@ pub(crate) fn muted() -> bool {
     seen && !(0..SOURCES).any(|source| ACTIVE[source].load(Ordering::SeqCst))
 }
 /// Whether a stick sits in each slot, as the client task last saw it.
+#[cfg(any(feature = "idf-deck-engine", feature = "web-remote", test))]
 static ATTACHED: [AtomicBool; SOURCES] = [AtomicBool::new(false), AtomicBool::new(false)];
 /// A stick came into slot `source` (`true`) or left it. The client task's side.
 #[cfg(any(feature = "idf-deck-engine", all(test, feature = "web-remote")))]
