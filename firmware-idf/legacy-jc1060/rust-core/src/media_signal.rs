@@ -82,11 +82,26 @@ pub(crate) fn muted() -> bool {
     let seen = (0..SOURCES).any(|source| SOURCE[source].load(Ordering::SeqCst) != 0);
     seen && !(0..SOURCES).any(|source| ACTIVE[source].load(Ordering::SeqCst))
 }
+/// Whether a stick sits in each slot, as the client task last saw it.
+#[cfg(any(feature = "idf-deck-engine", feature = "web-remote", test))]
+static ATTACHED: [AtomicBool; SOURCES] = [AtomicBool::new(false), AtomicBool::new(false)];
+/// A stick came into slot `source` (`true`) or left it. The client task's side.
+#[cfg(any(feature = "idf-deck-engine", all(test, feature = "web-remote")))]
+pub(crate) fn attach(source: usize, attached: bool) {
+    ATTACHED[source].store(attached, Ordering::Release);
+}
+/// Whether a stick sits in slot `source`, read or not yet: the Web Remote tells a stick
+/// being read from no stick.
+#[cfg(feature = "web-remote")]
+pub(crate) fn attached(source: usize) -> bool {
+    ATTACHED[source].load(Ordering::Acquire)
+}
 #[cfg(test)]
 pub(crate) fn reset() {
     for source in 0..SOURCES {
         SOURCE[source].store(0, Ordering::SeqCst);
         ACTIVE[source].store(false, Ordering::SeqCst);
+        ATTACHED[source].store(false, Ordering::Release);
     }
     PLAYING.store(0, Ordering::Release);
 }

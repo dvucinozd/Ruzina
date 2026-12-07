@@ -575,3 +575,61 @@ fn a_second_upload_is_refused_and_leaves_the_first_alone() {
     assert_eq!(status, 0);
     ruzina_web_stream_cancel(next);
 }
+
+#[test]
+fn a_stick_pulled_out_has_no_list_until_the_next_is_read() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::media_signal::reset();
+    deck_view::publish_library(1, std::vec![deck_view::LibraryRow::default()]);
+    assert!(revision_2().is_some());
+    // USB 2 comes out: the revoke takes its list down, and the client task's next turn
+    // empties the screen's list without listing an empty catalog on the page.
+    crate::media_signal::revoke_source(1);
+    deck_view::withdraw_library(1);
+    assert_eq!(revision_2(), None, "a pulled stick read as an empty one");
+    assert!(get("/api/library?source=2").starts_with("HTTP/1.1 503"));
+    // The next stick's catalog is listed again.
+    deck_view::publish_library(1, std::vec![deck_view::LibraryRow::default(); 2]);
+    assert!(revision_2().is_some());
+    deck_view::publish_library(1, std::vec::Vec::new());
+    deck_view::take_library(1);
+    crate::media_signal::reset();
+}
+
+#[test]
+fn the_settings_page_shows_each_stick() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::media_signal::reset();
+    let sticks = || {
+        let settings = get("/api/settings");
+        let at = settings.find("\"sticks\":").expect("sticks field");
+        std::string::String::from(settings[at..].split(']').next().unwrap_or_default())
+    };
+    // Lists of earlier tests' sticks go.
+    crate::media_signal::revoke_source(0);
+    crate::media_signal::revoke_source(1);
+    let one = deck_view::LibraryRow::default;
+    // Only USB 2 has a stick, and it is read.
+    crate::media_signal::attach(1, true);
+    deck_view::publish_library(1, std::vec![one(), one(), one()]);
+    assert_eq!(
+        sticks(),
+        "\"sticks\":[{\"tracks\":0,\"media\":\"removed\"},{\"tracks\":3,\"media\":\"ready\"}"
+    );
+    // A stick goes into USB 1 and is being read; USB 2 comes out.
+    crate::media_signal::attach(0, true);
+    crate::media_signal::attach(1, false);
+    crate::media_signal::revoke_source(1);
+    deck_view::withdraw_library(1);
+    assert_eq!(
+        sticks(),
+        "\"sticks\":[{\"tracks\":0,\"media\":\"reading\"},{\"tracks\":0,\"media\":\"removed\"}"
+    );
+    // Both empty.
+    crate::media_signal::reset();
+    assert_eq!(
+        sticks(),
+        "\"sticks\":[{\"tracks\":0,\"media\":\"removed\"},{\"tracks\":0,\"media\":\"removed\"}"
+    );
+    deck_view::take_library(1);
+}

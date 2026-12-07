@@ -635,12 +635,22 @@ impl Shelf {
     }
 }
 
-/// Each stick's playlist tree, once its catalog has one. Published once a stick and
-/// kept: the engine and the UI task both read it.
+/// Each stick's playlist tree, while its catalog has one. The client task publishes and
+/// frees the trees; the engine and the UI task read them, inside [`with_shelf`].
 static SHELF: [AtomicPtr<Shelf>; STICKS] = [
     AtomicPtr::new(core::ptr::null_mut()),
     AtomicPtr::new(core::ptr::null_mut()),
 ];
+/// Reads inside [`with_shelf`] now. A tree taken down is freed only at a moment with none.
+static SHELF_READERS: AtomicU32 = AtomicU32::new(0);
+/// Each stick's tree taken down, until no read can still hold it.
+static RETIRED: [AtomicPtr<Shelf>; STICKS] = [
+    AtomicPtr::new(core::ptr::null_mut()),
+    AtomicPtr::new(core::ptr::null_mut()),
+];
+/// Each stick's trees published since boot, so the screen can tell a new tree from the
+/// one it drew.
+static SHELF_GENERATION: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
 
 /// The level each stick's Library shows: `ALL` the catalog's tracks, `TOP` the playlist
 /// tree's top level, otherwise a node index. Written by the engine.
@@ -670,44 +680,82 @@ pub(crate) enum Row {
     Node(u32),
 }
 
-/// Hands stick `stick`'s playlist tree to the Library. With that stick shown, it starts
-/// again on the track list.
-pub(crate) fn publish_shelf(stick: usize, shelf: Shelf) {
-    // The tree lives as long as the firmware, for any task that read it: a stick put
-    // back leaves its old tree behind.
-    let old = SHELF[stick].swap(Box::into_raw(Box::new(shelf)), Ordering::AcqRel);
-    #[cfg(test)]
-    if !old.is_null() {
-        // SAFETY: the tests read the tree only between publications.
-        drop(unsafe { Box::from_raw(old) });
-    }
-    #[cfg(not(test))]
-    let _ = old;
+/// Hands stick `stick`'s playlist tree to the Library, or takes its tree down (`None`:
+/// a catalog with no playlists, or the stick gone). The stick's Library starts again on
+/// the track list. The client task's side: it alone frees the trees taken down.
+pub(crate) fn publish_shelf(stick: usize, shelf: Option<Shelf>) {
+    let new = shelf.map_or(core::ptr::null_mut(), |shelf| {
+        Box::into_raw(Box::new(shelf))
+    });
+    let old = SHELF[stick].swap(new, Ordering::SeqCst);
+    SHELF_GENERATION[stick].fetch_add(1, Ordering::Release);
     LEVEL[stick].store(ALL, Ordering::Relaxed);
+    if old.is_null() {
+        return;
+    }
+    // The tree taken down before waits for a moment with no read in. Reads take a few
+    // microseconds and catalogs come seconds apart, so it has long gone; if it has not,
+    // it is kept, as every tree was before.
+    for _ in 0..10_000 {
+        if RETIRED[stick].load(Ordering::Acquire).is_null() {
+            break;
+        }
+        reclaim_shelves();
+        core::hint::spin_loop();
+    }
+    let _ = RETIRED[stick].swap(old, Ordering::AcqRel);
+    reclaim_shelves();
+}
+
+/// Frees the trees taken down, if no read is in now. Any read that began before a tree
+/// came down has then ended, and later reads find the new one. The client task's side,
+/// at each turn.
+pub(crate) fn reclaim_shelves() {
+    // SeqCst with the swap in `publish_shelf` and the count in `with_shelf`: a read that
+    // found the old tree counted itself in before the swap, so it shows here.
+    if SHELF_READERS.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    for retired in &RETIRED {
+        let old = retired.swap(core::ptr::null_mut(), Ordering::AcqRel);
+        if !old.is_null() {
+            // SAFETY: published by `publish_shelf` from a `Box`, out of `SHELF`, with no
+            // read left that found it.
+            drop(unsafe { Box::from_raw(old) });
+        }
+    }
+}
+
+/// Reads the shown stick's playlist tree, if its catalog has one. Nothing of the tree
+/// leaves `read`, so the tree can be freed once it is taken down.
+pub(crate) fn with_shelf<R>(read: impl FnOnce(Option<&Shelf>) -> R) -> R {
+    SHELF_READERS.fetch_add(1, Ordering::SeqCst);
+    // SAFETY: a tree taken down is freed only with no read in (`reclaim_shelves`); this
+    // one counted itself in before it looked.
+    let shelf = unsafe { SHELF[stick()].load(Ordering::SeqCst).as_ref() };
+    let value = read(shelf);
+    SHELF_READERS.fetch_sub(1, Ordering::Release);
+    value
+}
+
+/// The shown stick's trees published so far: it changes with each new tree.
+pub(crate) fn shelf_generation() -> u32 {
+    SHELF_GENERATION[stick()].load(Ordering::Acquire)
 }
 
 /// Takes the playlist trees back down and shows USB 1, for the next test.
 #[cfg(test)]
 pub(crate) fn clear_shelf() {
-    for shelf in &SHELF {
-        let old = shelf.swap(core::ptr::null_mut(), Ordering::AcqRel);
-        if !old.is_null() {
-            // SAFETY: as in `publish_shelf`.
-            drop(unsafe { Box::from_raw(old) });
-        }
+    for stick in 0..STICKS {
+        publish_shelf(stick, None);
     }
+    reclaim_shelves();
     STICK.store(0, Ordering::Relaxed);
     for stick in 0..STICKS {
         LEVEL[stick].store(ALL, Ordering::Relaxed);
         SELECTED[stick].store(0, Ordering::Relaxed);
         ALL_SELECTED[stick].store(0, Ordering::Relaxed);
     }
-}
-
-/// The shown stick's playlist tree, if its catalog has one.
-pub(crate) fn shelf() -> Option<&'static Shelf> {
-    // SAFETY: a published tree is never freed outside the tests (`publish_shelf`).
-    unsafe { SHELF[stick()].load(Ordering::Acquire).as_ref() }
 }
 
 /// The stick the Library shows: 0 USB 1, 1 USB 2.
@@ -818,10 +866,12 @@ pub(crate) fn level_len(level: Level) -> u32 {
 pub(crate) fn base_len(level: Level) -> u32 {
     match level {
         Level::All => LIBRARY_LEN[stick()].load(Ordering::Acquire),
-        Level::Top => shelf().map_or(0, |shelf| shelf.top.len() as u32),
-        Level::Node(node) => shelf()
-            .and_then(|shelf| shelf.nodes.get(node as usize))
-            .map_or(0, |node| (node.children.len() + node.tracks.len()) as u32),
+        Level::Top => with_shelf(|shelf| shelf.map_or(0, |shelf| shelf.top.len() as u32)),
+        Level::Node(node) => with_shelf(|shelf| {
+            shelf
+                .and_then(|shelf| shelf.nodes.get(node as usize))
+                .map_or(0, |node| (node.children.len() + node.tracks.len()) as u32)
+        }),
     }
 }
 
@@ -844,14 +894,14 @@ pub(crate) fn base_row_at(level: Level, index: u32) -> Option<Row> {
     match level {
         Level::All => (index < LIBRARY_LEN[stick()].load(Ordering::Acquire) as usize)
             .then_some(Row::Track(index as u32)),
-        Level::Top => shelf()?.top.get(index).map(|&node| Row::Node(node)),
-        Level::Node(node) => {
-            let node = shelf()?.nodes.get(node as usize)?;
+        Level::Top => with_shelf(|shelf| shelf?.top.get(index).map(|&node| Row::Node(node))),
+        Level::Node(node) => with_shelf(|shelf| {
+            let node = shelf?.nodes.get(node as usize)?;
             node.children
                 .get(index)
                 .map(|&child| Row::Node(child))
                 .or_else(|| node.tracks.get(index).map(|&track| Row::Track(track)))
-        }
+        }),
     }
 }
 
@@ -907,8 +957,7 @@ pub(crate) fn back() -> bool {
             (TOP, 0)
         }
         Level::Top => (ALL, ALL_SELECTED[stick()].load(Ordering::Relaxed)),
-        Level::Node(node) => {
-            let shelf = shelf();
+        Level::Node(node) => with_shelf(|shelf| {
             let parent = shelf
                 .and_then(|shelf| shelf.nodes.get(node as usize))
                 .and_then(|node| node.parent);
@@ -923,7 +972,7 @@ pub(crate) fn back() -> bool {
                 })
                 .unwrap_or(0);
             (parent.unwrap_or(TOP), row as u32)
-        }
+        }),
     };
     LEVEL[stick()].store(up, Ordering::Relaxed);
     let len = level_len(level());
@@ -939,47 +988,59 @@ pub(crate) fn playlists() -> bool {
     let Level::Node(node) = level() else {
         return back();
     };
-    let Some(shelf) = shelf() else {
+    let Some(row) = with_shelf(|shelf| {
+        let shelf = shelf?;
+        // The top-level node it lies under. No path is longer than the tree has nodes; the
+        // bound only stops a broken parent loop.
+        let mut top = node;
+        for _ in 0..shelf.nodes.len() {
+            match shelf.nodes.get(top as usize).and_then(|node| node.parent) {
+                Some(parent) => top = parent,
+                None => break,
+            }
+        }
+        Some(
+            shelf
+                .top
+                .iter()
+                .position(|&child| child == top)
+                .unwrap_or(0) as u32,
+        )
+    }) else {
         return false;
     };
-    // The top-level node it lies under. No path is longer than the tree has nodes; the
-    // bound only stops a broken parent loop.
-    let mut top = node;
-    for _ in 0..shelf.nodes.len() {
-        match shelf.nodes.get(top as usize).and_then(|node| node.parent) {
-            Some(parent) => top = parent,
-            None => break,
-        }
-    }
-    let row = shelf
-        .top
-        .iter()
-        .position(|&child| child == top)
-        .unwrap_or(0) as u32;
     LEVEL[stick()].store(TOP, Ordering::Relaxed);
     let len = level_len(Level::Top);
     SELECTED[stick()].store(row.min(len.saturating_sub(1)), Ordering::Relaxed);
     true
 }
 
-/// The names from the top level down to the level shown, for the page's heading.
-pub(crate) fn path_names() -> Vec<&'static str> {
-    let mut names = Vec::new();
-    let mut at = match level() {
+/// Adds the names from the top level down to the level shown to the page's heading,
+/// each after " / ".
+pub(crate) fn push_path(heading: &mut String) {
+    let at = match level() {
         Level::All | Level::Top => None,
         Level::Node(node) => Some(node),
     };
-    // No path is longer than the tree has nodes; the bound only stops a broken parent loop.
-    let bound = shelf().map_or(0, |shelf| shelf.nodes.len());
-    while let Some(node) = at.and_then(|node| shelf()?.nodes.get(node as usize)) {
-        names.push(node.name.as_str());
-        at = node.parent;
-        if names.len() >= bound {
-            break;
+    with_shelf(|shelf| {
+        let Some(shelf) = shelf else {
+            return;
+        };
+        let mut names = Vec::new();
+        let mut at = at;
+        while let Some(node) = at.and_then(|node| shelf.nodes.get(node as usize)) {
+            names.push(node.name.as_str());
+            at = node.parent;
+            // No path is longer than the tree has nodes; this only stops a broken loop.
+            if names.len() >= shelf.nodes.len() {
+                break;
+            }
         }
-    }
-    names.reverse();
-    names
+        for name in names.iter().rev() {
+            heading.push_str(" / ");
+            heading.push_str(name);
+        }
+    });
 }
 /// Whether the Library page is open: the browse knob then moves the selection rather
 /// than the lanes' zoom. Written by the UI task.
@@ -1009,6 +1070,15 @@ pub(crate) fn publish_library(stick: usize, rows: Vec<LibraryRow>) {
         rows: rows.clone(),
     }));
     LIBRARY[stick].put(Box::new(Library { rows }));
+}
+
+/// Stick `stick` went away: the Library shows no tracks and no playlists of it. The Web
+/// Remote stopped listing it at the revoke ([`revoke_web_library`]) and gets no new list,
+/// so it shows the stick gone rather than an empty catalog.
+pub(crate) fn withdraw_library(stick: usize) {
+    LIBRARY_LEN[stick].store(0, Ordering::Release);
+    publish_shelf(stick, None);
+    LIBRARY[stick].put(Box::new(Library { rows: Vec::new() }));
 }
 
 /// A stick's catalog as the Web Remote lists it: its own copy, as the screen owns the

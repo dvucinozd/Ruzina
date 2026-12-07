@@ -299,9 +299,9 @@ fn the_library_shows_one_stick_and_its_view_and_playlists_stay_its_own() {
     browse(5);
     assert_eq!(selected_row(), Some(Row::Track(1)));
     // USB 1's playlists come in: USB 2's Library stays where it is, with none.
-    publish_shelf(0, shelf_fixture());
+    publish_shelf(0, Some(shelf_fixture()));
     assert_eq!(level(), Level::All);
-    assert!(shelf().is_none());
+    assert!(with_shelf(|shelf| shelf.is_none()));
     assert!(!back(), "USB 2 has no playlists");
     show_stick(1);
     assert_eq!(
@@ -311,7 +311,7 @@ fn the_library_shows_one_stick_and_its_view_and_playlists_stay_its_own() {
     );
     show_stick(0);
     assert_eq!(stick(), 0);
-    assert!(shelf().is_some());
+    assert!(with_shelf(|shelf| shelf.is_some()));
     assert_eq!(level_len(Level::All), 3, "USB 1's view again");
     assert_eq!(
         selected_row(),
@@ -454,7 +454,7 @@ fn back_returns_to_the_row_it_came_from_however_deep_the_tree() {
         chain.push(child);
     }
     publish_library(0, std::vec![LibraryRow::default(); 1]);
-    publish_shelf(0, shelf);
+    publish_shelf(0, Some(shelf));
     assert!(back());
     assert_eq!(level(), Level::Top);
     select(1);
@@ -504,7 +504,7 @@ fn playlist_toggles_with_the_tracks_and_climbs_straight_to_the_top_level() {
     shelf.top = std::vec![0, 1];
     shelf.nodes[1].children = std::vec![2];
     shelf.nodes[2].children = std::vec![3];
-    publish_shelf(0, shelf);
+    publish_shelf(0, Some(shelf));
     select(2);
     assert!(playlists());
     assert_eq!((level(), selected()), (Level::Top, Some(0)));
@@ -538,7 +538,7 @@ fn the_library_walks_the_playlists_and_comes_back_where_it_was() {
     clear_shelf();
     select(2);
     assert!(!back(), "no playlists: the track list stays");
-    publish_shelf(0, shelf_fixture());
+    publish_shelf(0, Some(shelf_fixture()));
     assert_eq!(level(), Level::All);
     select(2);
     assert!(!open(), "a track does not open");
@@ -574,6 +574,68 @@ fn the_library_walks_the_playlists_and_comes_back_where_it_was() {
     clear_shelf();
     publish_library(0, std::vec::Vec::new());
     take_library(0);
+}
+
+/// The names on the path to the level shown, as the page's heading lists them.
+fn path_names() -> std::vec::Vec<String> {
+    let mut heading = String::new();
+    push_path(&mut heading);
+    heading.split(" / ").skip(1).map(String::from).collect()
+}
+
+#[test]
+fn a_stick_with_no_playlists_after_one_with_them_shows_none() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    clear_shelf();
+    publish_library(0, std::vec![LibraryRow::default(); 3]);
+    publish_shelf(0, Some(shelf_fixture()));
+    assert_eq!(base_len(Level::Top), 2);
+    // The stick comes out: its playlists go with its tracks.
+    withdraw_library(0);
+    assert_eq!((library_len(0), base_len(Level::Top)), (0, 0));
+    // The next stick's catalog has no playlists (`Ready::publish` hands `None`).
+    publish_library(0, std::vec![LibraryRow::default()]);
+    publish_shelf(0, None);
+    assert_eq!(base_row_at(Level::Top, 0), None, "the old stick's playlist");
+    assert!(!back(), "no playlists: the track list stays");
+    clear_shelf();
+    publish_library(0, std::vec::Vec::new());
+    take_library(0);
+}
+
+#[test]
+fn a_tree_taken_down_is_freed_once_no_read_holds_it() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    clear_shelf();
+    publish_shelf(0, Some(shelf_fixture()));
+    with_shelf(|old| {
+        // The stick comes out while the screen reads its tree.
+        publish_shelf(0, None);
+        reclaim_shelves();
+        assert!(
+            !RETIRED[0].load(Ordering::Acquire).is_null(),
+            "kept for the read"
+        );
+        assert_eq!(old.map(|shelf| shelf.nodes.len()), Some(3));
+    });
+    reclaim_shelves();
+    assert!(
+        RETIRED[0].load(Ordering::Acquire).is_null(),
+        "freed after it"
+    );
+    // A stick put back again and again leaves no tree behind.
+    let before = shelf_generation();
+    for _ in 0..100 {
+        publish_shelf(0, Some(shelf_fixture()));
+        reclaim_shelves();
+    }
+    assert_eq!(shelf_generation(), before.wrapping_add(100));
+    assert!(
+        RETIRED
+            .iter()
+            .all(|old| old.load(Ordering::Acquire).is_null())
+    );
+    clear_shelf();
 }
 
 #[test]

@@ -341,10 +341,19 @@ pub fn write_settings(
     json.string(info.built)?;
     json.raw(",\"controller\":")?;
     json.string(info.controller)?;
-    json.raw(",\"tracks\":")?;
-    json.unsigned(info.tracks)?;
-    json.raw(",\"media\":")?;
-    json.string(info.media.text())?;
+    json.raw(",\"sticks\":[")?;
+    for (index, stick) in info.sticks.iter().enumerate() {
+        json.raw(if index == 0 {
+            "{\"tracks\":"
+        } else {
+            ",{\"tracks\":"
+        })?;
+        json.unsigned(stick.tracks)?;
+        json.raw(",\"media\":")?;
+        json.string(stick.media.text())?;
+        json.raw("}")?;
+    }
+    json.raw("]")?;
     json.raw(",\"uptime_s\":")?;
     json.unsigned(info.uptime_s)?;
     json.raw(",\"slot\":")?;

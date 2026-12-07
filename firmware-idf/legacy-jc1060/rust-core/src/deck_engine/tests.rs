@@ -3296,14 +3296,14 @@ fn in_the_library_load_opens_a_playlist_and_loads_its_tracks() {
     publish_library(0, std::vec![LibraryRow::default(); 3]);
     publish_shelf(
         0,
-        Shelf {
+        Some(Shelf {
             top: std::vec![0],
             nodes: std::vec![ShelfNode {
                 name: "Set".into(),
                 tracks: std::vec![2, 0],
                 ..ShelfNode::default()
             }],
-        },
+        }),
     );
     let ConnectResult::Accepted(lease) =
         MediaSession::new().on_connect(MediaSourceId::new(7).unwrap())

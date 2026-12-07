@@ -370,16 +370,14 @@ impl Ready {
                     })
                     .collect(),
             );
-            if let Some(index) = self
+            // A catalog with no playlists takes the last stick's tree down: its rows would
+            // name tracks of the old catalog.
+            let shelf = self
                 .stage
                 .playlists()
                 .filter(|index| index.publication() == self.publication && !index.is_empty())
-            {
-                crate::deck_view::publish_shelf(
-                    self.source,
-                    crate::deck_view::Shelf::from_index(index),
-                );
-            }
+                .map(crate::deck_view::Shelf::from_index);
+            crate::deck_view::publish_shelf(self.source, shelf);
         }
         #[cfg(feature = "soak-autoplay")]
         crate::soak_autoplay::publish_catalog(self.source, self.tracks as u32);
@@ -507,6 +505,7 @@ impl Stick {
         let binding = with_state(source, |state| state.as_ref().map(|s| s.binding))
             .filter(|&binding| Port(source).is_current(binding));
         if binding != self.binding {
+            crate::media_signal::attach(source, binding.is_some());
             if self.binding.is_some() {
                 report(GONE, tag);
                 change.gone = self.is_ready();
@@ -616,6 +615,9 @@ pub(super) fn run() -> i32 {
         #[cfg(feature = "producer-profile")]
         let mut poll_wall = 0u64;
 
+        // Playlist trees taken down are freed here, away from the engine and the screen.
+        #[cfg(feature = "idf-slint-ui")]
+        crate::deck_view::reclaim_shelves();
         // The sticks: one gone stops its decks; one whose catalog came in is offered.
         for (source, stick) in sticks.iter_mut().enumerate() {
             let change = stick.turn(&report);
@@ -640,8 +642,9 @@ pub(super) fn run() -> i32 {
                     }
                     crate::deck_view::publish_track(deck, Box::new(LoadedTrack::none()));
                 }
+                // The screen empties its list; the Web Remote already shows the stick gone.
                 #[cfg(feature = "idf-slint-ui")]
-                crate::deck_view::publish_library(source, alloc::vec::Vec::new());
+                crate::deck_view::withdraw_library(source);
                 #[cfg(feature = "soak-autoplay")]
                 crate::soak_autoplay::publish_catalog(source, 0);
             }

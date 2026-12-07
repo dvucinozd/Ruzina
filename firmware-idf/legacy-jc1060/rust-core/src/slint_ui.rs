@@ -2000,7 +2000,8 @@ fn show_texts(ui: &Overview, deck: usize, texts: &DeckTexts) {
 /// track, and whether the media are gone (their tracks can no longer load).
 type LibraryState = (
     u32,
-    usize,
+    // The playlist tree's generation (`deck_view::shelf_generation`).
+    u32,
     deck_view::Level,
     u32,
     Option<u32>,
@@ -2037,78 +2038,82 @@ fn show_library(
     ui.set_library_usb_1(sticks_in[0]);
     ui.set_library_usb_2(sticks_in[1]);
     let len = deck_view::level_len(level);
-    let shelf = deck_view::shelf();
-    let lines = (first..len.min(first + LIBRARY_ROWS)).filter_map(|index| {
-        let line = match deck_view::row_at(level, index)? {
-            Row::Track(track) => {
-                let row = rows.get(track as usize)?;
-                let on = |deck: usize| decks[deck] == track;
-                LibraryLine {
-                    number: alloc::format!("{}", index + 1).into(),
-                    title: if row.title.is_empty() {
-                        row.artist.as_str().into()
-                    } else {
-                        row.title.as_str().into()
-                    },
-                    artist: row.artist.as_str().into(),
-                    bpm: deck_view::bpm(row.bpm_x100, 0).into(),
-                    key: row.key.as_str().into(),
-                    fit: match library_view::key_fit(reference_key, &row.key) {
-                        KeyFit::Unknown => 0,
-                        KeyFit::Fits => 1,
-                        KeyFit::Plus2 => 2,
-                        KeyFit::Plus7 => 3,
-                        KeyFit::Clash => 4,
-                    },
-                    time: deck_view::clock(row.duration_ms).into(),
-                    decks: match (on(0), on(1)) {
-                        (true, true) => "D1 D2",
-                        (true, false) => "D1",
-                        (false, true) => "D2",
-                        (false, false) => "",
+    // The rows are drawn while the playlist tree is read, so a tree taken down meanwhile
+    // waits for them.
+    let changed = deck_view::with_shelf(|shelf| {
+        let lines = (first..len.min(first + LIBRARY_ROWS)).filter_map(|index| {
+            let line = match deck_view::row_at(level, index)? {
+                Row::Track(track) => {
+                    let row = rows.get(track as usize)?;
+                    let on = |deck: usize| decks[deck] == track;
+                    LibraryLine {
+                        number: alloc::format!("{}", index + 1).into(),
+                        title: if row.title.is_empty() {
+                            row.artist.as_str().into()
+                        } else {
+                            row.title.as_str().into()
+                        },
+                        artist: row.artist.as_str().into(),
+                        bpm: deck_view::bpm(row.bpm_x100, 0).into(),
+                        key: row.key.as_str().into(),
+                        fit: match library_view::key_fit(reference_key, &row.key) {
+                            KeyFit::Unknown => 0,
+                            KeyFit::Fits => 1,
+                            KeyFit::Plus2 => 2,
+                            KeyFit::Plus7 => 3,
+                            KeyFit::Clash => 4,
+                        },
+                        time: deck_view::clock(row.duration_ms).into(),
+                        decks: match (on(0), on(1)) {
+                            (true, true) => "D1 D2",
+                            (true, false) => "D1",
+                            (false, true) => "D2",
+                            (false, false) => "",
+                        }
+                        .into(),
+                        selected: false,
+                        kind: 0,
                     }
-                    .into(),
-                    selected: false,
-                    kind: 0,
                 }
-            }
-            Row::Node(node) => {
-                let node = shelf?.nodes.get(node as usize)?;
-                let (count, what) = if node.folder {
-                    (node.children.len(), "FOLDER")
-                } else {
-                    (node.tracks.len(), "PLAYLIST")
-                };
-                LibraryLine {
-                    number: alloc::format!("{}", index + 1).into(),
-                    title: node.name.as_str().into(),
-                    artist: alloc::format!("{what}  {count}").into(),
-                    kind: if node.folder { 1 } else { 2 },
-                    ..LibraryLine::default()
+                Row::Node(node) => {
+                    let node = shelf?.nodes.get(node as usize)?;
+                    let (count, what) = if node.folder {
+                        (node.children.len(), "FOLDER")
+                    } else {
+                        (node.tracks.len(), "PLAYLIST")
+                    };
+                    LibraryLine {
+                        number: alloc::format!("{}", index + 1).into(),
+                        title: node.name.as_str().into(),
+                        artist: alloc::format!("{what}  {count}").into(),
+                        kind: if node.folder { 1 } else { 2 },
+                        ..LibraryLine::default()
+                    }
                 }
+            };
+            Some(LibraryLine {
+                selected: selected == Some(index),
+                ..line
+            })
+        });
+        let mut count = 0;
+        let mut changed = false;
+        for (row, line) in lines.enumerate() {
+            count = row + 1;
+            if row >= model.row_count() {
+                model.push(line);
+                changed = true;
+            } else if model.row_data(row).as_ref() != Some(&line) {
+                model.set_row_data(row, line);
+                changed = true;
             }
-        };
-        Some(LibraryLine {
-            selected: selected == Some(index),
-            ..line
-        })
-    });
-    let mut count = 0;
-    let mut changed = false;
-    for (row, line) in lines.enumerate() {
-        count = row + 1;
-        if row >= model.row_count() {
-            model.push(line);
-            changed = true;
-        } else if model.row_data(row).as_ref() != Some(&line) {
-            model.set_row_data(row, line);
+        }
+        while model.row_count() > count {
+            model.remove(model.row_count() - 1);
             changed = true;
         }
-    }
-    while model.row_count() > count {
-        model.remove(model.row_count() - 1);
-        changed = true;
-    }
+        changed
+    });
     // The media went away: the rows stay as they were read, but none of them loads. A USB
     // stick put back is read again from the start; an SD card needs an app restart.
     if gone {
@@ -2136,10 +2141,7 @@ fn show_library(
         Level::All => "ALL TRACKS",
         Level::Top | Level::Node(_) => "PLAYLISTS",
     });
-    for name in deck_view::path_names() {
-        heading.push_str(" / ");
-        heading.push_str(name);
-    }
+    deck_view::push_path(&mut heading);
     ui.set_library_heading(heading.into());
     ui.set_library_has_playlists(deck_view::level_len(Level::Top) != 0);
     ui.set_library_in_playlists(level != Level::All);
@@ -2747,7 +2749,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         let sort = library_sort.get();
         let filter = bpm_filter.get();
         let level = deck_view::level();
-        let shelf = deck_view::shelf().map_or(0, |shelf| core::ptr::from_ref(shelf) as usize);
+        let shelf = deck_view::shelf_generation();
         // The tempo counts to a tenth of a BPM, so a moving pitch does not rebuild the list
         // at every frame.
         let view = (
@@ -2770,17 +2772,19 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 deck_view::Level::All => {
                     Some((0..library.rows.len() as u32).map(|i| (i, i)).collect())
                 }
-                deck_view::Level::Node(node) => deck_view::shelf()
-                    .and_then(|shelf| shelf.nodes.get(node as usize))
-                    .filter(|node| !node.folder)
-                    .map(|node| {
-                        let first = node.children.len() as u32;
-                        node.tracks
-                            .iter()
-                            .enumerate()
-                            .map(|(at, &track)| (first + at as u32, track))
-                            .collect()
-                    }),
+                deck_view::Level::Node(node) => deck_view::with_shelf(|shelf| {
+                    shelf
+                        .and_then(|shelf| shelf.nodes.get(node as usize))
+                        .filter(|node| !node.folder)
+                        .map(|node| {
+                            let first = node.children.len() as u32;
+                            node.tracks
+                                .iter()
+                                .enumerate()
+                                .map(|(at, &track)| (first + at as u32, track))
+                                .collect()
+                        })
+                }),
                 deck_view::Level::Top => None,
             };
             let reference_x100 = if filter { reference_bpm } else { None };
