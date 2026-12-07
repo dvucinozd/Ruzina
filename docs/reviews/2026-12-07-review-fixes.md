@@ -27,3 +27,13 @@ Tests: `a_withdrawn_permit_says_whether_the_old_session_survived` (ruzina-deck);
 stick orders, before and after the replacement began),
 `a_new_session_seen_before_the_old_one_ended_frees_the_deck_for_the_next_load`, and the
 USB 2 import test going live and then gone before going live.
+
+On the board: s278 (app `b787729a…`, `6af0e5b`), sent from the Web Remote and kept, log
+`s278-check-3`. Deck 1 played a USB 1 track, LOAD LOCK off. A LOAD of a USB 2 track onto
+deck 1, with USB 2 pulled during it: the preparation had finished (64 ms), so the
+replacement had begun. The stick failed its next read, the load failed, and deck 1
+emptied as designed, along with deck 2's USB 2 track. USB 2 back in, the next LOAD onto
+deck 1 went through at once, with no refused loads. Underruns 0/0 for the whole capture.
+The window before the replacement (the preparation, about 60 ms) is too short to hit by
+hand; the engine tests cover it. Before that, a USB 2 track on the empty deck 2, with
+USB 2 pulled after the load finished, emptied deck 2 while deck 1 played on.
