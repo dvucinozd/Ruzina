@@ -52,10 +52,11 @@ the longest stop after a boot is 131 ms (s275, see the
 
 ## Still open
 
-- The cover read in the load's own turn (about 210 ms of each load), a follow-up not
-  chosen yet. (The 690 ms stall at boot is fixed in #217.)
+- The cover read in the load's own turn (about 210 ms of each load): since #218 the
+  decode runs on its own task and the file read in a later turn
+  ([load turns](2026-12-07-load-turns.md)). (The 690 ms stall at boot is fixed in #217.)
 - A stick seated badly can attach at full speed; esp-usb then disables that hub port and
   the hub reports no further events until a warm restart (seen on s265).
-- The C display, the soak DJ and the Settings page's track count still show USB 1.
+- The C display, the soak DJ and the Settings page's track count: both sticks since #218.
 - The final layout (power on CN2, the FLX4 alone on the FS port) is still to come; see
   the [status page](../DEVELOPMENT_STATUS.md#still-to-come).
