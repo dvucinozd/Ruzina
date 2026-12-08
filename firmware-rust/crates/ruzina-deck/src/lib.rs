@@ -926,6 +926,12 @@ impl DeckProductState {
         self.decks[deck_index(deck)].position_ms = position_ms;
     }
 
+    /// Ends Censor on `deck` until its button is pressed again: a seek leaves no
+    /// history behind the new position for it to play backwards.
+    pub fn end_censor(&mut self, deck: DeckId) {
+        self.decks[deck_index(deck)].censor_active = false;
+    }
+
     pub fn finish_playback(&mut self, deck: DeckId, position_ms: u32) {
         let state = &mut self.decks[deck_index(deck)];
         state.playing = false;
@@ -2139,7 +2145,11 @@ impl DeckProductState {
                 }
             }
             DeckExtAction::Censor => {
-                // Censor remains an audio-runtime slice.
+                // Held on a playing deck, Censor plays the track backwards while the
+                // deck runs on underneath; the release returns to it (the audio is the
+                // renderer's). A press on a paused deck does nothing.
+                let state = &mut self.decks[deck_index(deck)];
+                state.censor_active = action.pressed && state.playing;
             }
             _ => {}
         }
@@ -3053,6 +3063,25 @@ mod tests {
                 end_ms: 2600,
             })
         );
+    }
+
+    #[test]
+    fn censor_holds_only_on_a_playing_deck_and_ends_on_release() {
+        let mut state = DeckProductState::new();
+        state.handle_control(ext(DeckId::One, DeckExtAction::Censor, true));
+        assert!(!state.deck(DeckId::One).censor_active, "paused deck");
+
+        state.decks[0].playing = true;
+        state.handle_control(ext(DeckId::One, DeckExtAction::Censor, true));
+        assert!(state.deck(DeckId::One).censor_active);
+        assert!(!state.deck(DeckId::Two).censor_active);
+
+        state.handle_control(ext(DeckId::One, DeckExtAction::Censor, false));
+        assert!(!state.deck(DeckId::One).censor_active);
+
+        state.handle_control(ext(DeckId::One, DeckExtAction::Censor, true));
+        state.end_censor(DeckId::One);
+        assert!(!state.deck(DeckId::One).censor_active, "a seek ends it");
     }
 
     #[test]

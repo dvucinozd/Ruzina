@@ -5,11 +5,16 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s281 (app `57e6c91f…`, version `s281`), in slot ota_0: #220, #221
-  and #222 merged locally on main `eed7d26`, the same code as main `ce462a1`. Sent from
-  the Web Remote and kept. The owner pulled USB 2 out and put it back three times, saved a
-  Hot Cue and seeked by the overview ([review fixes](reviews/2026-12-07-review-fixes.md)).
+- **On the board:** s283 (app `b31b2fe8…`, version `s283`), in slot ota_0: Censor on
+  branch `ogranak/censor` (`4529e63`, on main `11bcd15`). Sent from the Web Remote and kept.
+  The owner held Shift + PLAY on both decks: the track plays backwards and returns where
+  it ran on to ([Censor](reviews/2026-12-08-censor.md)).
 - **Before it:**
+  - s282 (`994d3826…`), Censor without the backward screen position or its counters, in
+    ota_1. The owner heard it only briefly.
+  - s281 (`57e6c91f…`), #220, #221 and #222 merged locally on main `eed7d26`, the same
+    code as main `ce462a1`. The owner pulled USB 2 out and put it back three times, saved
+    a Hot Cue and seeked by the overview ([review fixes](reviews/2026-12-07-review-fixes.md)).
   - s280 (`b36e1622…`), #220 and #221 together: built, never sent.
   - s279 (`7cb4a6fc…`), #220 alone, in ota_1.
   - s278 (`b787729a…`), #219 (`6af0e5b`, the transport fixes from the review of
@@ -128,6 +133,7 @@ them. The owner's listening checks are separate, shorter runs. The
 | Long runs | Soaks of 35 to 42 minutes, and 45 minutes of scripted gestures, 0/0 underruns; logs and counters only, nobody listened | [soak](reviews/2026-11-04-soak-autoplay.md), [every control](reviews/2026-11-06-full-control-soak.md), [stick soak](reviews/2026-11-19-stick-soak.md) |
 | Music from USB sticks | Two exFAT sticks, USB 1 and USB 2, behind a powered hub on the HS port with the FLX4; each deck plays from its own track's stick, and the screen's Library and the Web Remote show one stick at a time. A stick pulled out stops only its decks and shows MEDIA REMOVED; put back, it is read again with no restart; its playlists go with it, and the Web Remote's SETUP shows each stick (NO STICK, READING… or its tracks). No SD card. A track loads onto one deck while the other plays: the decoders stop for at most 326 ms of a 1.49 s reserve, 0/0 underruns over 14 loads (s262). A cluster chain that loops ends in an error | [stick behind a hub](reviews/2026-11-19-usb-stick-hub.md), [8 KiB reads](reviews/2026-11-19-stick-8k-reads.md), [put back](reviews/2026-11-25-stick-reinsert.md), [review fixes](reviews/2026-12-04-review-fixes.md), [two sticks](reviews/2026-12-06-two-sticks.md), [review fixes](reviews/2026-12-07-review-fixes.md) |
 | Loops and scratch | From a played-audio history, with 5.8 ms crossfades | [loops](reviews/2026-11-05-loops.md), [scratch](reviews/2026-11-05-scratch.md) |
+| Censor | Shift + PLAY held on a playing deck plays the history backwards while the deck runs on; the release fades back in 10 ms; the screen shows the backward position (s283) | [Censor](reviews/2026-12-08-censor.md) |
 | Beat FX and Pad FX | In the render graph, Delay and the channel switch included (s203); FX page by touch; the Overview's FX column in the effect's colour | [FX](reviews/2026-11-05-fx.md), [FX by touch](reviews/2026-11-12-fx-touch.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md) |
 | Hot Cues | From Rekordbox, own ones in a flash journal, erased ahead; a bank stays queued until the flash holds it, a failed save is reported, and a failed journal opens again while no deck plays | [Hot Cues](reviews/2026-11-06-hot-cues.md), [erase ahead](reviews/2026-11-13-hot-cue-erase-ahead.md), [page](reviews/2026-11-12-hot-cues-page.md), [review fixes](reviews/2026-12-04-review-fixes.md), [reopen](reviews/2026-12-07-review-fixes.md) |
 | Memory cues | Rekordbox memory cues on the lane, the HOT CUES page and the SAMPLER pads | [memory cues](reviews/2026-11-17-memory-cues.md) |

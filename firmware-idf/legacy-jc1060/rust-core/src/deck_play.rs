@@ -51,6 +51,11 @@ const JOG_TICKS_PER_TURN: f32 = 1024.0;
 const SECONDS_PER_TURN: f32 = 1.8;
 /// Frames a forward scratch keeps ready past its head, taken from the ring.
 const SCRATCH_LOOKAHEAD_FRAMES: f32 = 64.0;
+/// Source frames Censor takes to fade its backward audio in at the press and out at
+/// the release, about 10 ms.
+const CENSOR_FADE_FRAMES: u16 = 480;
+/// Source frames the backward audio fades to silence in where the history ends.
+const CENSOR_EDGE_FRAMES: u16 = 64;
 /// One deck's ring and history storage, in frames.
 pub(crate) const RING_STORAGE_FRAMES: usize = (RING_FRAMES + HISTORY_FRAMES) as usize;
 
@@ -328,6 +333,33 @@ pub(crate) struct Reader {
     /// Frames handed out but not heard yet: Master Tempo's lead, which the position
     /// leaves out.
     lag: u32,
+    /// Censor while it is heard: the history played backwards over the deck, which
+    /// runs on underneath.
+    censor: Option<Censor>,
+    /// Censor's telemetry: starts, frames played backwards, history edges reached, and
+    /// ends forced by the jog or a new source.
+    censor_stats: [u32; 4],
+    /// A new source ended Censor while it was held: the next start needs a release
+    /// first, since the new history holds nothing behind the heard frame.
+    censor_wait: bool,
+}
+
+/// Censor's backward playback, from the frame heard last at the press.
+#[derive(Clone, Copy)]
+struct Censor {
+    /// The source frame played backwards next; `None` once the history ran out.
+    at: Option<u32>,
+    /// Whether the button is still held.
+    held: bool,
+    /// The backward audio's share, out of `CENSOR_FADE_FRAMES`: it rises while held
+    /// and falls after the release, when Censor ends at 0.
+    level: u16,
+    /// Frames left of the fade to silence at the history's edge.
+    edge: u16,
+    /// The last backward frame, which that fade starts from.
+    last: PcmFrame,
+    /// The source frame played backwards last: what is heard, for the screen.
+    head: u32,
 }
 
 impl Reader {
@@ -346,7 +378,110 @@ impl Reader {
             scratch: None,
             scratch_audible: false,
             lag: 0,
+            censor: None,
+            censor_stats: [0; 4],
+            censor_wait: false,
         }
+    }
+
+    /// Censor's telemetry: starts, frames played backwards, history edges reached, and
+    /// ends forced by the jog or a new source.
+    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
+    pub(crate) const fn censor_stats(&self) -> [u32; 4] {
+        self.censor_stats
+    }
+
+    /// While Censor is held, where its backward audio is, in milliseconds: the screen
+    /// shows that instead of the deck running on underneath.
+    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
+    pub(crate) fn censor_ms(&self) -> Option<u32> {
+        let censor = self.censor.filter(|censor| censor.held && self.rate != 0)?;
+        Some((u64::from(censor.head) * 1000 / u64::from(self.rate)) as u32)
+    }
+
+    /// Ends Censor at once, for the jog or a new source.
+    fn drop_censor(&mut self) {
+        if self.censor.take().is_some() {
+            self.censor_stats[3] = self.censor_stats[3].wrapping_add(1);
+        }
+    }
+
+    /// Whether Censor's backward audio is heard, its fades included.
+    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
+    pub(crate) const fn censoring(&self) -> bool {
+        self.censor.is_some()
+    }
+
+    /// Censor held (`true`) or not. A press starts backward playback from the frame
+    /// heard last, fading in; the deck plays on underneath, and the release fades
+    /// back to it. Nothing starts without a source or during a jog gesture, nor after
+    /// a new source until the button is released. Called for every block.
+    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
+    pub(crate) fn set_censor(&mut self, held: bool) {
+        if !held {
+            self.censor_wait = false;
+        }
+        match &mut self.censor {
+            Some(censor) => censor.held = held,
+            None if held && !self.censor_wait && self.rate != 0 && self.scratch.is_none() => {
+                let heard = self.cursor().saturating_sub(self.lag);
+                self.censor_stats[0] = self.censor_stats[0].wrapping_add(1);
+                self.censor = Some(Censor {
+                    at: heard.checked_sub(1).filter(|&at| self.holds(at)),
+                    held: true,
+                    level: 0,
+                    edge: CENSOR_EDGE_FRAMES,
+                    last: self.last,
+                    head: heard,
+                });
+            }
+            None => {}
+        }
+    }
+
+    /// The next backward frame, mixed with the deck's `forward` frame by the fade.
+    fn censor_frame(&mut self, ring: &Ring, mut censor: Censor, forward: PcmFrame) -> PcmFrame {
+        let backward = match censor.at.filter(|&at| self.holds(at)) {
+            Some(at) => {
+                // SAFETY: `holds` keeps the frame in the history, which only this
+                // consumer reads and writes.
+                let frame = ring.history_slot(at).map(|slot| unsafe { slot.read() });
+                censor.at = at.checked_sub(1);
+                censor.head = at;
+                censor.last = frame.unwrap_or(censor.last);
+                self.censor_stats[1] = self.censor_stats[1].wrapping_add(1);
+                censor.last
+            }
+            None => {
+                // The history ends here: the last frame fades to silence, which then
+                // holds until the release.
+                if censor.edge == CENSOR_EDGE_FRAMES {
+                    self.censor_stats[2] = self.censor_stats[2].wrapping_add(1);
+                }
+                censor.at = None;
+                censor.edge = censor.edge.saturating_sub(1);
+                let (left, total) = (i32::from(censor.edge), i32::from(CENSOR_EDGE_FRAMES));
+                PcmFrame {
+                    left: (i32::from(censor.last.left) * left / total) as i16,
+                    right: (i32::from(censor.last.right) * left / total) as i16,
+                }
+            }
+        };
+        censor.level = if censor.held {
+            (censor.level + 1).min(CENSOR_FADE_FRAMES)
+        } else {
+            censor.level.saturating_sub(1)
+        };
+        let (share, total) = (i32::from(censor.level), i32::from(CENSOR_FADE_FRAMES));
+        let mix = |backward: i16, forward: i16| {
+            ((i32::from(backward) * share + i32::from(forward) * (total - share)) / total) as i16
+        };
+        let mixed = PcmFrame {
+            left: mix(backward.left, forward.left),
+            right: mix(backward.right, forward.right),
+        };
+        self.censor = (censor.held || censor.level > 0).then_some(censor);
+        mixed
     }
 
     /// Frames handed out that are not heard yet, as Master Tempo's stretch holds them.
@@ -375,6 +510,8 @@ impl Reader {
         if self.rate == 0 || self.scratch.is_some() {
             return;
         }
+        // The jog takes the deck from Censor.
+        self.drop_censor();
         let mut scratch = ScratchState::new();
         scratch.configure(ScratchConfig {
             frames_per_tick: self.rate as f32 * SECONDS_PER_TURN / JOG_TICKS_PER_TURN,
@@ -678,6 +815,8 @@ impl Reader {
         self.replay = None;
         self.loop_missed = false;
         self.fade = None;
+        self.censor_wait = self.censor.is_some();
+        self.drop_censor();
         ring.tail.store(self.tail, Ordering::Release);
         true
     }
@@ -685,7 +824,10 @@ impl Reader {
     /// The next frame to play, with a loop wrap's crossfade.
     pub(crate) fn pop(&mut self, ring: &Ring) -> Option<PcmFrame> {
         let frame = self.next_source_frame(ring)?;
-        let mixed = self.crossfade(ring, frame);
+        let mut mixed = self.crossfade(ring, frame);
+        if let Some(censor) = self.censor {
+            mixed = self.censor_frame(ring, censor, mixed);
+        }
         self.last = mixed;
         Some(mixed)
     }

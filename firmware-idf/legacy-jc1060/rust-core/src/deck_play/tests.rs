@@ -1465,3 +1465,102 @@ fn a_phase_jump_crossfades_without_a_step_both_ways() {
     );
     assert_eq!(*ahead.last().unwrap(), (at + 3_000) as i32 + 2 * total - 1);
 }
+
+/// Frames of Censor's fade in and out.
+const CENSOR_FADE: usize = CENSOR_FADE_FRAMES as usize;
+
+#[test]
+fn censor_plays_backwards_from_the_heard_frame_and_returns_to_the_running_deck() {
+    let ring = ring();
+    ring.restart_at(48_000, 0);
+    feed(ring, 0, 20_000);
+    let mut reader = Reader::new();
+    assert!(reader.sync(ring));
+    take(&mut reader, ring, 5_000);
+    reader.set_censor(true);
+    assert!(reader.censoring());
+    let held = played(&mut reader, ring, 2_000);
+    // Both lines start at the press, so the fade in has no step.
+    assert!(
+        largest_step(&held[..CENSOR_FADE]) <= 4,
+        "{}",
+        largest_step(&held)
+    );
+    // Then the history backwards, from the frame heard last.
+    for (k, &sample) in held.iter().enumerate().skip(CENSOR_FADE) {
+        assert_eq!(sample, 4_999 - k as i32);
+    }
+    // The deck ran on underneath, and its position with it; the screen shows the
+    // backward audio's.
+    assert_eq!(reader.position_ms(), 7_000 * 1000 / 48_000);
+    assert_eq!(reader.censor_ms(), Some(3_000 * 1000 / 48_000));
+    reader.set_censor(false);
+    assert_eq!(reader.censor_ms(), None);
+    let released = played(&mut reader, ring, 600);
+    assert!(
+        largest_step(&released) <= 6_000 / CENSOR_FADE as i32 + 2,
+        "{}",
+        largest_step(&released)
+    );
+    assert_eq!(released[CENSOR_FADE - 1], 7_000 + CENSOR_FADE as i32 - 1);
+    assert_eq!(released[599], 7_599);
+    assert!(!reader.censoring());
+}
+
+#[test]
+fn censor_fades_to_silence_where_the_history_ends() {
+    let ring = ring();
+    ring.restart_at(48_000, 0);
+    feed(ring, 0, 4_000);
+    let mut reader = Reader::new();
+    assert!(reader.sync(ring));
+    take(&mut reader, ring, 300);
+    reader.set_censor(true);
+    let held = played(&mut reader, ring, 800);
+    // 300 frames back to the track's start, the edge fade, then silence.
+    assert!(held[CENSOR_FADE..].iter().all(|&sample| sample == 0));
+    assert!(reader.censoring());
+    assert_eq!(reader.censor_stats(), [1, 300, 1, 0]);
+    assert_eq!(reader.position_ms(), 1_100 * 1000 / 48_000);
+}
+
+#[test]
+fn the_jog_and_a_new_source_end_censor() {
+    let ring = ring();
+    ring.restart_at(48_000, 0);
+    feed(ring, 0, 8_000);
+    let mut reader = Reader::new();
+    assert!(reader.sync(ring));
+    take(&mut reader, ring, 1_000);
+    reader.set_censor(true);
+    played(&mut reader, ring, 100);
+    reader.begin_scratch(true);
+    assert!(!reader.censoring());
+    // Held through the gesture, it does not start under the jog.
+    reader.set_censor(true);
+    assert!(!reader.censoring());
+    reader.end_scratch(true);
+    reader.set_censor(true);
+    assert!(reader.censoring());
+    ring.restart_at(48_000, 2_000);
+    feed(ring, 2_000, 1_000);
+    assert!(reader.sync(ring));
+    assert!(!reader.censoring());
+    assert_eq!(reader.censor_stats()[0], 2);
+    assert_eq!(reader.censor_stats()[3], 2, "the jog and the new source");
+    // Still held after the seek, it does not start again over the new history,
+    // which holds nothing behind the heard frame; a fresh press does.
+    reader.set_censor(true);
+    take(&mut reader, ring, 100);
+    assert!(!reader.censoring());
+    reader.set_censor(false);
+    reader.set_censor(true);
+    assert!(reader.censoring());
+    played(&mut reader, ring, 50);
+    assert_eq!(reader.censor_stats()[0], 3);
+    assert_eq!(
+        reader.censor_stats()[2],
+        0,
+        "the fresh press starts inside the history"
+    );
+}

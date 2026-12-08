@@ -1046,6 +1046,32 @@ fn shift_and_the_jog_or_a_tap_on_the_overview_move_the_track() {
     assert_eq!(mix.engine().seek_to(DeckId::One, 50_000), Ok(()));
     assert_eq!(take_seek(), Some(50_000));
     acknowledge_seek(&mut mix);
+    use ruzina_controller_core::{DeckExtAction, DeckExtActionValue};
+    // Censor held across a seek ends with it and waits for a fresh press: the new
+    // position has no history behind it to play backwards.
+    let censor = |pressed| {
+        event(
+            SemanticControl::DeckExtAction,
+            ControlValue::DeckExtAction(DeckExtActionValue {
+                action: DeckExtAction::Censor,
+                pressed,
+            }),
+        )
+    };
+    mix.control(&censor(true));
+    assert!(deck(&mut mix).censor_active);
+    assert_eq!(mix.engine().seek_to(DeckId::One, 20_000), Ok(()));
+    assert!(!deck(&mut mix).censor_active, "the seek ends Censor");
+    assert_eq!(take_seek(), Some(20_000));
+    acknowledge_seek(&mut mix);
+    assert_eq!(
+        mix.engine().censor(),
+        [false, false],
+        "still held, not restarted"
+    );
+    mix.control(&censor(false));
+    mix.control(&censor(true));
+    assert_eq!(mix.engine().censor(), [true, false], "a fresh press");
 }
 
 #[test]
@@ -3356,4 +3382,86 @@ fn in_the_library_load_opens_a_playlist_and_loads_its_tracks() {
     clear_shelf();
     publish_library(0, std::vec::Vec::new());
     crate::deck_view::take_library(0);
+}
+
+/// Deck 1 plays a rising 60000-frame source at `rate` (with Master Tempo if asked), then
+/// holds Censor for 300 packets: what MAIN carried in the 40 packets before, and during.
+fn censor_heard(rate: u32, master_tempo: bool) -> (std::vec::Vec<i16>, std::vec::Vec<i16>) {
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    mix.attach_keylocks();
+    SEEK_REQUESTS[0].take();
+    SEEK_RESULTS[0].take();
+    serve(0);
+    RINGS[0].restart_at(rate, 0);
+    crate::deck_play::Reader::new().sync(&RINGS[0]);
+    let ramp: std::vec::Vec<PcmFrame> = (0..60_000)
+        .map(|i: i32| PcmFrame {
+            left: (i / 2) as i16,
+            right: (i / 2) as i16,
+        })
+        .collect();
+    assert!(RINGS[0].push(&ramp));
+    post_load(
+        &mut mix,
+        LoadFixture {
+            ready: true,
+            index: 10,
+            bpm_x100: 12_000,
+            track_id: [10; 16],
+        },
+    );
+    run(&mut mix, 3);
+    let ext = |action, pressed| {
+        event(
+            SemanticControl::DeckExtAction,
+            ControlValue::DeckExtAction(DeckExtActionValue { action, pressed }),
+        )
+    };
+    if master_tempo {
+        mix.control(&ext(DeckExtAction::MasterTempo, true));
+        mix.control(&ext(DeckExtAction::MasterTempo, false));
+        assert!(deck(&mut mix).master_tempo);
+    }
+    press(&mut mix, SemanticControl::Play, true);
+    let mut before = std::vec::Vec::new();
+    for _ in 0..400 {
+        before.push(run(&mut mix, 1));
+    }
+    assert_eq!(mix.engine().playing(), [true, false]);
+    mix.control(&event(SemanticControl::Shift, ControlValue::Pressed(true)));
+    mix.control(&ext(DeckExtAction::Censor, true));
+    assert!(deck(&mut mix).censor_active, "deck state");
+    assert_eq!(mix.engine().censor(), [true, false], "engine");
+    let mut heard = std::vec::Vec::new();
+    for packet in 0..300 {
+        heard.push(run(&mut mix, 1));
+        if packet >= 5 {
+            assert_eq!(mix.censoring(), [true, false], "held, packet {packet}");
+        }
+    }
+    mix.control(&ext(DeckExtAction::Censor, false));
+    run(&mut mix, 20);
+    assert_eq!(mix.censoring(), [false, false]);
+    (before.split_off(360), heard)
+}
+
+#[test]
+fn censor_reaches_the_reader_of_a_playing_deck() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    for (rate, mt) in [(48_000, false), (44_100, false), (44_100, true)] {
+        let (before, heard) = censor_heard(rate, mt);
+        // Rising before the press, falling from it through the whole hold.
+        assert!(
+            before.windows(2).all(|pair| pair[1] > pair[0]),
+            "{rate} {mt}"
+        );
+        assert!(
+            heard[20..].windows(2).all(|pair| pair[1] < pair[0]),
+            "{rate} {mt}: {:?}",
+            &heard[..40]
+        );
+        assert!(heard[20] < before[39], "{rate} {mt}");
+    }
 }

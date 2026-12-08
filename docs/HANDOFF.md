@@ -551,6 +551,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   On the PC's USB power alone, s281 carried the hub, the FLX4 and both sticks for 11
   minutes at 100 % brightness, both decks playing and loading from both sticks: no reset,
   no USB drop, 0/0 underruns, the longest fill 3862 µs.
+- **Censor (2026-12-08):** [Censor](reviews/2026-12-08-censor.md), branch `ogranak/censor`.
+  Shift + PLAY held on a playing deck plays the history backwards while the deck runs on,
+  and the release fades back in 10 ms; the screen shows the backward position. s282
+  sounded short to the owner; s283 added the screen position and a `deck_censor_stats`
+  line, and the owner found it right (3.3 s and 2.1 s held backwards, 0/0 underruns).
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

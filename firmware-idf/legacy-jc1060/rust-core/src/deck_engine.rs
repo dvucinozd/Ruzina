@@ -144,6 +144,8 @@ pub(crate) struct Engine {
     playing: [bool; 2],
     pitch: [i16; 2],
     nudge: [TempoNudge; 2],
+    /// While Censor is held, where its backward audio is, for the screen.
+    censor_ms: [Option<u32>; 2],
     /// The ring epoch when a seek was asked for; position reports wait for
     /// a newer one, so a stale position never overwrites the target.
     seeking: [Option<SeekRequest>; 2],
@@ -218,6 +220,7 @@ impl Engine {
             playing: [false; 2],
             pitch: [0; 2],
             nudge: [TempoNudge::new(), TempoNudge::new()],
+            censor_ms: [None; 2],
             seeking: [None; 2],
             unsent_seek: [None; 2],
             seek_epoch: [None; 2],
@@ -889,6 +892,9 @@ impl Engine {
             };
             self.seeking[i] = Some(request);
             self.unsent_seek[i] = Some(request);
+            // Censor held across the jump needs a fresh press: the new position has
+            // no history behind it.
+            self.deck.end_censor(DECKS[i]);
             self.seek_epoch[i] = None;
             self.cushion[i] = None;
             self.revision[i] = self.revision[i].wrapping_add(1);
@@ -1143,6 +1149,18 @@ impl Engine {
         DECKS.map(|deck| self.deck.deck(deck).master_tempo)
     }
 
+    /// Censor held on a deck that plays its track, not while it seeks.
+    pub(crate) fn censor(&self) -> [bool; 2] {
+        core::array::from_fn(|i| {
+            let state = self.deck.deck(DECKS[i]);
+            state.censor_active
+                && state.playing
+                && self.loaded[i]
+                && !self.faulted[i]
+                && self.seeking[i].is_none()
+        })
+    }
+
     /// A stick gone stops the decks reading it, and only those. A load from it is
     /// withdrawn: the deck's own track, maybe on the other stick, plays on unless the
     /// producer had already closed it for that load.
@@ -1393,6 +1411,7 @@ impl Engine {
                     | u32::from(self.deck.deck(deck).master_tempo) << 7
                     | u32::from(crate::deck_mix::KEYLOCKING[i].load(Ordering::Relaxed)) << 8
             };
+            self.censor_ms[i] = reader.censor_ms();
             STATUS[i][0].store(self.deck.deck(deck).position_ms, Ordering::Relaxed);
             STATUS[i][1].store(flags, Ordering::Relaxed);
             self.publish_view(i);
@@ -1404,18 +1423,20 @@ impl Engine {
     /// Deck `i` as the screen shows it.
     fn publish_view(&self, i: usize) {
         use crate::deck_view::{
-            DeckSnapshot, LIVE, LOADED, LOOPING, MASTER_TEMPO, PLAYING, QUANTIZE, SYNC,
+            CENSOR, DeckSnapshot, LIVE, LOADED, LOOPING, MASTER_TEMPO, PLAYING, QUANTIZE, SYNC,
         };
         let state = self.deck.deck(DECKS[i]);
         let flag = |on: bool, flag: u32| if on { flag } else { 0 };
+        // Censor shows the backward audio heard; the deck runs on underneath.
         LIVE[i].store(DeckSnapshot {
-            position_ms: state.position_ms,
+            position_ms: self.censor_ms[i].unwrap_or(state.position_ms),
             flags: flag(self.loaded[i] && !self.faulted[i], LOADED)
                 | flag(self.playing[i], PLAYING)
                 | flag(state.sync_enabled, SYNC)
                 | flag(state.master_tempo, MASTER_TEMPO)
                 | flag(self.loop_ms[i].is_some(), LOOPING)
-                | flag(state.quantize_enabled, QUANTIZE),
+                | flag(state.quantize_enabled, QUANTIZE)
+                | flag(self.censor_ms[i].is_some(), CENSOR),
             pitch_centipercent: i32::from(state.pitch_centipercent),
             bpm_x100: state.base_bpm_x100,
         });

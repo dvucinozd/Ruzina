@@ -553,7 +553,9 @@ in charge of transport.
   and CDJ CUE (return, set, preview), the Tempo faders, and the jog: scrub
   while paused, bend while playing, and under Shift a search of 40 ms a tick. The Hot
   Cue pads set and recall local hot cues. A tap on a deck card's overview seeks in the
-  track that card shows.
+  track that card shows. Censor (Shift + PLAY on the FLX4) held on a playing deck plays
+  the history backwards while the deck runs on, and the release returns to it
+  ([Censor](../../docs/reviews/2026-12-08-censor.md)); `deck_censor_stats` counts it.
 - **Effects.** Playback and pause gate the render, and seeks reopen the
   deck's decoder at the target (`StreamChange::SeekMilliseconds`).
 - **Feedback to the engine.** The renderer reports each deck's position back

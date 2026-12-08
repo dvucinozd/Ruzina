@@ -29,6 +29,9 @@ extern void ruzina_legacy_mix_stats(uint32_t *out);
  * unexecuted effects and refused loads. */
 extern void ruzina_legacy_engine_status(uint32_t *out);
 extern void ruzina_legacy_engine_counters(uint32_t *out);
+/* Rust (deck_mix.rs): Censor per deck: blocks held, starts, backward frames, history
+ * edges, forced ends. */
+extern void ruzina_legacy_censor_stats(uint32_t *out);
 #endif
 /* Longest Rust fill of one transfer (six 1 ms packets of both decks). */
 static uint32_t uac_fill_max_us;
@@ -327,7 +330,7 @@ typedef struct {
     bool profile_seen, over_seen, headroom_seen, cal_passed, irq_cal_passed;
 #endif
 #if CONFIG_RUZINA_DECK_ENGINE
-    uint32_t engine[4], counters[2], usb_stack_free;
+    uint32_t engine[4], counters[2], censor[10], usb_stack_free;
 #endif
 #elif CONFIG_RUZINA_DECK_PLAY
     uint32_t play[4];
@@ -501,6 +504,12 @@ static void uac_log_task(void *unused)
         printf("deck_engine_stats d1_ms=%" PRIu32 " d1_flags=%" PRIu32 " d2_ms=%" PRIu32 " d2_flags=%" PRIu32
                " unsupported=%" PRIu32 " refused_loads=%" PRIu32 "\n",
                sample.engine[0],sample.engine[1],sample.engine[2],sample.engine[3],sample.counters[0],sample.counters[1]);
+        if(sample.censor[0] || sample.censor[5]) {
+            printf("deck_censor_stats d1=%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32
+                   " d2=%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "\n",
+                   sample.censor[0],sample.censor[1],sample.censor[2],sample.censor[3],sample.censor[4],
+                   sample.censor[5],sample.censor[6],sample.censor[7],sample.censor[8],sample.censor[9]);
+        }
 #endif
 #elif CONFIG_RUZINA_DECK_PLAY
         printf("deck_play_stats played=%" PRIu32 " underruns=%" PRIu32 " buffered=%" PRIu32 " rate=%" PRIu32 "\n",
@@ -550,6 +559,7 @@ static void uac_report(void)
      * to the USB client; the logger's own watermark is reported separately. */
     sample.usb_stack_free=(uint32_t)uxTaskGetStackHighWaterMark(NULL);
     ruzina_legacy_engine_status(sample.engine);ruzina_legacy_engine_counters(sample.counters);
+    ruzina_legacy_censor_stats(sample.censor);
 #endif
 #elif CONFIG_RUZINA_DECK_PLAY
     ruzina_legacy_play_stats(sample.play);
