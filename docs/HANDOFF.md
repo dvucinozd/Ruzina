@@ -547,6 +547,10 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   any length. #220 to #222 were checked together on s281: USB 2 pulled out and put back
   three times with the same free memory each time, a Hot Cue saved, the taps; 0/0
   underruns.
+- **The hub without its own power (2026-12-08):** [the hub unpowered, under load](reviews/2026-12-08-hub-unpowered.md).
+  On the PC's USB power alone, s281 carried the hub, the FLX4 and both sticks for 11
+  minutes at 100 % brightness, both decks playing and loading from both sticks: no reset,
+  no USB drop, 0/0 underruns, the longest fill 3862 µs.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

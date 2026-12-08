@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 2026-12-07. This page is the one place that names the board's images; the other
+Updated 2026-12-08. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
@@ -149,7 +149,8 @@ them. The owner's listening checks are separate, shorter runs. The
 
 - **The final layout** (planned with the owner, 2026-11-26): the board's power on CN2, the
   FLX4 alone on the FS port, and a hub on the HS port for **two music sticks**. Today the
-  FLX4 and both sticks share a powered hub on the HS port. The console is already on UART0 (CN2,
+  FLX4 and both sticks share a hub on the HS port, which needs no supply of its own
+  ([hub unpowered](reviews/2026-12-08-hub-unpowered.md)). The console is already on UART0 (CN2,
   GPIO37/38, 921600 baud; see the [UART0 service link](boards/JC1060_UART0_SERVICE.md)).
   In order:
   1. **The supply:** there is no USB meter, so it was checked by load instead. On
@@ -157,6 +158,10 @@ them. The owner's listening checks are separate, shorter runs. The
      brightness with the FLX4 and a stick on the hub, both decks playing and tracks loading
      from the stick: no reset, no brownout and no USB drop
      ([review](reviews/2026-12-02-full-brightness.md)), so the 50 % brightness cap is gone.
+     On 2026-12-08 the hub's own supply was unplugged: s281 ran 11 minutes on the PC's
+     port with the hub, the FLX4 and both sticks, at 100 % brightness, both decks playing
+     and loading from both sticks, with no reset, no USB drop and 0/0 underruns
+     ([hub unpowered](reviews/2026-12-08-hub-unpowered.md)).
      Repeat the test once the power is on CN2. Everything on either port's VBUS comes
      straight from `USB5V_IN`, with no current limit
      ([USB topology](boards/JC1060_USB_TOPOLOGY.md#vbus-and-power)),

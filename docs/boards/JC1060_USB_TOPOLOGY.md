@@ -5,9 +5,11 @@
 >   [`sdkconfig.defaults`](../../firmware-idf/legacy-jc1060/sdkconfig.defaults). USB
 >   Serial/JTAG on FS keeps an output-only copy. See the
 >   [UART0 service link](JC1060_UART0_SERVICE.md).
-> - **Data today:** the FLX4 and two USB sticks share a powered hub on the HS port
+> - **Data today:** the FLX4 and two USB sticks share a hub on the HS port
 >   ([stick behind a hub](../reviews/2026-11-19-usb-stick-hub.md),
->   [two sticks](../reviews/2026-12-06-two-sticks.md)); no SD card is needed.
+>   [two sticks](../reviews/2026-12-06-two-sticks.md)); no SD card is needed. On the PC's
+>   USB power the hub needs no supply of its own
+>   ([hub unpowered](../reviews/2026-12-08-hub-unpowered.md)).
 > - **Still to come:** the board's power on CN2 and the FLX4 alone on the FS port
 >   ([status](../DEVELOPMENT_STATUS.md#still-to-come)).
 >
