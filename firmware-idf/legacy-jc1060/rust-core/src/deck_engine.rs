@@ -1143,6 +1143,18 @@ impl Engine {
         DECKS.map(|deck| self.deck.deck(deck).master_tempo)
     }
 
+    /// Censor held on a deck that plays its track, not while it seeks.
+    pub(crate) fn censor(&self) -> [bool; 2] {
+        core::array::from_fn(|i| {
+            let state = self.deck.deck(DECKS[i]);
+            state.censor_active
+                && state.playing
+                && self.loaded[i]
+                && !self.faulted[i]
+                && self.seeking[i].is_none()
+        })
+    }
+
     /// A stick gone stops the decks reading it, and only those. A load from it is
     /// withdrawn: the deck's own track, maybe on the other stick, plays on unless the
     /// producer had already closed it for that load.

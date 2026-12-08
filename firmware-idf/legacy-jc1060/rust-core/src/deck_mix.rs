@@ -400,6 +400,7 @@ impl Mix {
         {
             self.engine_revision = self.engine.revision();
             let master_tempo = self.engine.master_tempo();
+            let censor = self.engine.censor();
             for (deck, reader) in self.readers.iter_mut().enumerate() {
                 match self.engine.take_loop_command(deck) {
                     Some(crate::deck_engine::LoopCommand::Set(start, end)) => {
@@ -418,18 +419,22 @@ impl Mix {
                     self.engine.phase_jumped(deck, jumped);
                 }
                 let scratch = self.engine.take_scratch(deck);
-                // A keylock that stops on the same source, as a scratch takes the deck
-                // or Master Tempo goes off, gives back the frames it took but did not
-                // play: the reader steps back over them, so nothing is skipped. On a
-                // new source (load, seek) it simply starts over.
+                // A keylock that stops on the same source, as a scratch or Censor takes
+                // the deck or Master Tempo goes off, gives back the frames it took but
+                // did not play: the reader steps back over them, so nothing is skipped.
+                // On a new source (load, seek) it simply starts over.
                 let was = self.keylocked[deck];
                 if was
                     && !changed[deck]
-                    && (scratch.is_some() || !master_tempo[deck])
+                    && (scratch.is_some() || censor[deck] || !master_tempo[deck])
                     && let Some(keylocks) = self.keylocks.as_ref()
                 {
                     let lag = keylocks[deck].lag();
-                    reader.shift(&RINGS[deck], -(lag.min(i32::MAX as u32) as i32));
+                    // Given back, those frames are no longer ahead of what is heard,
+                    // which is where Censor starts.
+                    if reader.shift(&RINGS[deck], -(lag.min(i32::MAX as u32) as i32)) {
+                        reader.set_lag(0);
+                    }
                 }
                 match scratch {
                     Some(ticks) => {
@@ -438,10 +443,12 @@ impl Mix {
                     }
                     None => reader.end_scratch(playing[deck]),
                 }
+                reader.set_censor(censor[deck]);
                 // Master Tempo plays a deck through its keylock, but not while it
-                // scratches.
+                // scratches or Censor plays it backwards.
                 let keylocked = master_tempo[deck]
                     && !reader.scratching()
+                    && !reader.censoring()
                     && reader.rate() != 0
                     && self.keylocks.is_some();
                 if let Some(keylocks) = self.keylocks.as_mut()
