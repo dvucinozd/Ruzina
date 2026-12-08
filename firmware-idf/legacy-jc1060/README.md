@@ -556,6 +556,9 @@ in charge of transport.
   track that card shows. Censor (Shift + PLAY on the FLX4) held on a playing deck plays
   the history backwards while the deck runs on, and the release returns to it
   ([Censor](../../docs/reviews/2026-12-08-censor.md)); `deck_censor_stats` counts it.
+  The Hot Cues page's MEMORY list stores, deletes and resets the track's memory cues,
+  which the Hot Cue journal keeps
+  ([memory cue editing](../../docs/reviews/2026-12-08-memory-cue-edit.md)).
 - **Effects.** Playback and pause gate the render, and seeks reopen the
   deck's decoder at the target (`StreamChange::SeekMilliseconds`).
 - **Feedback to the engine.** The renderer reports each deck's position back

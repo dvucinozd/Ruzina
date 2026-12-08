@@ -556,6 +556,12 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   and the release fades back in 10 ms; the screen shows the backward position. s282
   sounded short to the owner; s283 added the screen position and a `deck_censor_stats`
   line, and the owner found it right (3.3 s and 2.1 s held backwards, 0/0 underruns).
+- **Memory cue editing (2026-12-08):** [memory cue editing](reviews/2026-12-08-memory-cue-edit.md),
+  branch `ogranak/memory-cue-edit`. The Hot Cues page's MEMORY list stores (the cue point
+  or the running loop), deletes and resets a track's memory cues; the track's own list
+  replaces the export's and is kept in the Hot Cue journal under an `m` key. On s284 the
+  owner found it all working; three banks saved, 0/0 underruns. The load in the audio
+  fill no longer allocates for the screen, and its stack is 3152 bytes (s283 2800).
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

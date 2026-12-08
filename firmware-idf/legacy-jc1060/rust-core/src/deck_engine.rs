@@ -28,6 +28,7 @@
 //! beat. Beat Jump keeps to the BPM, which moves by whole beats from wherever the deck is
 //! and so keeps its place in the beat; the deck state's grid jump would land on a beat.
 use crate::deck_play::{RINGS, Reader};
+use crate::deck_transport::CueSave;
 use crate::deck_transport::{SEEK_REQUESTS, SEEK_RESULTS, SeekOutcome, SeekRequest};
 use crate::deck_view::Grid;
 use alloc::boxed::Box;
@@ -41,6 +42,7 @@ use ruzina_controller_core::{
 use ruzina_core::MediaTrackId;
 use ruzina_deck::{DeckEffect, DeckEffects, DeckProductState};
 use ruzina_hot_cues::HotCueBank;
+use ruzina_hot_cues::memory::{MemoryCue, MemoryCueBank};
 use ruzina_track_analysis::{AnalysisProvider, Beat, BeatGrid, TrackAnalysis};
 
 const DECKS: [DeckId; 2] = [DeckId::One, DeckId::Two];
@@ -198,12 +200,23 @@ pub(crate) struct Engine {
     /// The FLX4's SAMPLER pad mode, which the deck state does not keep: its pads call
     /// the track's memory cues.
     sampler: [bool; 2],
+    /// The loaded track's id, for its memory cues.
+    track_id: [Option<MediaTrackId>; 2],
+    /// The loaded track's own memory cues, which replace the export's; `None` while the
+    /// export's stand.
+    memory_own: [Option<MemoryCueBank>; 2],
+    /// The screen has not had deck `i`'s memory cues since a load or an edit. A load
+    /// lands inside the audio fill, which must not allocate, so they go out on the USB
+    /// task's next turn (`publish_memory_lists`).
+    memory_unsent: [bool; 2],
+    /// The screen's serial of the loaded track's view, which its memory list names.
+    serial: [u32; 2],
     /// Banks the flash journal has not taken yet, one per track, oldest first.
     /// Flash waits until no deck plays, which a long mix can put off.
-    hot_cue_saves: [Option<HotCueBank>; HOT_CUE_SAVES_QUEUED],
+    hot_cue_saves: [Option<CueSave>; HOT_CUE_SAVES_QUEUED],
     /// The bank offered to the flash owner until it reports the save done, and
     /// the owner's count of finished saves at that moment.
-    hot_cue_in_flight: Option<(HotCueBank, u32)>,
+    hot_cue_in_flight: Option<(CueSave, u32)>,
     /// Banks dropped unsaved, the queue full.
     hot_cues_lost: u32,
     #[cfg(feature = "soak-autoplay")]
@@ -248,6 +261,10 @@ impl Engine {
             quantize_set: false,
             tempo_range_held: [None; 2],
             sampler: [false; 2],
+            track_id: [None; 2],
+            memory_own: [None; 2],
+            memory_unsent: [false; 2],
+            serial: [0; 2],
             hot_cue_saves: [None; HOT_CUE_SAVES_QUEUED],
             hot_cue_in_flight: None,
             hot_cues_lost: 0,
@@ -533,8 +550,8 @@ impl Engine {
         }
     }
 
-    /// Deck `i`'s memory cues, when they belong to the loaded track.
-    fn memory(&self, i: usize) -> &[(u32, Option<u32>)] {
+    /// Deck `i`'s memory cues from the export, when they belong to the loaded track.
+    fn exported_memory(&self, i: usize) -> &[(u32, Option<u32>)] {
         let loaded = self.source[i].map(|source| source.index);
         self.grids[i]
             .as_deref()
@@ -542,12 +559,33 @@ impl Engine {
             .map_or(&[], |grid| &*grid.memory)
     }
 
+    /// The loaded track's own memory cues, if it has them.
+    fn own_memory(&self, i: usize) -> Option<&MemoryCueBank> {
+        self.memory_own[i]
+            .as_ref()
+            .filter(|bank| self.source[i].is_some() && self.track_id[i] == Some(bank.track_id()))
+    }
+
+    /// Deck `i`'s memory cue `n`: the track's own, or else the export's.
+    fn memory_cue(&self, i: usize, n: usize) -> Option<(u32, Option<u32>)> {
+        match self.own_memory(i) {
+            Some(bank) => bank.cues().get(n).map(|cue| (cue.start_ms, cue.end_ms)),
+            None => self.exported_memory(i).get(n).copied(),
+        }
+    }
+
+    /// How many memory cues deck `i`'s track has.
+    fn memory_count(&self, i: usize) -> usize {
+        self.own_memory(i)
+            .map_or(self.exported_memory(i).len(), |bank| bank.cues().len())
+    }
+
     /// Calls memory cue `n` of the deck's track, as a CDJ's CALL does: the deck moves
     /// there (a memory loop runs), and CUE returns there. Nothing during a scratch or
     /// without that cue.
     pub(crate) fn call_memory(&mut self, deck: DeckId, n: usize) {
         let i = index(deck);
-        let Some(&(start_ms, end_ms)) = self.memory(i).get(n) else {
+        let Some((start_ms, end_ms)) = self.memory_cue(i, n) else {
             return;
         };
         if self.deck.deck(deck).jog_touched {
@@ -559,7 +597,109 @@ impl Engine {
 
     /// Each deck's memory cues 1 to 8 that exist, one bit each, for the SAMPLER pads.
     pub(crate) fn memory_masks(&self) -> [u8; 2] {
-        core::array::from_fn(|i| (0..self.memory(i).len().min(8)).fold(0, |mask, n| mask | 1 << n))
+        core::array::from_fn(|i| (0..self.memory_count(i).min(8)).fold(0, |mask, n| mask | 1 << n))
+    }
+
+    /// The bank an edit of deck `i`'s memory cues starts from: the track's own, or the
+    /// export's list. `None` without a track, or when the export has more cues than a
+    /// bank keeps.
+    #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
+    fn memory_bank(&self, i: usize) -> Option<MemoryCueBank> {
+        let id = self.track_id[i].filter(|_| self.source[i].is_some())?;
+        match self.own_memory(i) {
+            Some(bank) => Some(*bank),
+            None => MemoryCueBank::from_source(
+                id,
+                self.exported_memory(i)
+                    .iter()
+                    .map(|&(start_ms, end_ms)| MemoryCue { start_ms, end_ms }),
+            ),
+        }
+    }
+
+    /// The deck's track takes `bank` as its own memory cues, and flash keeps them.
+    #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
+    fn keep_memory(&mut self, i: usize, bank: MemoryCueBank) {
+        self.memory_own[i] = Some(bank);
+        self.queue_hot_cues(CueSave::Memory(bank));
+        self.memory_unsent[i] = true;
+    }
+
+    /// MEMORY on the Hot Cues page: stores where CUE returns to, or the running loop, as
+    /// a memory cue of the deck's track. The deck does not move. False when there is no
+    /// track or no room.
+    #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
+    pub(crate) fn memory_store(&mut self, deck: DeckId) -> bool {
+        let i = index(deck);
+        let cue = match self.loop_ms[i] {
+            Some((start_ms, end_ms)) => MemoryCue {
+                start_ms,
+                end_ms: Some(end_ms),
+            },
+            None => MemoryCue {
+                start_ms: self.deck.deck(deck).cue_point_ms,
+                end_ms: None,
+            },
+        };
+        let Some(mut bank) = self.memory_bank(i) else {
+            return false;
+        };
+        if bank.put(cue).is_err() {
+            return false;
+        }
+        self.keep_memory(i, bank);
+        true
+    }
+
+    /// DELETE and a memory cue tapped: the deck's track loses memory cue `n`.
+    #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
+    pub(crate) fn memory_delete(&mut self, deck: DeckId, n: usize) -> bool {
+        let i = index(deck);
+        let Some((start_ms, _)) = self.memory_cue(i, n) else {
+            return false;
+        };
+        let Some(mut bank) = self.memory_bank(i) else {
+            return false;
+        };
+        if !bank.delete(start_ms) {
+            return false;
+        }
+        self.keep_memory(i, bank);
+        true
+    }
+
+    /// RESET: the deck's track drops its own memory cues, and the export's show again.
+    #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
+    pub(crate) fn memory_reset(&mut self, deck: DeckId) -> bool {
+        let i = index(deck);
+        let Some(id) = self.own_memory(i).map(MemoryCueBank::track_id) else {
+            return false;
+        };
+        self.memory_own[i] = None;
+        self.queue_hot_cues(CueSave::MemoryReset(id));
+        self.memory_unsent[i] = true;
+        true
+    }
+
+    /// Hands the screen each deck's own memory cues, or none for the export's, with the
+    /// track they belong to, after a load or an edit. USB client task, outside the audio
+    /// fill: it allocates.
+    pub(crate) fn publish_memory_lists(&mut self) {
+        for i in 0..2 {
+            if !core::mem::take(&mut self.memory_unsent[i]) {
+                continue;
+            }
+            if self.source[i].is_none() {
+                continue;
+            }
+            crate::deck_view::publish_memory(
+                i,
+                crate::deck_view::MemoryList {
+                    serial: self.serial[i],
+                    own: self.own_memory(i).copied(),
+                },
+            );
+        }
     }
 
     /// Whether each deck's pads are in SAMPLER mode.
@@ -869,7 +1009,7 @@ impl Engine {
                 DeckEffect::JogNudge { deck, ticks } => self.nudge[index(deck)].add(ticks),
                 // The render graph reads the FX from the deck state per block.
                 DeckEffect::ApplyBeatFx { .. } | DeckEffect::ApplyPadFx { .. } => {}
-                DeckEffect::PersistHotCues { bank, .. } => self.queue_hot_cues(bank),
+                DeckEffect::PersistHotCues { bank, .. } => self.queue_hot_cues(CueSave::Hot(bank)),
                 DeckEffect::ScratchJog { deck, ticks, epoch } => {
                     if epoch == self.deck.deck(deck).scratch_epoch {
                         let i = index(deck);
@@ -927,14 +1067,14 @@ impl Engine {
     }
 
     /// Keeps `bank` for the flash journal: it replaces the track's waiting
-    /// bank, or joins the queue, dropping the oldest (and counting it lost)
-    /// when the queue is full.
-    fn queue_hot_cues(&mut self, bank: HotCueBank) {
+    /// bank of its kind, or joins the queue, dropping the oldest (and counting it
+    /// lost) when the queue is full.
+    fn queue_hot_cues(&mut self, bank: CueSave) {
         let queue = &mut self.hot_cue_saves;
         if let Some(waiting) = queue
             .iter_mut()
             .flatten()
-            .find(|waiting| waiting.track_id() == bank.track_id())
+            .find(|waiting| waiting.replaced_by(&bank))
         {
             *waiting = bank;
             return;
@@ -951,12 +1091,12 @@ impl Engine {
 
     /// Puts back a bank flash did not take, at the head of the queue: it is the oldest.
     /// A newer bank of its track already waiting replaces it; a full queue drops it.
-    fn requeue_hot_cues(&mut self, bank: HotCueBank) {
+    fn requeue_hot_cues(&mut self, bank: CueSave) {
         let queue = &mut self.hot_cue_saves;
         if queue
             .iter()
             .flatten()
-            .any(|waiting| waiting.track_id() == bank.track_id())
+            .any(|waiting| bank.replaced_by(waiting))
         {
             return;
         }
@@ -1002,14 +1142,48 @@ impl Engine {
         crate::deck_view::HOT_CUES_LOST.store(self.hot_cues_lost, Ordering::Relaxed);
     }
 
-    /// The newest bank of `id` that flash may not hold yet.
-    fn unsaved_hot_cues(&self, id: MediaTrackId) -> Option<HotCueBank> {
+    /// The banks flash may not hold yet: the queue, then the one in flight, which is
+    /// older than a bank of its own kind and track in the queue. By reference: a load
+    /// looks through them inside the audio fill, whose stack is small.
+    fn unsaved(&self) -> impl Iterator<Item = &CueSave> {
         self.hot_cue_saves
             .iter()
             .flatten()
-            .copied()
-            .chain(self.hot_cue_in_flight.map(|(bank, _)| bank))
-            .find(|bank| bank.track_id() == id)
+            .chain(self.hot_cue_in_flight.as_ref().map(|(bank, _)| bank))
+    }
+
+    /// The newest bank of `id` that flash may not hold yet.
+    fn unsaved_hot_cues(&self, id: MediaTrackId) -> Option<HotCueBank> {
+        for save in self.unsaved() {
+            if let CueSave::Hot(bank) = save
+                && bank.track_id() == id
+            {
+                return Some(*bank);
+            }
+        }
+        None
+    }
+
+    /// Deck `i`'s track `id` takes its own memory cues: the newest still waiting for
+    /// flash, else `persisted` from flash, else none. Out of line, so the bank's copies
+    /// stay out of the load's frame in the audio fill.
+    #[inline(never)]
+    fn take_own_memory(&mut self, i: usize, id: MediaTrackId, persisted: Option<&MemoryCueBank>) {
+        let mut own = persisted.filter(|bank| bank.track_id() == id);
+        for save in self.unsaved() {
+            match save {
+                CueSave::Memory(bank) if bank.track_id() == id => {
+                    own = Some(bank);
+                    break;
+                }
+                CueSave::MemoryReset(reset) if *reset == id => {
+                    own = None;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        self.memory_own[i] = own.copied();
     }
 
     /// Each deck's Hot Cue pads that hold a cue, as bits.
@@ -1250,9 +1424,18 @@ impl Engine {
             if !committed {
                 self.deck.unload_track(deck);
             }
+            // Own memory cues still waiting for flash are newer than what flash holds.
+            self.track_id[i] = committed.then_some(id);
+            self.serial[i] = result.serial;
+            if committed {
+                self.take_own_memory(i, id, result.persisted_memory.as_ref());
+            } else {
+                self.memory_own[i] = None;
+            }
             self.loaded[i] = committed;
             self.faulted[i] = false;
             self.source[i] = committed.then_some(result.request);
+            self.memory_unsent[i] = committed;
             self.load_generation[i] = self.load_generation[i].wrapping_add(1);
             self.revision[i] = self.revision[i].wrapping_add(1);
             self.playing[i] = false;

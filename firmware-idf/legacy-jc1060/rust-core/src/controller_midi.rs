@@ -463,6 +463,12 @@ pub extern "C" fn ruzina_legacy_midi_refresh() {
     });
 }
 
+/// The deck a touch names: 0 deck 1, else deck 2.
+#[cfg(all(feature = "idf-deck-engine", feature = "slint-ui"))]
+const fn deck_id(deck: usize) -> DeckId {
+    if deck == 0 { DeckId::One } else { DeckId::Two }
+}
+
 /// The mix's turn on the USB client task. Kept out of line, as the mix's frame (about
 /// 2.3 KiB) was before the channel meters, so the export's own frame stays small.
 #[cfg(feature = "idf-deck-engine")]
@@ -497,6 +503,19 @@ fn refresh_mix() {
                     }
                     continue;
                 }
+                // The MEMORY list edits the track's memory cues; flash keeps them.
+                crate::deck_view::TouchControl::MemoryStore => {
+                    mix.engine().memory_store(deck_id(deck));
+                    continue;
+                }
+                crate::deck_view::TouchControl::MemoryDelete(n) => {
+                    mix.engine().memory_delete(deck_id(deck), usize::from(n));
+                    continue;
+                }
+                crate::deck_view::TouchControl::MemoryReset => {
+                    mix.engine().memory_reset(deck_id(deck));
+                    continue;
+                }
                 _ => {}
             }
             let fx = mix.engine().fx_view();
@@ -514,6 +533,7 @@ fn refresh_mix() {
         mix.engine().flush_hot_cues();
         mix.engine().take_grids();
         mix.engine().publish_marks();
+        mix.engine().publish_memory_lists();
         #[cfg(feature = "slint-ui")]
         crate::deck_view::publish_stats(mix.stats());
         #[cfg(not(test))]
@@ -656,7 +676,10 @@ pub(crate) fn touch_events(
         // (`refresh_mix`).
         TouchControl::LibraryPlaylists
         | TouchControl::LibraryStick(_)
-        | TouchControl::Seek { .. } => {}
+        | TouchControl::Seek { .. }
+        | TouchControl::MemoryStore
+        | TouchControl::MemoryDelete(_)
+        | TouchControl::MemoryReset => {}
         // The pad in Hot Cue mode, whatever mode the controller's pads are in.
         TouchControl::HotCue { pad, delete, down } => events.push(
             on,

@@ -143,6 +143,16 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
     assert!(queue.push(0, TouchControl::Memory(15)));
     assert_eq!(queue.pop(), Some((1, TouchControl::Memory(0))));
     assert_eq!(queue.pop(), Some((0, TouchControl::Memory(15))));
+    // The MEMORY list's edits ride the same bit, with their kind beside it.
+    for control in [
+        TouchControl::MemoryStore,
+        TouchControl::MemoryDelete(0),
+        TouchControl::MemoryDelete(15),
+        TouchControl::MemoryReset,
+    ] {
+        assert!(queue.push(1, control));
+        assert_eq!(queue.pop(), Some((1, control)));
+    }
     assert!(queue.push(0, TouchControl::LibraryStick(1)));
     assert!(queue.push(0, TouchControl::LibraryStick(0)));
     assert_eq!(queue.pop(), Some((0, TouchControl::LibraryStick(1))));
@@ -749,6 +759,29 @@ fn a_cover_shows_for_its_own_track_and_waits_for_one_not_shown_yet() {
     assert_eq!(shown(pending.for_track(Some(7), cover(8))), None);
     assert_eq!(shown(pending.for_track(Some(7), cover(9))), None);
     assert_eq!(shown(pending.for_track(Some(9), None)), Some(9));
+}
+
+#[test]
+fn a_memory_list_that_comes_before_its_track_waits_for_it() {
+    let list = |serial| {
+        Some(Box::new(MemoryList {
+            serial,
+            own: Some(ruzina_hot_cues::memory::MemoryCueBank::empty(
+                ruzina_core::MediaTrackId([serial as u8; 16]),
+            )),
+        }))
+    };
+    let shown = |list: Option<Box<MemoryList>>| list.map(|list| list.serial);
+    let mut pending = Pending::<MemoryList>::default();
+    // The engine took the load and published its list before the screen took the track:
+    // the list waits, and shows with its track.
+    assert_eq!(shown(pending.for_track(Some(4), list(5))), None);
+    assert_eq!(shown(pending.for_track(Some(4), None)), None);
+    assert_eq!(shown(pending.for_track(Some(5), None)), Some(5));
+    // An edit's list for the track shown shows at once; one for an older track goes.
+    assert_eq!(shown(pending.for_track(Some(5), list(5))), Some(5));
+    assert_eq!(shown(pending.for_track(Some(6), list(5))), None);
+    assert_eq!(shown(pending.for_track(Some(6), None)), None);
 }
 
 #[test]
