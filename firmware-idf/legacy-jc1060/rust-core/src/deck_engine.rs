@@ -1141,31 +1141,47 @@ impl Engine {
     }
 
     /// The banks flash may not hold yet: the queue, then the one in flight, which is
-    /// older than a bank of its own kind and track in the queue.
-    fn unsaved(&self) -> impl Iterator<Item = CueSave> + '_ {
+    /// older than a bank of its own kind and track in the queue. By reference: a load
+    /// looks through them inside the audio fill, whose stack is small.
+    fn unsaved(&self) -> impl Iterator<Item = &CueSave> {
         self.hot_cue_saves
             .iter()
             .flatten()
-            .copied()
-            .chain(self.hot_cue_in_flight.map(|(bank, _)| bank))
+            .chain(self.hot_cue_in_flight.as_ref().map(|(bank, _)| bank))
     }
 
     /// The newest bank of `id` that flash may not hold yet.
     fn unsaved_hot_cues(&self, id: MediaTrackId) -> Option<HotCueBank> {
-        self.unsaved().find_map(|save| match save {
-            CueSave::Hot(bank) if bank.track_id() == id => Some(bank),
-            _ => None,
-        })
+        for save in self.unsaved() {
+            if let CueSave::Hot(bank) = save
+                && bank.track_id() == id
+            {
+                return Some(*bank);
+            }
+        }
+        None
     }
 
-    /// The newest word on `id`'s own memory cues that flash may not hold yet:
-    /// `Some(None)` when they were reset.
-    fn unsaved_memory(&self, id: MediaTrackId) -> Option<Option<MemoryCueBank>> {
-        self.unsaved().find_map(|save| match save {
-            CueSave::Memory(bank) if bank.track_id() == id => Some(Some(bank)),
-            CueSave::MemoryReset(reset) if reset == id => Some(None),
-            _ => None,
-        })
+    /// Deck `i`'s track `id` takes its own memory cues: the newest still waiting for
+    /// flash, else `persisted` from flash, else none. Out of line, so the bank's copies
+    /// stay out of the load's frame in the audio fill.
+    #[inline(never)]
+    fn take_own_memory(&mut self, i: usize, id: MediaTrackId, persisted: Option<&MemoryCueBank>) {
+        let mut own = persisted.filter(|bank| bank.track_id() == id);
+        for save in self.unsaved() {
+            match save {
+                CueSave::Memory(bank) if bank.track_id() == id => {
+                    own = Some(bank);
+                    break;
+                }
+                CueSave::MemoryReset(reset) if *reset == id => {
+                    own = None;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        self.memory_own[i] = own.copied();
     }
 
     /// Each deck's Hot Cue pads that hold a cue, as bits.
@@ -1408,12 +1424,11 @@ impl Engine {
             }
             // Own memory cues still waiting for flash are newer than what flash holds.
             self.track_id[i] = committed.then_some(id);
-            self.memory_own[i] = if committed {
-                self.unsaved_memory(id)
-                    .unwrap_or(result.persisted_memory.filter(|bank| bank.track_id() == id))
+            if committed {
+                self.take_own_memory(i, id, result.persisted_memory.as_ref());
             } else {
-                None
-            };
+                self.memory_own[i] = None;
+            }
             self.loaded[i] = committed;
             self.faulted[i] = false;
             self.source[i] = committed.then_some(result.request);
