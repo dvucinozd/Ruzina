@@ -30,12 +30,7 @@ struct Reader {
 }
 impl Reader {
     fn new(channels: u16, rate: u32, total: u64, region: Option<(u64, u64)>, origin: u64) -> Self {
-        let format = WavPcm16Format {
-            channels,
-            sample_rate_hz: rate,
-            byte_rate: rate * u32::from(channels) * 2,
-            block_align: channels * 2,
-        };
+        let format = WavPcm16Format::pcm16(channels, rate);
         let descriptor =
             WavPcm16SourceDescriptor::new(format, 44, total * u64::from(format.block_align))
                 .unwrap();

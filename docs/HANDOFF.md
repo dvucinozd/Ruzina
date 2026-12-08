@@ -567,6 +567,10 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   Remote's SETUP; split puts the master in mono left and the cue in mono right, the MIX
   knob idle, LEVEL still applying. On s287 the owner found it all working with headphones
   on the FLX4; 0/0 underruns.
+- **WAV and AIFF (2026-12-08):** [24- and 32-bit WAV, AIFF and 96 kHz](reviews/2026-12-08-wav24-aiff.md),
+  branch `ogranak/wav24-aiff`. WAV at 16, 24 or 32 bits or float, EXTENSIBLE, AIFF and
+  AIFC; 88.2 and 96 kHz halved by the donor's half-band filter. On s286 the owner played
+  four generated test tracks: "sve radi", 0/0 underruns.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
