@@ -1536,23 +1536,49 @@ pub(crate) struct Cover {
     pub(crate) pixels: Vec<u16>,
 }
 
-/// The cover the screen waits for: one that came for the track shown is shown, one for a
-/// track not taken yet waits for it, and one for an older track is dropped.
-#[derive(Default)]
-pub(crate) struct PendingCover(Option<Box<Cover>>);
+/// What names the track it belongs to by its view's serial.
+pub(crate) trait ForTrack {
+    fn serial(&self) -> u32;
+}
 
-impl PendingCover {
-    /// The cover to show now for the track shown (`shown`, its serial), given the cover
-    /// just taken, if any.
+impl ForTrack for Cover {
+    fn serial(&self) -> u32 {
+        self.serial
+    }
+}
+
+impl ForTrack for MemoryList {
+    fn serial(&self) -> u32 {
+        self.serial
+    }
+}
+
+/// What the screen waits for, a cover or a memory list: one that came for the track shown
+/// is shown, one for a track not taken yet waits for it (the engine may publish a load's
+/// list before the screen takes its track), and one for an older track is dropped.
+pub(crate) struct Pending<T>(Option<Box<T>>);
+
+impl<T> Default for Pending<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+/// The cover the screen waits for.
+pub(crate) type PendingCover = Pending<Cover>;
+
+impl<T: ForTrack> Pending<T> {
+    /// What to show now for the track shown (`shown`, its serial), given what was just
+    /// taken, if anything.
     pub(crate) fn for_track(
         &mut self,
         shown: Option<u32>,
-        taken: Option<Box<Cover>>,
-    ) -> Option<Box<Cover>> {
+        taken: Option<Box<T>>,
+    ) -> Option<Box<T>> {
         if taken.is_some() {
             self.0 = taken;
         }
-        let waiting = self.0.as_ref()?.serial;
+        let waiting = self.0.as_ref()?.serial();
         match shown {
             Some(shown) if waiting == shown => self.0.take(),
             Some(shown) if waiting < shown => {
@@ -1736,9 +1762,8 @@ static GRIDS: [Mailbox<Grid>; 2] = [Mailbox::new(), Mailbox::new()];
 /// marks them in place of the export's.
 #[cfg_attr(not(feature = "slint-ui"), allow(dead_code))]
 pub(crate) struct MemoryList {
-    /// The track's catalog index and stick, which the screen's track must match.
-    pub(crate) index: u32,
-    pub(crate) stick: usize,
+    /// The serial of the track's view, which the screen's track must have.
+    pub(crate) serial: u32,
     /// `None` while the export's memory cues stand.
     pub(crate) own: Option<ruzina_hot_cues::memory::MemoryCueBank>,
 }

@@ -2492,6 +2492,8 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     // Per deck: its track's own memory cues, from the engine; `None` while the export's
     // stand.
     let mut own_memory: [Option<alloc::vec::Vec<AnalysisMemoryCue>>; 2] = [None, None];
+    // A memory list that came before its track (`Pending`).
+    let mut pending_memory: [deck_view::Pending<deck_view::MemoryList>; 2] = Default::default();
     // A cover decoded after its track came, waiting for that track (`PendingCover`).
     let mut pending_covers: [deck_view::PendingCover; 2] = Default::default();
     let mut shown_texts: [Option<DeckTexts>; 2] = [None, None];
@@ -2665,26 +2667,29 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 deck_view::show_track(deck, None);
                 lane_at[deck] = None;
             }
-            // The track's own memory cues, after a load or an edit; a list for a track
-            // the screen no longer shows is dropped.
-            if let Some(list) = deck_view::take_memory(deck) {
-                let track = tracks[deck].as_deref();
-                if track.is_some_and(|track| {
-                    track.index == list.index && usize::from(track.stick) == list.stick
-                }) {
-                    own_memory[deck] = list.own.map(|bank| {
-                        bank.cues()
-                            .iter()
-                            .map(|cue| AnalysisMemoryCue {
-                                start_ms: cue.start_ms,
-                                end_ms: cue.end_ms,
-                            })
-                            .collect()
-                    });
-                    show_memory(&ui, deck, track, own_memory[deck].as_deref());
-                    lane_at[deck] = None;
-                    mini_at[deck] = None;
-                }
+            // The track's own memory cues, after a load or an edit: a list that came before
+            // its track waits for it, one for an older track is dropped.
+            if let Some(list) = pending_memory[deck].for_track(
+                tracks[deck].as_ref().map(|track| track.serial),
+                deck_view::take_memory(deck),
+            ) {
+                own_memory[deck] = list.own.map(|bank| {
+                    bank.cues()
+                        .iter()
+                        .map(|cue| AnalysisMemoryCue {
+                            start_ms: cue.start_ms,
+                            end_ms: cue.end_ms,
+                        })
+                        .collect()
+                });
+                show_memory(
+                    &ui,
+                    deck,
+                    tracks[deck].as_deref(),
+                    own_memory[deck].as_deref(),
+                );
+                lane_at[deck] = None;
+                mini_at[deck] = None;
             }
             // Its cover, decoded after it came.
             if let Some(cover) = pending_covers[deck].for_track(

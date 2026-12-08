@@ -980,15 +980,7 @@ pub(super) fn run() -> i32 {
                 } else {
                     (None, None)
                 };
-                pending_results[deck] = Some(LoadResult {
-                    request,
-                    ready,
-                    track_id,
-                    bpm_x100,
-                    source_cues: load.cues.unwrap_or(HotCueBank::empty(id)),
-                    persisted_cues,
-                    persisted_memory,
-                });
+                let source_cues = load.cues.unwrap_or(HotCueBank::empty(id));
                 let serial = crate::deck_view::publish_track(
                     deck,
                     Box::new(if ready {
@@ -997,6 +989,16 @@ pub(super) fn run() -> i32 {
                         LoadedTrack::none()
                     }),
                 );
+                pending_results[deck] = Some(LoadResult {
+                    request,
+                    ready,
+                    track_id,
+                    bpm_x100,
+                    source_cues,
+                    persisted_cues,
+                    persisted_memory,
+                    serial,
+                });
                 #[cfg(feature = "idf-slint-ui")]
                 {
                     covers_owed[deck] = ready.then_some((request, serial));
@@ -1079,6 +1081,7 @@ fn failed_load(request: LoadRequest) -> LoadResult {
         source_cues: HotCueBank::empty(ruzina_core::MediaTrackId([0; 16])),
         persisted_cues: None,
         persisted_memory: None,
+        serial: 0,
     }
 }
 

@@ -209,6 +209,8 @@ pub(crate) struct Engine {
     /// lands inside the audio fill, which must not allocate, so they go out on the USB
     /// task's next turn (`publish_memory_lists`).
     memory_unsent: [bool; 2],
+    /// The screen's serial of the loaded track's view, which its memory list names.
+    serial: [u32; 2],
     /// Banks the flash journal has not taken yet, one per track, oldest first.
     /// Flash waits until no deck plays, which a long mix can put off.
     hot_cue_saves: [Option<CueSave>; HOT_CUE_SAVES_QUEUED],
@@ -262,6 +264,7 @@ impl Engine {
             track_id: [None; 2],
             memory_own: [None; 2],
             memory_unsent: [false; 2],
+            serial: [0; 2],
             hot_cue_saves: [None; HOT_CUE_SAVES_QUEUED],
             hot_cue_in_flight: None,
             hot_cues_lost: 0,
@@ -686,14 +689,13 @@ impl Engine {
             if !core::mem::take(&mut self.memory_unsent[i]) {
                 continue;
             }
-            let Some(source) = self.source[i] else {
+            if self.source[i].is_none() {
                 continue;
-            };
+            }
             crate::deck_view::publish_memory(
                 i,
                 crate::deck_view::MemoryList {
-                    index: source.index,
-                    stick: source.source,
+                    serial: self.serial[i],
                     own: self.own_memory(i).copied(),
                 },
             );
@@ -1424,6 +1426,7 @@ impl Engine {
             }
             // Own memory cues still waiting for flash are newer than what flash holds.
             self.track_id[i] = committed.then_some(id);
+            self.serial[i] = result.serial;
             if committed {
                 self.take_own_memory(i, id, result.persisted_memory.as_ref());
             } else {

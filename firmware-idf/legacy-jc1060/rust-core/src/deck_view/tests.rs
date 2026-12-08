@@ -762,6 +762,29 @@ fn a_cover_shows_for_its_own_track_and_waits_for_one_not_shown_yet() {
 }
 
 #[test]
+fn a_memory_list_that_comes_before_its_track_waits_for_it() {
+    let list = |serial| {
+        Some(Box::new(MemoryList {
+            serial,
+            own: Some(ruzina_hot_cues::memory::MemoryCueBank::empty(
+                ruzina_core::MediaTrackId([serial as u8; 16]),
+            )),
+        }))
+    };
+    let shown = |list: Option<Box<MemoryList>>| list.map(|list| list.serial);
+    let mut pending = Pending::<MemoryList>::default();
+    // The engine took the load and published its list before the screen took the track:
+    // the list waits, and shows with its track.
+    assert_eq!(shown(pending.for_track(Some(4), list(5))), None);
+    assert_eq!(shown(pending.for_track(Some(4), None)), None);
+    assert_eq!(shown(pending.for_track(Some(5), None)), Some(5));
+    // An edit's list for the track shown shows at once; one for an older track goes.
+    assert_eq!(shown(pending.for_track(Some(5), list(5))), Some(5));
+    assert_eq!(shown(pending.for_track(Some(6), list(5))), None);
+    assert_eq!(shown(pending.for_track(Some(6), None)), None);
+}
+
+#[test]
 fn each_published_track_counts_up_its_deck_serial() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let first = publish_track(0, Box::new(LoadedTrack::none()));
