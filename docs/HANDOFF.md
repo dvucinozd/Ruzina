@@ -579,7 +579,8 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
 - **Hi-res FLAC (2026-12-08):** [88.2 and 96 kHz FLAC](reviews/2026-12-08-flac-hires.md),
   branch `ogranak/flac-hires`. FLAC from 64 to 128 kHz goes through the same half-band
   filter as WAV and AIFF; positions and seeks count halved frames, and a short loop is
-  cached only once the filter has settled. Host-tested only so far.
+  cached only once the filter has settled. On s288 (all of main `2993aac`) the owner
+  played a 96 kHz FLAC test track on both decks: "sve radi", 0/0 underruns.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
