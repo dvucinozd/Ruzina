@@ -33,12 +33,7 @@ impl<'a> Driver<'a> {
         let stream = if codec == AudioCodec::WavPcm16 {
             SourceDecoder::wav(
                 WavPcm16SourceDescriptor::new(
-                    WavPcm16Format {
-                        channels: 2,
-                        sample_rate_hz: 48000,
-                        byte_rate: 192000,
-                        block_align: 4,
-                    },
+                    WavPcm16Format::pcm16(2, 48000),
                     44,
                     (file.len() - 44) as u64,
                 )
@@ -503,17 +498,7 @@ fn decoder_storage_and_input_are_fixed_and_reusable_across_formats() {
     }
     assert!(matches!(
         SourceDescriptor::from(
-            WavPcm16SourceDescriptor::new(
-                WavPcm16Format {
-                    channels: 2,
-                    sample_rate_hz: 48000,
-                    byte_rate: 192000,
-                    block_align: 4
-                },
-                44,
-                48000
-            )
-            .unwrap()
+            WavPcm16SourceDescriptor::new(WavPcm16Format::pcm16(2, 48000), 44, 48000).unwrap()
         ),
         SourceDescriptor::Wav(_)
     ));

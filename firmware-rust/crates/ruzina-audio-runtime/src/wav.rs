@@ -1,8 +1,29 @@
+//! PCM sources: RIFF/WAVE (16-, 24- and 32-bit integer, 32-bit float, also
+//! WAVE_FORMAT_EXTENSIBLE) and AIFF/AIFC (16-, 24- and 32-bit, big-endian
+//! `NONE` or little-endian `sowt`). Every source decodes to 16-bit stereo.
+//! A source above 64 kHz (up to 128 kHz) is halved by a half-band filter,
+//! so the deck sees 44.1 or 48 kHz; one decoded frame is then two file
+//! frames, and every frame number, byte offset and rate past this module
+//! (`frame_bytes`, `rate_hz`) counts decoded frames.
+//! The `Pcm16` names are kept from when only 16-bit WAV was read.
 use ruzina_audio_dsp::PcmFrame;
 
 pub const RIFF_HEADER_BYTES: usize = 12;
 pub const CHUNK_HEADER_BYTES: usize = 8;
+/// The shortest `fmt ` chunk; WAVE_FORMAT_EXTENSIBLE needs `WAVE_FORMAT_BYTES`.
 pub const PCM_FORMAT_BYTES: usize = 16;
+/// Enough of a `fmt ` chunk for the sub-format of WAVE_FORMAT_EXTENSIBLE.
+pub const WAVE_FORMAT_BYTES: usize = 26;
+/// AIFF `COMM`: 18 bytes, AIFC adds the 4-byte compression type.
+pub const AIFF_COMM_BYTES: usize = 18;
+pub const AIFC_COMM_BYTES: usize = 22;
+/// `SSND` starts with a 4-byte offset and a 4-byte block size.
+pub const AIFF_SSND_HEADER_BYTES: usize = 8;
+/// The highest file rate read: 88.2 and 96 kHz are halved once. A second
+/// stage for 176.4 and 192 kHz would not fit the decoder's size budget.
+pub const MAX_SAMPLE_RATE_HZ: u32 = 128_000;
+const MAX_DECIMATION: u32 = 1;
+const MAX_FRAME_BYTES: usize = (2 * 4) << MAX_DECIMATION;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WavError {
@@ -14,10 +35,49 @@ pub enum WavError {
     UnsupportedAudioFormat(u16),
     UnsupportedChannels(u16),
     UnsupportedBitsPerSample(u16),
+    UnsupportedCompression([u8; 4]),
     InvalidSampleRate,
     InvalidBlockAlign { expected: u16, actual: u16 },
     InvalidByteRate { expected: u32, actual: u32 },
     DataMisaligned { data_bytes: u64, block_align: u16 },
+}
+
+/// How one sample is stored in the file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PcmSample {
+    S16Le,
+    S24Le,
+    S32Le,
+    F32Le,
+    S16Be,
+    S24Be,
+    S32Be,
+}
+
+impl PcmSample {
+    pub const fn bytes(self) -> u16 {
+        match self {
+            Self::S16Le | Self::S16Be => 2,
+            Self::S24Le | Self::S24Be => 3,
+            Self::S32Le | Self::F32Le | Self::S32Be => 4,
+        }
+    }
+
+    /// The sample in 16-bit units, keeping the bits below them as a fraction.
+    fn read(self, b: &[u8]) -> f32 {
+        match self {
+            Self::S16Le => f32::from(i16::from_le_bytes([b[0], b[1]])),
+            Self::S16Be => f32::from(i16::from_be_bytes([b[0], b[1]])),
+            Self::S24Le => (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 256.0,
+            Self::S24Be => (i32::from_be_bytes([b[0], b[1], b[2], 0]) >> 8) as f32 / 256.0,
+            Self::S32Le => i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 65_536.0,
+            Self::S32Be => i32::from_be_bytes([b[0], b[1], b[2], b[3]]) as f32 / 65_536.0,
+            Self::F32Le => {
+                let x = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                if x.is_finite() { x * 32_768.0 } else { 0.0 }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,19 +99,87 @@ impl WavChunkHeader {
     pub fn is_data(self) -> bool {
         self.id == *b"data"
     }
+
+    pub fn is_aiff_common(self) -> bool {
+        self.id == *b"COMM"
+    }
+
+    pub fn is_aiff_sound(self) -> bool {
+        self.id == *b"SSND"
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WavPcm16Format {
     pub channels: u16,
+    /// The file's rate; `rate_hz` is the decoded one.
     pub sample_rate_hz: u32,
     pub byte_rate: u32,
+    /// Bytes of one file frame; `frame_bytes` is one decoded frame.
     pub block_align: u16,
+    pub sample: PcmSample,
 }
 
 impl WavPcm16Format {
+    /// A 16-bit little-endian WAV format.
+    pub const fn pcm16(channels: u16, sample_rate_hz: u32) -> Self {
+        Self::new(channels, sample_rate_hz, PcmSample::S16Le)
+    }
+
+    pub const fn new(channels: u16, sample_rate_hz: u32, sample: PcmSample) -> Self {
+        let block_align = channels.saturating_mul(sample.bytes());
+        Self {
+            channels,
+            sample_rate_hz,
+            byte_rate: sample_rate_hz.saturating_mul(block_align as u32),
+            block_align,
+            sample,
+        }
+    }
+
+    /// How many times the file rate is halved: none up to 64 kHz.
+    pub const fn decimation(self) -> u32 {
+        if self.sample_rate_hz <= 64_000 { 0 } else { 1 }
+    }
+
+    /// Bytes of one decoded frame.
     pub const fn frame_bytes(self) -> usize {
-        self.block_align as usize
+        (self.block_align as usize) << self.decimation()
+    }
+
+    /// The decoded rate.
+    pub const fn rate_hz(self) -> u32 {
+        self.sample_rate_hz >> self.decimation()
+    }
+
+    fn validate(self) -> Result<(), WavError> {
+        if self.channels != 1 && self.channels != 2 {
+            return Err(WavError::UnsupportedChannels(self.channels));
+        }
+        if self.sample_rate_hz == 0 || self.sample_rate_hz > MAX_SAMPLE_RATE_HZ {
+            return Err(WavError::InvalidSampleRate);
+        }
+        let expected_block_align = self.channels * self.sample.bytes();
+        if self.block_align != expected_block_align {
+            return Err(WavError::InvalidBlockAlign {
+                expected: expected_block_align,
+                actual: self.block_align,
+            });
+        }
+        let expected_byte_rate = self
+            .sample_rate_hz
+            .checked_mul(u32::from(self.block_align))
+            .ok_or(WavError::InvalidByteRate {
+                expected: u32::MAX,
+                actual: self.byte_rate,
+            })?;
+        if self.byte_rate != expected_byte_rate {
+            return Err(WavError::InvalidByteRate {
+                expected: expected_byte_rate,
+                actual: self.byte_rate,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -59,6 +187,7 @@ impl WavPcm16Format {
 pub struct WavPcm16SourceDescriptor {
     pub format: WavPcm16Format,
     pub data_offset: u64,
+    /// Whole decoded frames only: a partial frame at the end is left out.
     pub data_bytes: u64,
 }
 
@@ -68,7 +197,8 @@ impl WavPcm16SourceDescriptor {
         data_offset: u64,
         data_bytes: u64,
     ) -> Result<Self, WavError> {
-        let _ = WavPcm16Decoder::new(format, data_bytes)?;
+        format.validate()?;
+        let data_bytes = data_bytes - data_bytes % format.frame_bytes() as u64;
         Ok(Self {
             format,
             data_offset,
@@ -76,8 +206,9 @@ impl WavPcm16SourceDescriptor {
         })
     }
 
+    /// Decoded frames.
     pub const fn frame_count(self) -> u64 {
-        self.data_bytes / self.format.block_align as u64
+        self.data_bytes / self.format.frame_bytes() as u64
     }
 }
 
@@ -94,6 +225,25 @@ pub fn parse_riff_header(input: &[u8]) -> Result<u32, WavError> {
     Ok(u32::from_le_bytes([input[4], input[5], input[6], input[7]]))
 }
 
+/// `FORM` header of an AIFF or AIFC file: its size and whether it is AIFC.
+pub fn parse_aiff_header(input: &[u8]) -> Result<(u32, bool), WavError> {
+    if input.len() < RIFF_HEADER_BYTES {
+        return Err(WavError::TruncatedRiffHeader);
+    }
+    if &input[0..4] != b"FORM" {
+        return Err(WavError::InvalidRiffMagic);
+    }
+    let aifc = match &input[8..12] {
+        b"AIFF" => false,
+        b"AIFC" => true,
+        _ => return Err(WavError::InvalidWaveMagic),
+    };
+    Ok((
+        u32::from_be_bytes([input[4], input[5], input[6], input[7]]),
+        aifc,
+    ))
+}
+
 pub fn parse_chunk_header(input: &[u8]) -> Result<WavChunkHeader, WavError> {
     if input.len() < CHUNK_HEADER_BYTES {
         return Err(WavError::TruncatedChunkHeader);
@@ -104,61 +254,106 @@ pub fn parse_chunk_header(input: &[u8]) -> Result<WavChunkHeader, WavError> {
     })
 }
 
+/// An AIFF chunk header: the same as RIFF, with a big-endian length.
+pub fn parse_aiff_chunk_header(input: &[u8]) -> Result<WavChunkHeader, WavError> {
+    if input.len() < CHUNK_HEADER_BYTES {
+        return Err(WavError::TruncatedChunkHeader);
+    }
+    Ok(WavChunkHeader {
+        id: [input[0], input[1], input[2], input[3]],
+        len: u32::from_be_bytes([input[4], input[5], input[6], input[7]]),
+    })
+}
+
+/// A WAVE `fmt ` chunk: `PCM_FORMAT_BYTES` at least, `WAVE_FORMAT_BYTES` for
+/// WAVE_FORMAT_EXTENSIBLE.
 pub fn parse_pcm16_format(input: &[u8]) -> Result<WavPcm16Format, WavError> {
     if input.len() < PCM_FORMAT_BYTES {
         return Err(WavError::TruncatedFormat);
     }
 
-    let audio_format = u16::from_le_bytes([input[0], input[1]]);
-    if audio_format != 1 {
-        return Err(WavError::UnsupportedAudioFormat(audio_format));
+    let mut audio_format = u16::from_le_bytes([input[0], input[1]]);
+    if audio_format == 0xfffe {
+        let sub = input.get(24..26).ok_or(WavError::TruncatedFormat)?;
+        audio_format = u16::from_le_bytes([sub[0], sub[1]]);
     }
+    let bits_per_sample = u16::from_le_bytes([input[14], input[15]]);
+    let sample = match (audio_format, bits_per_sample) {
+        (1, 16) => PcmSample::S16Le,
+        (1, 24) => PcmSample::S24Le,
+        (1, 32) => PcmSample::S32Le,
+        (3, 32) => PcmSample::F32Le,
+        (1 | 3, bits) => return Err(WavError::UnsupportedBitsPerSample(bits)),
+        (format, _) => return Err(WavError::UnsupportedAudioFormat(format)),
+    };
 
     let channels = u16::from_le_bytes([input[2], input[3]]);
     if channels != 1 && channels != 2 {
         return Err(WavError::UnsupportedChannels(channels));
     }
-
-    let sample_rate_hz = u32::from_le_bytes([input[4], input[5], input[6], input[7]]);
-    if sample_rate_hz == 0 {
-        return Err(WavError::InvalidSampleRate);
-    }
-
-    let byte_rate = u32::from_le_bytes([input[8], input[9], input[10], input[11]]);
-    let block_align = u16::from_le_bytes([input[12], input[13]]);
-    let bits_per_sample = u16::from_le_bytes([input[14], input[15]]);
-    if bits_per_sample != 16 {
-        return Err(WavError::UnsupportedBitsPerSample(bits_per_sample));
-    }
-
-    let expected_block_align = channels * 2;
-    if block_align != expected_block_align {
-        return Err(WavError::InvalidBlockAlign {
-            expected: expected_block_align,
-            actual: block_align,
-        });
-    }
-
-    let expected_byte_rate =
-        sample_rate_hz
-            .checked_mul(u32::from(block_align))
-            .ok_or(WavError::InvalidByteRate {
-                expected: u32::MAX,
-                actual: byte_rate,
-            })?;
-    if byte_rate != expected_byte_rate {
-        return Err(WavError::InvalidByteRate {
-            expected: expected_byte_rate,
-            actual: byte_rate,
-        });
-    }
-
-    Ok(WavPcm16Format {
+    let format = WavPcm16Format {
         channels,
-        sample_rate_hz,
-        byte_rate,
-        block_align,
-    })
+        sample_rate_hz: u32::from_le_bytes([input[4], input[5], input[6], input[7]]),
+        byte_rate: u32::from_le_bytes([input[8], input[9], input[10], input[11]]),
+        block_align: u16::from_le_bytes([input[12], input[13]]),
+        sample,
+    };
+    format.validate()?;
+    Ok(format)
+}
+
+/// An AIFF `COMM` chunk (`AIFC_COMM_BYTES` for AIFC). AIFF has no byte rate
+/// or block align of its own; both follow from the sample size.
+pub fn parse_aiff_common(input: &[u8], aifc: bool) -> Result<WavPcm16Format, WavError> {
+    let needed = if aifc {
+        AIFC_COMM_BYTES
+    } else {
+        AIFF_COMM_BYTES
+    };
+    if input.len() < needed {
+        return Err(WavError::TruncatedFormat);
+    }
+    let channels = u16::from_be_bytes([input[0], input[1]]);
+    if channels != 1 && channels != 2 {
+        return Err(WavError::UnsupportedChannels(channels));
+    }
+    let bits = u16::from_be_bytes([input[6], input[7]]);
+    let little = if aifc {
+        match &input[18..22] {
+            b"NONE" => false,
+            b"sowt" => true,
+            other => {
+                return Err(WavError::UnsupportedCompression([
+                    other[0], other[1], other[2], other[3],
+                ]));
+            }
+        }
+    } else {
+        false
+    };
+    let sample = match (bits.div_ceil(8), little) {
+        (2, false) => PcmSample::S16Be,
+        (3, false) => PcmSample::S24Be,
+        (4, false) => PcmSample::S32Be,
+        (2, true) => PcmSample::S16Le,
+        (3, true) => PcmSample::S24Le,
+        (4, true) => PcmSample::S32Le,
+        _ => return Err(WavError::UnsupportedBitsPerSample(bits)),
+    };
+    let rate = extended_rate(&input[8..18]).ok_or(WavError::InvalidSampleRate)?;
+    let format = WavPcm16Format::new(channels, rate, sample);
+    format.validate()?;
+    Ok(format)
+}
+
+/// The 80-bit IEEE extended sample rate of `COMM`, whole hertz only.
+fn extended_rate(b: &[u8]) -> Option<u32> {
+    let exponent = i32::from(u16::from_be_bytes([b[0] & 0x7f, b[1]])) - 16_383;
+    if b[0] & 0x80 != 0 || !(0..=31).contains(&exponent) {
+        return None;
+    }
+    let mantissa = u32::from_be_bytes([b[2], b[3], b[4], b[5]]);
+    Some(mantissa >> (31 - exponent))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -168,55 +363,106 @@ pub struct WavDecodeProgress {
     pub finished: bool,
 }
 
+/// Half-band low-pass for 2:1 decimation: 63 taps, Kaiser beta 8.5, unity
+/// DC gain (the donor's `tools/audio/gen_decim2_table.py`). Flat within
+/// 0.0005 dB up to 0.205 of the file rate (19.7 kHz at 96 kHz) and at least
+/// 85 dB down from 0.295 of it, so nothing aliases into the audio band.
+/// Only the centre and the odd taps are non-zero: h[1], h[3], ... h[31].
+const HALF_BAND_CENTRE: f32 = 5.000049e-01;
+const HALF_BAND_ODD: [f32; 16] = [
+    3.1707436e-01,
+    -1.0243911e-01,
+    5.771896e-02,
+    -3.7485015e-02,
+    2.5636517e-02,
+    -1.78089e-02,
+    1.2326608e-02,
+    -8.394517e-03,
+    5.5685835e-03,
+    -3.5643273e-03,
+    2.1784266e-03,
+    -1.2545136e-03,
+    6.6790654e-04,
+    -3.1868755e-04,
+    1.282521e-04,
+    -3.6987953e-05,
+];
+const HALF_BAND_HISTORY: usize = 64;
+/// The centre tap is this many frames behind the newest.
+const HALF_BAND_MIDDLE: usize = 2 * HALF_BAND_ODD.len() - 1;
+
+#[derive(Clone, Copy)]
+struct HalfBand {
+    history: [[f32; 2]; HALF_BAND_HISTORY],
+    newest: usize,
+    odd: bool,
+}
+
+impl HalfBand {
+    const SILENT: Self = Self {
+        history: [[0.0; 2]; HALF_BAND_HISTORY],
+        newest: 0,
+        odd: false,
+    };
+
+    /// Takes one frame; gives one back for every second.
+    fn push(&mut self, frame: [f32; 2]) -> Option<[f32; 2]> {
+        let mask = HALF_BAND_HISTORY - 1;
+        self.newest = (self.newest + 1) & mask;
+        self.history[self.newest] = frame;
+        self.odd = !self.odd;
+        if self.odd {
+            return None;
+        }
+        let centre = self.newest.wrapping_sub(HALF_BAND_MIDDLE) & mask;
+        let mut out = self.history[centre].map(|sample| sample * HALF_BAND_CENTRE);
+        for (k, tap) in HALF_BAND_ODD.iter().enumerate() {
+            let a = self.history[centre.wrapping_sub(2 * k + 1) & mask];
+            let b = self.history[(centre + 2 * k + 1) & mask];
+            out[0] += tap * (a[0] + b[0]);
+            out[1] += tap * (a[1] + b[1]);
+        }
+        Some(out)
+    }
+}
+
 pub struct WavPcm16Decoder {
     format: WavPcm16Format,
     remaining_data_bytes: u64,
-    carry: [u8; 4],
+    carry: [u8; MAX_FRAME_BYTES],
     carry_len: u8,
     decoded_frames: u64,
+    stages: [HalfBand; MAX_DECIMATION as usize],
 }
 
 impl WavPcm16Decoder {
     pub fn new(format: WavPcm16Format, data_bytes: u64) -> Result<Self, WavError> {
-        if format.channels != 1 && format.channels != 2 {
-            return Err(WavError::UnsupportedChannels(format.channels));
-        }
-        if format.sample_rate_hz == 0 {
-            return Err(WavError::InvalidSampleRate);
-        }
-        let expected_block_align = format.channels * 2;
-        if format.block_align != expected_block_align {
-            return Err(WavError::InvalidBlockAlign {
-                expected: expected_block_align,
-                actual: format.block_align,
-            });
-        }
-        let expected_byte_rate = format
-            .sample_rate_hz
-            .checked_mul(u32::from(format.block_align))
-            .ok_or(WavError::InvalidByteRate {
-                expected: u32::MAX,
-                actual: format.byte_rate,
-            })?;
-        if format.byte_rate != expected_byte_rate {
-            return Err(WavError::InvalidByteRate {
-                expected: expected_byte_rate,
-                actual: format.byte_rate,
-            });
-        }
-        if !data_bytes.is_multiple_of(u64::from(format.block_align)) {
-            return Err(WavError::DataMisaligned {
-                data_bytes,
-                block_align: format.block_align,
-            });
-        }
-        Ok(Self {
+        format.validate()?;
+        let mut decoder = Self {
             format,
-            remaining_data_bytes: data_bytes,
-            carry: [0; 4],
+            remaining_data_bytes: 0,
+            carry: [0; MAX_FRAME_BYTES],
             carry_len: 0,
             decoded_frames: 0,
-        })
+            stages: [HalfBand::SILENT; MAX_DECIMATION as usize],
+        };
+        decoder.restart(data_bytes)?;
+        Ok(decoder)
+    }
+
+    /// Reads `data_bytes` more from a new place, as after a loop's wrap. The
+    /// filter keeps its history, so the wrap is joined like any other frame.
+    pub fn restart(&mut self, data_bytes: u64) -> Result<(), WavError> {
+        let frame_bytes = self.format.frame_bytes();
+        if !data_bytes.is_multiple_of(frame_bytes as u64) {
+            return Err(WavError::DataMisaligned {
+                data_bytes,
+                block_align: frame_bytes as u16,
+            });
+        }
+        self.remaining_data_bytes = data_bytes;
+        self.carry_len = 0;
+        Ok(())
     }
 
     pub const fn format(&self) -> WavPcm16Format {
@@ -258,7 +504,8 @@ impl WavPcm16Decoder {
             consumed += take;
 
             if self.carry_len as usize == frame_bytes {
-                output[produced] = decode_frame(self.format, &self.carry[..frame_bytes]);
+                let carry = self.carry;
+                output[produced] = self.decode_frame(&carry[..frame_bytes]);
                 produced += 1;
                 self.carry_len = 0;
             } else {
@@ -272,7 +519,7 @@ impl WavPcm16Decoder {
         }
 
         while produced < output.len() && consumed + frame_bytes <= allowed {
-            output[produced] = decode_frame(self.format, &input[consumed..consumed + frame_bytes]);
+            output[produced] = self.decode_frame(&input[consumed..consumed + frame_bytes]);
             consumed += frame_bytes;
             produced += 1;
         }
@@ -294,22 +541,49 @@ impl WavPcm16Decoder {
             finished: self.is_finished(),
         }
     }
-}
 
-fn decode_frame(format: WavPcm16Format, bytes: &[u8]) -> PcmFrame {
-    let left = i16::from_le_bytes([bytes[0], bytes[1]]);
-    if format.channels == 1 {
-        PcmFrame { left, right: left }
-    } else {
+    /// One decoded frame from `frame_bytes`: one file frame, or two through
+    /// the half-band filter.
+    fn decode_frame(&mut self, bytes: &[u8]) -> PcmFrame {
+        let format = self.format;
+        let size = usize::from(format.sample.bytes());
+        let stages = &mut self.stages[..format.decimation() as usize];
+        let mut out = [0.0; 2];
+        for file_frame in bytes.chunks_exact(usize::from(format.block_align)) {
+            let left = format.sample.read(file_frame);
+            let right = if format.channels == 1 {
+                left
+            } else {
+                format.sample.read(&file_frame[size..])
+            };
+            let mut frame = Some([left, right]);
+            for stage in stages.iter_mut() {
+                frame = frame.and_then(|frame| stage.push(frame));
+            }
+            if let Some(frame) = frame {
+                out = frame;
+            }
+        }
         PcmFrame {
-            left,
-            right: i16::from_le_bytes([bytes[2], bytes[3]]),
+            left: to_i16(out[0]),
+            right: to_i16(out[1]),
         }
     }
 }
 
+/// Rounds to the nearest 16-bit sample; the saturating cast clamps.
+fn to_i16(sample: f32) -> i16 {
+    let rounded = if sample >= 0.0 {
+        sample + 0.5
+    } else {
+        sample - 0.5
+    };
+    rounded as i16
+}
+
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
 
     fn fmt(channels: u16) -> [u8; PCM_FORMAT_BYTES] {
@@ -356,19 +630,240 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_pcm_and_non_16_bit_sources() {
+    fn rejects_compressed_and_8_bit_sources() {
+        let mut bytes = fmt(2);
+        bytes[0..2].copy_from_slice(&2u16.to_le_bytes());
+        assert_eq!(
+            parse_pcm16_format(&bytes),
+            Err(WavError::UnsupportedAudioFormat(2))
+        );
+
+        let mut bytes = fmt(2);
+        bytes[14..16].copy_from_slice(&8u16.to_le_bytes());
+        assert_eq!(
+            parse_pcm16_format(&bytes),
+            Err(WavError::UnsupportedBitsPerSample(8))
+        );
+
         let mut bytes = fmt(2);
         bytes[0..2].copy_from_slice(&3u16.to_le_bytes());
         assert_eq!(
             parse_pcm16_format(&bytes),
-            Err(WavError::UnsupportedAudioFormat(3))
+            Err(WavError::UnsupportedBitsPerSample(16))
+        );
+    }
+
+    fn wave_format(tag: u16, channels: u16, rate: u32, bits: u16) -> [u8; WAVE_FORMAT_BYTES] {
+        let block_align = channels * bits / 8;
+        let mut bytes = [0u8; WAVE_FORMAT_BYTES];
+        bytes[0..2].copy_from_slice(&tag.to_le_bytes());
+        bytes[2..4].copy_from_slice(&channels.to_le_bytes());
+        bytes[4..8].copy_from_slice(&rate.to_le_bytes());
+        bytes[8..12].copy_from_slice(&(rate * u32::from(block_align)).to_le_bytes());
+        bytes[12..14].copy_from_slice(&block_align.to_le_bytes());
+        bytes[14..16].copy_from_slice(&bits.to_le_bytes());
+        bytes
+    }
+
+    fn decode_all(format: WavPcm16Format, source: &[u8]) -> std::vec::Vec<PcmFrame> {
+        let descriptor = WavPcm16SourceDescriptor::new(format, 0, source.len() as u64).unwrap();
+        let mut decoder = WavPcm16Decoder::new(format, descriptor.data_bytes).unwrap();
+        let mut output = std::vec![PcmFrame::default(); descriptor.frame_count() as usize];
+        // Odd-sized reads cross frames, as the file reads do.
+        let mut at = 0;
+        let mut produced = 0;
+        while at < descriptor.data_bytes as usize {
+            let end = (at + 7).min(descriptor.data_bytes as usize);
+            let progress = decoder.decode(&source[at..end], &mut output[produced..]);
+            at += progress.consumed_bytes;
+            produced += progress.produced_frames;
+        }
+        assert!(decoder.is_finished());
+        assert_eq!(produced, output.len());
+        output
+    }
+
+    #[test]
+    fn reads_24_and_32_bit_and_float_wav_rounded_to_16_bits() {
+        let s24 = parse_pcm16_format(&wave_format(1, 2, 44_100, 24)).unwrap();
+        assert_eq!(
+            (s24.sample, s24.block_align, s24.rate_hz()),
+            (PcmSample::S24Le, 6, 44_100)
+        );
+        // 0x123480 rounds up, -0x123480 rounds away from zero; full scale stays.
+        let source = [
+            0x80, 0x34, 0x12, 0x80, 0xcb, 0xed, 0xff, 0xff, 0x7f, 0x00, 0x00, 0x80,
+        ];
+        assert_eq!(
+            decode_all(s24, &source),
+            [
+                PcmFrame {
+                    left: 0x1235,
+                    right: -0x1235
+                },
+                PcmFrame {
+                    left: i16::MAX,
+                    right: i16::MIN
+                },
+            ]
         );
 
-        let mut bytes = fmt(2);
-        bytes[14..16].copy_from_slice(&24u16.to_le_bytes());
+        let s32 = parse_pcm16_format(&wave_format(1, 1, 48_000, 32)).unwrap();
+        let source = 0x1234_7000i32.to_le_bytes();
         assert_eq!(
-            parse_pcm16_format(&bytes),
-            Err(WavError::UnsupportedBitsPerSample(24))
+            decode_all(s32, &source),
+            [PcmFrame {
+                left: 0x1234,
+                right: 0x1234
+            }]
+        );
+
+        let float = parse_pcm16_format(&wave_format(3, 2, 48_000, 32)).unwrap();
+        assert_eq!(float.sample, PcmSample::F32Le);
+        let mut source = [0u8; 16];
+        source[0..4].copy_from_slice(&0.5f32.to_le_bytes());
+        source[4..8].copy_from_slice(&(-2.0f32).to_le_bytes());
+        source[8..12].copy_from_slice(&f32::NAN.to_le_bytes());
+        source[12..16].copy_from_slice(&(-1.0f32).to_le_bytes());
+        assert_eq!(
+            decode_all(float, &source),
+            [
+                PcmFrame {
+                    left: 16_384,
+                    right: i16::MIN
+                },
+                PcmFrame {
+                    left: 0,
+                    right: i16::MIN
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_the_sub_format_of_wave_format_extensible() {
+        let mut bytes = wave_format(0xfffe, 2, 48_000, 24);
+        bytes[24..26].copy_from_slice(&1u16.to_le_bytes());
+        assert_eq!(parse_pcm16_format(&bytes).unwrap().sample, PcmSample::S24Le);
+        assert_eq!(
+            parse_pcm16_format(&bytes[..PCM_FORMAT_BYTES]),
+            Err(WavError::TruncatedFormat)
+        );
+    }
+
+    fn comm(channels: u16, bits: u16, rate: [u8; 10], compression: &[u8; 4]) -> [u8; 22] {
+        let mut bytes = [0u8; AIFC_COMM_BYTES];
+        bytes[0..2].copy_from_slice(&channels.to_be_bytes());
+        bytes[2..6].copy_from_slice(&1000u32.to_be_bytes());
+        bytes[6..8].copy_from_slice(&bits.to_be_bytes());
+        bytes[8..18].copy_from_slice(&rate);
+        bytes[18..22].copy_from_slice(compression);
+        bytes
+    }
+
+    const AIFF_44100: [u8; 10] = [0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0];
+    const AIFF_96000: [u8; 10] = [0x40, 0x0f, 0xbb, 0x80, 0, 0, 0, 0, 0, 0];
+
+    #[test]
+    fn reads_aiff_and_aifc_big_and_little_endian() {
+        let mut header = [0u8; RIFF_HEADER_BYTES];
+        header[0..4].copy_from_slice(b"FORM");
+        header[4..8].copy_from_slice(&100u32.to_be_bytes());
+        header[8..12].copy_from_slice(b"AIFC");
+        assert_eq!(parse_aiff_header(&header), Ok((100, true)));
+        let mut chunk = [0u8; CHUNK_HEADER_BYTES];
+        chunk[0..4].copy_from_slice(b"SSND");
+        chunk[4..8].copy_from_slice(&5u32.to_be_bytes());
+        let chunk = parse_aiff_chunk_header(&chunk).unwrap();
+        assert!(chunk.is_aiff_sound());
+        assert_eq!(chunk.padded_len(), 6);
+
+        let aiff =
+            parse_aiff_common(&comm(2, 24, AIFF_44100, b"????")[..AIFF_COMM_BYTES], false).unwrap();
+        assert_eq!(
+            (aiff.sample, aiff.sample_rate_hz),
+            (PcmSample::S24Be, 44_100)
+        );
+        let source = [0x12, 0x34, 0x80, 0xed, 0xcb, 0x80];
+        assert_eq!(
+            decode_all(aiff, &source),
+            [PcmFrame {
+                left: 0x1235,
+                right: -0x1235
+            }]
+        );
+
+        let sowt = parse_aiff_common(&comm(1, 16, AIFF_96000, b"sowt"), true).unwrap();
+        assert_eq!((sowt.sample, sowt.rate_hz()), (PcmSample::S16Le, 48_000));
+        assert_eq!(
+            parse_aiff_common(&comm(2, 16, AIFF_44100, b"ima4"), true),
+            Err(WavError::UnsupportedCompression(*b"ima4"))
+        );
+        assert_eq!(
+            parse_aiff_common(&comm(2, 8, AIFF_44100, b"NONE"), true),
+            Err(WavError::UnsupportedBitsPerSample(8))
+        );
+    }
+
+    #[test]
+    fn halves_96_khz_with_the_half_band_filter() {
+        let format = WavPcm16Format::new(2, 96_000, PcmSample::S24Le);
+        assert_eq!((format.frame_bytes(), format.rate_hz()), (12, 48_000));
+        // An odd file frame at the end is left out.
+        let descriptor = WavPcm16SourceDescriptor::new(format, 0, 6 * 2001).unwrap();
+        assert_eq!(descriptor.frame_count(), 1000);
+
+        // `cycles` per `period` frames; the phase is reduced exactly, as f32
+        // loses it over a long tone.
+        let tone = |cycles: usize, period: usize, frames: usize| -> std::vec::Vec<u8> {
+            let mut bytes = std::vec::Vec::new();
+            for n in 0..frames {
+                let phase = (cycles * n % period) as f32 / period as f32;
+                let x = 0.5 * (2.0 * core::f32::consts::PI * phase).sin();
+                let v = (x * 8_388_607.0) as i32;
+                for _ in 0..2 {
+                    bytes.extend_from_slice(&v.to_le_bytes()[..3]);
+                }
+            }
+            bytes
+        };
+        let peak = |frames: &[PcmFrame]| {
+            frames[100..]
+                .iter()
+                .map(|frame| i32::from(frame.left).abs())
+                .max()
+                .unwrap()
+        };
+        // 1 kHz passes at the same level; 40 kHz would alias to 8 kHz and is gone.
+        let pass = peak(&decode_all(format, &tone(1, 96, 4_000)));
+        assert!((16_300..=16_400).contains(&pass), "{pass}");
+        let stop = peak(&decode_all(format, &tone(5, 12, 4_000)));
+        assert!(stop <= 2, "{stop}");
+
+        assert_eq!(
+            WavPcm16SourceDescriptor::new(WavPcm16Format::pcm16(2, 192_000), 0, 0).err(),
+            Some(WavError::InvalidSampleRate)
+        );
+    }
+
+    #[test]
+    fn a_restart_keeps_the_filter_running() {
+        let format = WavPcm16Format::new(1, 96_000, PcmSample::S16Le);
+        let dc = [0x00u8, 0x10].repeat(200);
+        let mut decoder = WavPcm16Decoder::new(format, dc.len() as u64).unwrap();
+        let mut output = [PcmFrame::default(); 100];
+        decoder.decode(&dc, &mut output);
+        assert_eq!(output[99].left, 0x1000);
+        // A loop's wrap: the next frames carry on from the history, no fade-in.
+        decoder.restart(4).unwrap();
+        decoder.decode(&dc[..4], &mut output[..1]);
+        assert_eq!(output[0].left, 0x1000);
+        assert_eq!(
+            decoder.restart(2),
+            Err(WavError::DataMisaligned {
+                data_bytes: 2,
+                block_align: 4,
+            })
         );
     }
 

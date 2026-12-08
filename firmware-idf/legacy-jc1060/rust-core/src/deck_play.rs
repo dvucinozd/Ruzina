@@ -25,8 +25,10 @@ use ruzina_audio_runtime::decode::{
 use ruzina_audio_runtime::index_scan::IndexScanPolicy;
 use ruzina_audio_runtime::pcm_stream::{PCM_STREAM_BLOCK_FRAMES, PcmStreamBlock};
 use ruzina_audio_runtime::wav::{
-    CHUNK_HEADER_BYTES, PCM_FORMAT_BYTES, RIFF_HEADER_BYTES, WavPcm16Format,
-    WavPcm16SourceDescriptor, parse_chunk_header, parse_pcm16_format, parse_riff_header,
+    AIFC_COMM_BYTES, AIFF_COMM_BYTES, AIFF_SSND_HEADER_BYTES, CHUNK_HEADER_BYTES, PCM_FORMAT_BYTES,
+    RIFF_HEADER_BYTES, WAVE_FORMAT_BYTES, WavPcm16Format, WavPcm16SourceDescriptor,
+    parse_aiff_chunk_header, parse_aiff_common, parse_aiff_header, parse_chunk_header,
+    parse_pcm16_format, parse_riff_header,
 };
 use ruzina_audio_scratch::{ScratchConfig, ScratchState};
 
@@ -989,15 +991,24 @@ struct Opening<File> {
 enum OpenPhase {
     Header,
     Chunk {
+        container: Container,
         position: u64,
         end: u64,
         format: Option<WavPcm16Format>,
     },
     Format {
+        container: Container,
         position: u64,
         next: u64,
         end: u64,
     },
+}
+
+/// The PCM file's container: its chunks are walked the same way.
+#[derive(Clone, Copy)]
+enum Container {
+    Wave,
+    Aiff { aifc: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -1253,13 +1264,22 @@ impl<File> Producer<File> {
                         return None;
                     }
                     let magic = &self.read[..4];
-                    if magic == b"RIFF" {
-                        let end =
-                            u64::from(parse_riff_header(&self.read[..RIFF_HEADER_BYTES]).ok()?) + 8;
+                    let header = &self.read[..RIFF_HEADER_BYTES];
+                    let pcm = if magic == b"RIFF" {
+                        Some((parse_riff_header(header).ok()?, Container::Wave))
+                    } else if magic == b"FORM" {
+                        let (size, aifc) = parse_aiff_header(header).ok()?;
+                        Some((size, Container::Aiff { aifc }))
+                    } else {
+                        None
+                    };
+                    if let Some((size, container)) = pcm {
+                        let end = u64::from(size) + 8;
                         if end > opening.len {
                             return None;
                         }
                         opening.phase = OpenPhase::Chunk {
+                            container,
                             position: RIFF_HEADER_BYTES as u64,
                             end,
                             format: None,
@@ -1286,6 +1306,7 @@ impl<File> Producer<File> {
                     }
                 }
                 OpenPhase::Chunk {
+                    container,
                     position,
                     end,
                     format,
@@ -1293,42 +1314,90 @@ impl<File> Producer<File> {
                     if position + CHUNK_HEADER_BYTES as u64 > end {
                         return None;
                     }
-                    let chunk =
-                        parse_chunk_header(self.read.get(..CHUNK_HEADER_BYTES.min(bytes))?).ok()?;
+                    let header = self.read.get(..CHUNK_HEADER_BYTES.min(bytes))?;
+                    let chunk = match container {
+                        Container::Wave => parse_chunk_header(header),
+                        Container::Aiff { .. } => parse_aiff_chunk_header(header),
+                    }
+                    .ok()?;
                     let data = position + CHUNK_HEADER_BYTES as u64;
                     if data + u64::from(chunk.len) > end {
                         return None;
                     }
                     let next = data + chunk.padded_len();
-                    if chunk.is_format() {
-                        if chunk.len < PCM_FORMAT_BYTES as u32 {
+                    // The sound data: WAVE `data`, or AIFF `SSND` after its
+                    // offset and block size.
+                    let sound = match container {
+                        Container::Wave if chunk.is_data() => Some((data, u64::from(chunk.len))),
+                        Container::Aiff { .. } if chunk.is_aiff_sound() => {
+                            if bytes < CHUNK_HEADER_BYTES + AIFF_SSND_HEADER_BYTES {
+                                return None;
+                            }
+                            let head = &self.read[CHUNK_HEADER_BYTES..];
+                            let skip =
+                                u64::from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]))
+                                    + AIFF_SSND_HEADER_BYTES as u64;
+                            if skip > u64::from(chunk.len) {
+                                return None;
+                            }
+                            Some((data + skip, u64::from(chunk.len) - skip))
+                        }
+                        _ => None,
+                    };
+                    let shortest = match container {
+                        Container::Wave => PCM_FORMAT_BYTES,
+                        Container::Aiff { aifc: false } => AIFF_COMM_BYTES,
+                        Container::Aiff { aifc: true } => AIFC_COMM_BYTES,
+                    };
+                    let format_chunk = match container {
+                        Container::Wave => chunk.is_format(),
+                        Container::Aiff { .. } => chunk.is_aiff_common(),
+                    };
+                    if format_chunk {
+                        if chunk.len < shortest as u32 {
                             return None;
                         }
                         opening.phase = OpenPhase::Format {
+                            container,
                             position: data,
                             next,
                             end,
                         };
-                    } else if chunk.is_data() {
-                        let desc =
-                            WavPcm16SourceDescriptor::new(format?, data, u64::from(chunk.len))
-                                .ok()?;
+                    } else if let Some((offset, len)) = sound {
+                        let desc = WavPcm16SourceDescriptor::new(format?, offset, len).ok()?;
                         stream = Some((
                             SourceDecoder::wav(desc, opening.len, self.generation)?,
                             AudioCodec::WavPcm16,
                         ));
                     } else {
                         opening.phase = OpenPhase::Chunk {
+                            container,
                             position: next,
                             end,
                             format,
                         };
                     }
                 }
-                OpenPhase::Format { next, end, .. } => {
-                    let format =
-                        parse_pcm16_format(self.read.get(..PCM_FORMAT_BYTES.min(bytes))?).ok()?;
+                OpenPhase::Format {
+                    container,
+                    position,
+                    next,
+                    end,
+                } => {
+                    // Only the chunk's own bytes: WAVE_FORMAT_EXTENSIBLE needs
+                    // more than the plain 16.
+                    let len = bytes.min((next - position) as usize);
+                    let format = match container {
+                        Container::Wave => {
+                            parse_pcm16_format(self.read.get(..WAVE_FORMAT_BYTES.min(len))?)
+                        }
+                        Container::Aiff { aifc } => {
+                            parse_aiff_common(self.read.get(..AIFC_COMM_BYTES.min(len))?, aifc)
+                        }
+                    }
+                    .ok()?;
                     opening.phase = OpenPhase::Chunk {
+                        container,
                         position: next,
                         end,
                         format: Some(format),

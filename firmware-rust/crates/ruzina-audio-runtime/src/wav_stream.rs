@@ -19,7 +19,8 @@ pub struct WavStreamDecoder {
     media_frame: u64,
     bytes_to_boundary: u64,
     short_loop: [PcmFrame; PCM_STREAM_BLOCK_FRAMES],
-    short_valid: [bool; PCM_STREAM_BLOCK_FRAMES],
+    /// One bit per `short_loop` frame already decoded.
+    short_valid: [u32; PCM_STREAM_BLOCK_FRAMES / 32],
     short_filled: usize,
 }
 
@@ -42,7 +43,7 @@ impl WavStreamDecoder {
         let media_frame = timeline.origin();
         let remaining = descriptor
             .data_bytes
-            .checked_sub(media_frame.checked_mul(u64::from(descriptor.format.block_align))?)?;
+            .checked_sub(media_frame.checked_mul(descriptor.format.frame_bytes() as u64)?)?;
         Some(Self {
             decoder: WavPcm16Decoder::new(descriptor.format, remaining).ok()?,
             descriptor,
@@ -52,9 +53,9 @@ impl WavStreamDecoder {
             media_frame,
             bytes_to_boundary: (region.map_or(descriptor.frame_count(), FrameLoop::end)
                 - media_frame)
-                * u64::from(descriptor.format.block_align),
+                * descriptor.format.frame_bytes() as u64,
             short_loop: [PcmFrame::default(); PCM_STREAM_BLOCK_FRAMES],
-            short_valid: [false; PCM_STREAM_BLOCK_FRAMES],
+            short_valid: [0; PCM_STREAM_BLOCK_FRAMES / 32],
             short_filled: 0,
         })
     }
@@ -64,7 +65,7 @@ impl WavStreamDecoder {
             WavStreamChange::SeekMilliseconds(ms) => (
                 frame_from_ms(
                     ms,
-                    self.descriptor.format.sample_rate_hz,
+                    self.descriptor.format.rate_hz(),
                     self.descriptor.frame_count(),
                 ),
                 self.timeline.loop_region(),
@@ -78,7 +79,7 @@ impl WavStreamDecoder {
                     Some((start, end)) => Some(FrameLoop::from_ms(
                         start,
                         end,
-                        self.descriptor.format.sample_rate_hz,
+                        self.descriptor.format.rate_hz(),
                         self.descriptor.frame_count(),
                     )?),
                     None => None,
@@ -136,15 +137,15 @@ impl WavStreamDecoder {
             return false;
         };
         let remaining =
-            self.descriptor.data_bytes - frame * u64::from(self.descriptor.format.block_align);
-        let Ok(decoder) = WavPcm16Decoder::new(self.descriptor.format, remaining) else {
+            self.descriptor.data_bytes - frame * self.descriptor.format.frame_bytes() as u64;
+        // The decimation filter carries on across the wrap.
+        if self.decoder.restart(remaining).is_err() {
             return false;
-        };
-        self.decoder = decoder;
+        }
         self.media_frame = frame;
         self.bytes_to_boundary = (self.timeline.loop_region().expect("rewind region").end()
             - frame)
-            * u64::from(self.descriptor.format.block_align);
+            * self.descriptor.format.frame_bytes() as u64;
         true
     }
 
@@ -158,7 +159,7 @@ impl WavStreamDecoder {
         let mut block = PcmStreamBlock::empty(
             self.generation,
             self.next_frame,
-            self.descriptor.format.sample_rate_hz,
+            self.descriptor.format.rate_hz(),
         );
         block.timeline = self.timeline;
         block
@@ -196,8 +197,9 @@ impl WavStreamDecoder {
                 if frame >= region.start() && frame < region.end() {
                     let index = (frame - region.start()) as usize;
                     self.short_loop[index] = *sample;
-                    if !self.short_valid[index] {
-                        self.short_valid[index] = true;
+                    let (word, bit) = (index / 32, 1 << (index % 32));
+                    if self.short_valid[word] & bit == 0 {
+                        self.short_valid[word] |= bit;
                         self.short_filled += 1;
                     }
                 }
