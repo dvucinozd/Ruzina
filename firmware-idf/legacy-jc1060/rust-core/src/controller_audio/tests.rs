@@ -376,6 +376,55 @@ fn s2_mk3_negotiates_its_clock(config: &[u8]) {
     assert_eq!(clock_status()[3], 1);
 }
 
+/// The DDJ-SB3 at full speed: its one alternate says four channels of packed 24-bit at
+/// 44.1 or 48 kHz, and its configuration ends in one lone byte. Its profile makes the
+/// packets 16-bit, 8 bytes a frame.
+fn ddj_sb3_takes_16_bit_samples_when_its_profile_asks() {
+    let sb3 = include_bytes!(
+        "../../../../../firmware-rust/crates/ruzina-uac/tests/fixtures/ddj_sb3_fs.bin"
+    );
+    let mut info = [0u32; 12];
+    // SAFETY: `sb3` and `info` outlive the call.
+    let chosen =
+        unsafe { ruzina_legacy_uac_select(sb3.as_ptr(), sb3.len() as u32, 0, info.as_mut_ptr()) };
+    assert_eq!(chosen, 1);
+    // No profile bound here: the descriptor's 3-byte samples at the preferred rate (it
+    // offers both), with SET_CUR.
+    assert_eq!(info, [1, 1, 0x01, 576, 4, 3, PREFERRED_RATE, 1, 0, 0, 0, 0]);
+    let selected = with(|state| state.selected).unwrap();
+    let described = uac1_stream(&selected, false).unwrap();
+    assert_eq!(described.format, SampleFormat::Packed24);
+    assert_eq!(described.max_frames, 48);
+
+    let wire = uac1_stream(&selected, true).unwrap();
+    assert_eq!(wire.format, SampleFormat::Pcm16);
+    assert_eq!(
+        (wire.rate, wire.max_frames, wire.pace),
+        (PREFERRED_RATE, 51, Pace::Host)
+    );
+    with(|state| state.stream = Some(wire));
+    let mut out = vec![0u8; 6 * 576];
+    let mut sizes = [0u32; 6];
+    let total = with(|state| fill(state, &mut out, &mut sizes, true, false));
+    // 48 frames of 8 bytes at 48 kHz; 44 or 45 at 44.1 kHz.
+    let frames = PREFERRED_RATE.div_ceil(1000);
+    assert!(
+        sizes
+            .iter()
+            .all(|size| *size % 8 == 0 && (frames - 1..=frames).contains(&(size / 8))),
+        "{sizes:?}"
+    );
+    assert_eq!(total, sizes.iter().sum::<u32>());
+    // The left headphone, channel 3 of 4, in the high and low bytes of a 16-bit word.
+    assert_eq!(sample16(&out[..384], 12, 2), 2067);
+
+    // A profile's s16le does not touch an alternate that is 16-bit already.
+    let flx4 = flx4_config();
+    assert_eq!(select_config(&flx4, true), 1);
+    let selected = with(|state| state.selected).unwrap();
+    assert_eq!(uac1_stream(&selected, true), uac1_stream(&selected, false));
+}
+
 /// Part of the FLX4 test below: both use the one selection state.
 fn a_refused_configuration_names_its_reason() {
     // The donor's captures (firmware-rust/crates/ruzina-uac/tests/fixtures).
@@ -395,6 +444,7 @@ fn a_refused_configuration_names_its_reason() {
     s2_mk3_negotiates_its_clock(s2);
     assert_eq!(select_config(s2, false), 0);
     assert_eq!(reject(), [13, 1, 1]);
+    ddj_sb3_takes_16_bit_samples_when_its_profile_asks();
     // A selection clears the reason; the FLX4 has no feedback to follow.
     assert_eq!(select_config(&flx4_config(), true), 1);
     assert_eq!(reject(), [0, 0, 0]);

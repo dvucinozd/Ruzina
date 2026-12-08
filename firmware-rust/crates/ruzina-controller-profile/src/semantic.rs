@@ -242,6 +242,7 @@ fn deck_ext_action(
         7 => DeckExtAction::RestoreSourceCues,
         8 => DeckExtAction::JogVinyl,
         9 => DeckExtAction::JogCdj,
+        10 => DeckExtAction::JogToggle,
         _ => return Err(SemanticAdapterError::ValueOutOfRange),
     };
 
@@ -324,11 +325,12 @@ mod tests {
     #[test]
     fn decodes_m25_restore_and_jog_mode_actions_on_both_edges() {
         // M2.5 compile_profile.py EXT_ACTIONS: restore_source_cues = 7,
-        // jog_vinyl = 8, jog_cdj = 9; 10 is undefined.
+        // jog_vinyl = 8, jog_cdj = 9, and the donor's later jog_toggle = 10.
         for (raw, action) in [
             (7, DeckExtAction::RestoreSourceCues),
             (8, DeckExtAction::JogVinyl),
             (9, DeckExtAction::JogCdj),
+            (10, DeckExtAction::JogToggle),
         ] {
             for pressed in [false, true] {
                 let event = adapt_profile_event(ProfileEvent {
@@ -347,7 +349,7 @@ mod tests {
             adapt_profile_event(ProfileEvent {
                 semantic_type: TYPE_BUTTON,
                 semantic_id: NS_DECK1 + 28,
-                value: 0x80 | 10,
+                value: 0x80 | 11,
             }),
             Err(SemanticAdapterError::ValueOutOfRange)
         );

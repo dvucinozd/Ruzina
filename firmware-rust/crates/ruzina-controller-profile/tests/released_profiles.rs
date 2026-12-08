@@ -73,7 +73,7 @@ fn m25_compiler_preserves_frozen_v2_v3_v4_bytes() {
 }
 
 /// The donor's current profiles, which the deck carries besides the FLX4's: the donor's
-/// compiler (Pajoniiir `0cde4181`) reproduces the donor's own binaries, every input maps to
+/// compiler (Pajoniiir `0e60c64c`) reproduces the donor's own binaries, every input maps to
 /// a control, and each declares what its controller needs.
 #[test]
 fn donor_profiles_compile_parse_and_map_every_input() {
@@ -82,6 +82,7 @@ fn donor_profiles_compile_parse_and_map_every_input() {
         ("numark_dj2go2_touch", 0x15e4, 0x003c),
         ("ni_traktor_s2_mk3_full", 0x17cc, 0x1710),
         ("hercules_djcontrol_inpulse_500.v4", 0x06f8, 0xb12b),
+        ("pioneer_ddj_sb3", 0x2b73, 0x0019),
     ] {
         let compiled = compile_fixture(json);
         assert_eq!(compiled, fixture_bytes(&format!("{json}.s3bin")), "{json}");
@@ -138,6 +139,42 @@ fn donor_profiles_compile_parse_and_map_every_input() {
 
     let hercules = fixture_bytes("hercules_djcontrol_inpulse_500.v4.s3bin");
     assert!(Profile::parse(&hercules).unwrap().native_headphones());
+
+    // The SB3 plays 16-bit samples where its descriptor says 24-bit; no other profile
+    // asks for that. Its VINYL button flips the jog and its lamp shows the mode.
+    let sb3 = fixture_bytes("pioneer_ddj_sb3.s3bin");
+    let sb3 = Profile::parse(&sb3).unwrap();
+    assert!(sb3.uac_s16le() && !sb3.native_headphones());
+    assert_eq!((sb3.input_count(), sb3.output_count()), (284, 115));
+    for other in [
+        "pioneer_ddj_400.s3bin",
+        "numark_dj2go2_touch.s3bin",
+        "ni_traktor_s2_mk3_full.s3bin",
+        "hercules_djcontrol_inpulse_500.v4.s3bin",
+    ] {
+        assert!(
+            !Profile::parse(&fixture_bytes(other)).unwrap().uac_s16le(),
+            "{other}"
+        );
+    }
+    let toggle = ProfileRuntime::new()
+        .process(&sb3, 0x91, 0x17, 0x7f)
+        .unwrap();
+    assert_eq!(
+        adapt_profile_event(toggle),
+        Ok(ControlEvent {
+            deck: Some(DeckId::Two),
+            control: SemanticControl::DeckExtAction,
+            value: ControlValue::DeckExtAction(ruzina_controller_core::DeckExtActionValue {
+                action: ruzina_controller_core::DeckExtAction::JogToggle,
+                pressed: true,
+            }),
+        })
+    );
+    assert!(
+        (0..sb3.output_count())
+            .any(|index| { sb3.output(index).unwrap().led_id == SemanticLedId::VINYL.as_u8() })
+    );
 
     // The S2's pitch faders are mounted the other way up.
     let s2 = fixture_bytes("ni_traktor_s2_mk3_full.s3bin");

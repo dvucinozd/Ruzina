@@ -16,7 +16,7 @@
 //! configuration; zero padding at the end of `wTotalLength` is not a
 //! descriptor.
 
-use crate::descriptor::{DescriptorError, UsbSpeed, zero_tail};
+use crate::descriptor::{DescriptorError, UsbSpeed, dead_tail};
 
 const DESCRIPTOR_CONFIGURATION: u8 = 0x02;
 const DESCRIPTOR_INTERFACE: u8 = 0x04;
@@ -177,7 +177,7 @@ pub fn parse(config: &[u8]) -> Result<Uac2Formats, DescriptorError> {
     let mut control: Option<u8> = None;
     let mut offset = 9;
     while offset < total {
-        if zero_tail(config, offset, total) {
+        if dead_tail(config, offset, total) {
             break;
         }
         let malformed = DescriptorError::Malformed { offset };
@@ -270,7 +270,7 @@ pub fn parse(config: &[u8]) -> Result<Uac2Formats, DescriptorError> {
         }
     };
     while offset < total {
-        if zero_tail(config, offset, total) {
+        if dead_tail(config, offset, total) {
             break;
         }
         // Lengths were checked by the first pass.

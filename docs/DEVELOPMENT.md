@@ -22,8 +22,8 @@ with device evidence on the [status page](DEVELOPMENT_STATUS.md#what-runs-on-the
 - own Hot Cues in a flash journal, written by the client task
   (`rust-core/src/idf_media_bridge/sticks.rs`);
 - FLX4 audio: MAIN on channels 1/2 and the headphones on 3/4
-  (`rust-core/src/controller_audio.rs`); the Inpulse 500's and the S2 MK3's audio is
-  written and host-tested but has not played on the board;
+  (`rust-core/src/controller_audio.rs`); the Inpulse 500's, the S2 MK3's and the
+  DDJ-SB3's audio is written and host-tested but has not played on the board;
 - signed firmware updates from the Web Remote into two app slots with rollback
   (`rust-core/src/deck_ota.rs`, `main/ota_slot.c`, `tools/ota_bundle.py`; RP-13's
   `ruzina-ota`), since 2026-11-25.

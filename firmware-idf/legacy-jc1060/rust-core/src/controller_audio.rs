@@ -227,29 +227,24 @@ pub unsafe extern "C" fn ruzina_legacy_uac_select(
         } else {
             Cadence::new(chosen.rate)
         };
-        state.stream = chosen.format.sample_format().map(|format| Stream {
-            format,
-            rate: chosen.rate,
-            max_frames: chosen.format.max_frames().min(MAX_FRAMES),
-            pace: if explicit {
-                Pace::Uac1Feedback
-            } else {
-                Pace::Host
-            },
-        });
+        state.stream = uac1_stream(&chosen, crate::controller_midi::uac_s16le());
         state.feedback = [0; 3];
         state.phase = 0;
         state.packets = 0;
         state.frames = 0;
         state.toned_packets = 0;
         let f = chosen.format;
+        // The bytes a sample takes on the wire, for the log.
+        let sample_bytes = state
+            .stream
+            .map_or(f.subframe_bytes, |stream| stream.format.bytes() as u8);
         let values = [
             u32::from(f.interface),
             u32::from(f.alternate),
             u32::from(f.endpoint),
             u32::from(f.max_packet),
             u32::from(f.channels),
-            u32::from(f.subframe_bytes),
+            u32::from(sample_bytes),
             chosen.rate,
             u32::from(f.frequency_control),
             u32::from(if explicit { f.feedback_endpoint } else { 0 }),
@@ -260,6 +255,31 @@ pub unsafe extern "C" fn ruzina_legacy_uac_select(
         // SAFETY: the caller provides twelve writable u32 slots.
         unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
         1
+    })
+}
+
+/// The stream a UAC1 selection carries: the samples its descriptor names, paced by its
+/// feedback endpoint or the host. Where the bound profile says so (`s16le`, the DDJ-SB3),
+/// an alternate that says 24-bit carries 16-bit little-endian samples instead, the
+/// packets sized for them: the SB3 plays 24-bit packets distorted, at the wrong pitch.
+fn uac1_stream(chosen: &Selected, s16le: bool) -> Option<Stream> {
+    let described = chosen.format.sample_format()?;
+    let format = if s16le && described == SampleFormat::Packed24 {
+        SampleFormat::Pcm16
+    } else {
+        described
+    };
+    let frame = usize::from(chosen.format.channels) * format.bytes();
+    let max_frames = usize::from(chosen.format.max_packet & 0x07ff).checked_div(frame)?;
+    Some(Stream {
+        format,
+        rate: chosen.rate,
+        max_frames: max_frames.min(MAX_FRAMES),
+        pace: if chosen.format.explicit_feedback() {
+            Pace::Uac1Feedback
+        } else {
+            Pace::Host
+        },
     })
 }
 

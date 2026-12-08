@@ -214,11 +214,12 @@ fn le16(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])
 }
 
-/// Zero bytes from `offset` to the end of the configuration: padding inside
-/// `wTotalLength` (the S2 MK3 ends in eight), not a descriptor. A zero length
-/// followed by anything else is still malformed.
-pub(crate) fn zero_tail(config: &[u8], offset: usize, total: usize) -> bool {
-    config[offset..total].iter().all(|byte| *byte == 0)
+/// Bytes from `offset` to the end of the configuration that cannot be a descriptor:
+/// zero padding inside `wTotalLength` (the S2 MK3 ends in eight), or one lone byte, too
+/// short for a header (the DDJ-SB3 ends in a single 0x09). A zero length followed by
+/// anything else is still malformed, and so is a header whose length runs past the end.
+pub(crate) fn dead_tail(config: &[u8], offset: usize, total: usize) -> bool {
+    total - offset == 1 || config[offset..total].iter().all(|byte| *byte == 0)
 }
 
 /// Walks the whole configuration; any malformed descriptor refuses all
@@ -240,7 +241,7 @@ pub fn parse_playback_formats(config: &[u8]) -> Result<PlaybackFormats, Descript
     let mut seen_format_type = false;
     let mut offset = 9;
     while offset < total {
-        if zero_tail(config, offset, total) {
+        if dead_tail(config, offset, total) {
             break;
         }
         let malformed = DescriptorError::Malformed { offset };
