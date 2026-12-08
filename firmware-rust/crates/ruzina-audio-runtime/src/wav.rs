@@ -142,6 +142,16 @@ impl WavPcm16Format {
         if self.sample_rate_hz <= 64_000 { 0 } else { 1 }
     }
 
+    /// Decoded frames after which every frame the filter gives comes only
+    /// from frames it was given since: its 63 taps span 32 decoded frames.
+    pub const fn settle_frames(self) -> u32 {
+        if self.decimation() == 0 {
+            0
+        } else {
+            HALF_BAND_ODD.len() as u32 * 2
+        }
+    }
+
     /// Bytes of one decoded frame.
     pub const fn frame_bytes(self) -> usize {
         (self.block_align as usize) << self.decimation()
