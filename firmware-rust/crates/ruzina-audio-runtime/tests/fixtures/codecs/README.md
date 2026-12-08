@@ -15,7 +15,7 @@ exercise RP-08 indexed cold seeks and scanned duration. They were added by
 FLAC covers 16-bit stereo/mono, 24-bit 96 kHz stereo (9,216-frame blocks), and a
 hand-built 32-bit VERBATIM stereo frame with valid header/frame CRCs. `hires.flac`
 (added by `hires()` alone) is 50 ms of 16-bit 96 kHz stereo: 1 kHz on the left, 30 kHz
-on the right. The deck halves 96 kHz FLAC, so the first must pass and the second must
+on the right, both stopping at 31 ms. The deck halves 96 kHz FLAC, so the first must pass and the second must
 be filtered out.
 
 `*-reference.pcm` is independently decoded signed PCM16 stereo from FFmpeg.

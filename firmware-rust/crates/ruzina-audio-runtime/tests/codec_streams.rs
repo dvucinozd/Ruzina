@@ -17,7 +17,7 @@ const MONO: &[u8] = include_bytes!("fixtures/codecs/mono.mp3");
 const FLAC: &[u8] = include_bytes!("fixtures/codecs/stereo.flac");
 const FLAC_MONO: &[u8] = include_bytes!("fixtures/codecs/mono.flac");
 const DEEP: &[u8] = include_bytes!("fixtures/codecs/deep.flac");
-/// 96 kHz, 16-bit: 1 kHz left, 30 kHz right.
+/// 96 kHz, 16-bit: 1 kHz left, 30 kHz right, both stopping at 31 ms.
 const HIRES: &[u8] = include_bytes!("fixtures/codecs/hires.flac");
 
 struct Driver<'a> {
@@ -236,8 +236,9 @@ fn hires_flac_keeps_1khz_and_filters_30khz_before_halving() {
     assert_eq!(descriptor.sample_rate_hz(), 48_000);
     assert_eq!(descriptor.frames(), Some(2_400));
     assert_eq!(actual.len(), 2_400);
+    // The tones stop at 1,488; the step there is not a 30 kHz tone.
     let peak = |channel: fn(&PcmFrame) -> i16| {
-        actual[100..]
+        actual[100..1_400]
             .iter()
             .map(|frame| i32::from(channel(frame)).abs())
             .max()
@@ -266,6 +267,39 @@ fn halved_flac_seeks_land_on_even_file_frames_and_settle_onto_a_straight_decode(
             assert_eq!(decoded[SETTLE..], baseline[offset + SETTLE..], "ms={ms}");
         }
     }
+}
+#[test]
+fn halved_flac_loop_wraps_onto_its_own_tail_not_the_audio_after_it() {
+    // 20–31 ms is 528 halved frames, too long to cache, so every pass is decoded again.
+    // The file falls silent at 31 ms, inside the buffer the FLAC decoder gives; a filter
+    // that ran on past the loop's end would start every pass from that silence.
+    let baseline = Driver::new(HIRES, AudioCodec::Flac).all();
+    let mut d = Driver::new(HIRES, AudioCodec::Flac);
+    d.block();
+    d.change(
+        2,
+        StreamChange::Loop {
+            position_frame: 960,
+            region_ms: Some((20, 31)),
+        },
+    );
+    let (mut wraps, mut previous) = (0, None);
+    // Each pass is three blocks: 256, 256 and 16 frames.
+    for _ in 0..16 {
+        let b = d.block();
+        assert!(!b.eof && !b.faulted);
+        for (i, sample) in b.frames().iter().enumerate() {
+            let at = b.timeline.media_frame(b.first_frame + i as u64).unwrap();
+            if previous.is_some_and(|p| at < p) {
+                wraps += 1;
+            }
+            previous = Some(at);
+            if wraps > 0 {
+                assert_eq!(*sample, baseline[at as usize], "wrap={wraps} at={at}");
+            }
+        }
+    }
+    assert!(wraps >= 4, "{wraps}");
 }
 #[test]
 fn halved_short_flac_loop_is_cached_once_the_filter_has_settled() {

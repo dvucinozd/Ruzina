@@ -260,6 +260,7 @@ pub struct SourceDecoder {
     mp3_lead_learning: Option<u64>,
     /// An 88.2 or 96 kHz FLAC source halved through `DecoderStorage::half`: the
     /// descriptor, positions and seeks count halved frames, file frame `2n` for frame `n`.
+    /// `DecoderStorage::pcm` keeps the file's frames, filtered only as they are played.
     halved: bool,
     /// Frames in a row inside the loop region, across its wraps. A halved short loop is
     /// cached only past the filter's span, so the cache never holds the pass that still
@@ -805,12 +806,43 @@ impl SourceDecoder {
                 }
             }
             let channels = self.descriptor.unwrap().channels();
-            let skip = (self.media_frame.saturating_sub(self.decoded_frame))
-                .min(((self.pcm_len - self.pcm_position) / channels) as u64)
-                as usize;
-            self.pcm_position += skip * channels;
-            self.decoded_frame += skip as u64;
-            if self.pcm_position == self.pcm_len {
+            if self.halved {
+                // Skipped frames go through the filter too: its history stays the
+                // file's own audio before the next frame played.
+                while self.decoded_frame < self.media_frame
+                    && storage
+                        .half
+                        .next(
+                            &storage.pcm[..self.pcm_len],
+                            &mut self.pcm_position,
+                            channels,
+                        )
+                        .is_some()
+                {
+                    self.decoded_frame += 1;
+                }
+            } else {
+                let skip = (self.media_frame.saturating_sub(self.decoded_frame))
+                    .min(((self.pcm_len - self.pcm_position) / channels) as u64)
+                    as usize;
+                self.pcm_position += skip * channels;
+                self.decoded_frame += skip as u64;
+            }
+            let left = (self.pcm_len - self.pcm_position) / channels;
+            let available = if self.halved {
+                storage.half.halved_from(left)
+            } else {
+                left
+            };
+            if available == 0 {
+                if self.halved {
+                    // One file frame short of a pair: it waits in the filter.
+                    let _ = storage.half.next(
+                        &storage.pcm[..self.pcm_len],
+                        &mut self.pcm_position,
+                        channels,
+                    );
+                }
                 return DecodeAction::Pending;
             }
             if self.codec == AudioCodec::Mp3
@@ -823,15 +855,29 @@ impl SourceDecoder {
                 self.capture(0, storage, checkpoints, encoded);
             }
             let end = self.timeline.loop_region().map_or(u64::MAX, FrameLoop::end);
-            let count = ((self.pcm_len - self.pcm_position) / channels)
+            let count = available
                 .min(PCM_STREAM_BLOCK_FRAMES)
                 .min((end - self.media_frame).min(usize::MAX as u64) as usize);
             let mut b = self.empty();
             for (i, out) in b.frames_mut()[..count].iter_mut().enumerate() {
-                let p = self.pcm_position + i * channels;
-                *out = PcmFrame {
-                    left: storage.pcm[p],
-                    right: storage.pcm[p + channels - 1],
+                *out = if self.halved {
+                    // Filtered as it is played: at the loop's end the filter has
+                    // taken exactly the loop's tail, which the wrap carries on from.
+                    storage
+                        .half
+                        .next(
+                            &storage.pcm[..self.pcm_len],
+                            &mut self.pcm_position,
+                            channels,
+                        )
+                        .unwrap_or_default()
+                } else {
+                    let p = self.pcm_position;
+                    self.pcm_position += channels;
+                    PcmFrame {
+                        left: storage.pcm[p],
+                        right: storage.pcm[p + channels - 1],
+                    }
                 };
                 if let Some(region) = self.timeline.loop_region() {
                     let frame = self.media_frame + i as u64;
@@ -854,7 +900,6 @@ impl SourceDecoder {
                     }
                 }
             }
-            self.pcm_position += count * channels;
             self.decoded_frame += count as u64;
             self.media_frame += count as u64;
             let Some(next) = self.next_frame.checked_add(count as u64) else {
@@ -1029,13 +1074,6 @@ impl SourceDecoder {
         self.input_len -= progress.consumed;
         self.pcm_position = 0;
         self.pcm_len = progress.produced;
-        if self.halved && progress.produced > 0 {
-            let channels = self.descriptor.map_or(2, SourceDescriptor::channels);
-            self.pcm_len =
-                storage
-                    .half
-                    .halve_in_place(&mut storage.pcm, progress.produced, channels);
-        }
         if learning && progress.consumed > 0 {
             let silent = self.mp3_lead_learning.unwrap_or(0);
             self.mp3_lead_learning = if progress.produced > 0 {

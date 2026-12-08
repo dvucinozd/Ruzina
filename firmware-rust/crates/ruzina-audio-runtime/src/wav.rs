@@ -424,28 +424,33 @@ impl HalfBand {
         self.odd = false;
     }
 
-    /// Halves `produced` interleaved 16-bit samples of `channels` (1 or 2) in place,
-    /// from the start of `pcm`; returns the samples now there. A frame left over at the
-    /// end waits in the filter for its pair.
-    pub(crate) fn halve_in_place(
+    /// Halved frames the filter gives for `frames` more file frames.
+    pub(crate) const fn halved_from(&self, frames: usize) -> usize {
+        (frames + self.odd as usize) / 2
+    }
+
+    /// Takes file frames of interleaved 16-bit `pcm` (1 or 2 `channels`) from
+    /// `*position` until the filter gives a halved frame, or `pcm` runs out; a frame
+    /// left then waits in the filter for its pair. Only frames that are played (or
+    /// skipped past) go in, so at a loop's end the history is the loop's own tail.
+    pub(crate) fn next(
         &mut self,
-        pcm: &mut [i16],
-        produced: usize,
+        pcm: &[i16],
+        position: &mut usize,
         channels: usize,
-    ) -> usize {
-        let mut written = 0;
-        for at in (0..produced).step_by(channels) {
-            let left = f32::from(pcm[at]);
-            let right = f32::from(pcm[at + channels - 1]);
+    ) -> Option<PcmFrame> {
+        while *position < pcm.len() {
+            let left = f32::from(pcm[*position]);
+            let right = f32::from(pcm[*position + channels - 1]);
+            *position += channels;
             if let Some([left, right]) = self.push([left, right]) {
-                pcm[written] = to_i16(left);
-                if channels == 2 {
-                    pcm[written + 1] = to_i16(right);
-                }
-                written += channels;
+                return Some(PcmFrame {
+                    left: to_i16(left),
+                    right: to_i16(right),
+                });
             }
         }
-        written
+        None
     }
 
     /// Takes one frame; gives one back for every second.

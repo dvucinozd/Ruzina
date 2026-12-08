@@ -26,24 +26,34 @@ AIFF first. This was the follow-up named in
     that, the filter still carries the audio from before the jump to the loop; cached,
     that fragment would repeat on every pass. This is the rule the WAV decoder follows
     since Codex's P2 finding on #227.
-- **`wav.rs`.** `HalfBand::halve_in_place` halves the FLAC decoder's 16-bit output in its
-  own buffer; `realign` starts a new pair after a seek.
+  - The FLAC decoder's buffer keeps the file's frames, and each one goes through the
+    filter only as it is played or skipped past. At a loop's end the filter has taken
+    exactly the loop's tail, and the wrap carries on from it. The first version filtered
+    the whole buffer at once, so the wrap carried on from the audio after the loop's
+    end; Codex's P2 finding on #231.
+- **`wav.rs`.** `HalfBand::next` gives one halved frame from the file's frames;
+  `realign` starts a new pair after a seek.
 
 ## Tests
 
 - A new fixture, `hires.flac`: 96 kHz, 16-bit, 50 ms, 1 kHz on the left and 30 kHz on the
-  right. `generate.py` makes it in `hires()`, so the older fixtures keep their bytes.
+  right, both stopping at 31 ms. `generate.py` makes it in `hires()`, so the older
+  fixtures keep their bytes.
 - `codec_streams.rs`:
   - `deep_flac_96khz_is_halved_to_48khz_and_matches_its_source`: the 96 kHz `deep.flac`
     (the 48 kHz chirp upsampled by FFmpeg) comes back as 12,000 frames at 48 kHz. Fifteen
     frames late, it matches the 48 kHz source exactly.
   - `hires_flac_keeps_1khz_and_filters_30khz_before_halving`: 1 kHz peaks at 16,000 and
-    30 kHz at 1.
+    30 kHz at 1, before the tones stop.
   - `halved_flac_seeks_land_on_even_file_frames_and_settle_onto_a_straight_decode`: from
     the 31st frame after a seek, the output equals a straight decode. It fails at 29.
   - `halved_short_flac_loop_is_cached_once_the_filter_has_settled`: a 1 ms loop reached
     by a jump back. The first pass differs from the file where the jump is heard, and
-    every later frame matches it. It fails without the 32-frame rule.
+    every later frame matches it. It fails without the 32-frame rule, and with the
+    first version's whole-buffer filter.
+  - `halved_flac_loop_wraps_onto_its_own_tail_not_the_audio_after_it`: a 20–31 ms loop,
+    too long to cache, ends where the file falls silent. After each wrap every frame
+    matches the file. It fails with the whole-buffer filter.
   - The 96 kHz FLAC streams still pass the single-byte read test and the end-seek test.
 - `deck_play`: `a_96_khz_flac_track_is_halved_to_48_khz`.
 - Rust checks for the board, and the `firmware-rust` workspace's fmt, clippy and tests.
