@@ -5,12 +5,18 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s284 (app `18a0971c…`, version `s284`), in slot ota_1: memory cues
-  stored, deleted and reset on the Hot Cues page, branch `ogranak/memory-cue-edit`
-  (`f41f844`, on main `46641b3`). Sent from the Web Remote and kept. The owner stored,
-  deleted, reloaded and reset: "Sve radi"
-  ([memory cue editing](reviews/2026-12-08-memory-cue-edit.md)).
+- **On the board:** s287 (app `fab1a4bf…`, version `s287`), in slot ota_1: the headphones
+  as split mono, branch `ogranak/cue-split` (`3125563`, on main `5a15aff`). Sent from the
+  Web Remote and kept. The owner switched SPLIT and STEREO with headphones on the FLX4:
+  "sve radi" ([split mono](reviews/2026-12-08-cue-split.md)).
 - **Before it:**
+  - s286 (`4d4c7078…`), 24- and 32-bit WAV, AIFF and 96 kHz sources (branch
+    `ogranak/wav24-aiff`, `9f18961`), in ota_0. Kept, but those formats are untested: no
+    such files on the stick yet.
+  - s285 (`96189a47…`), the same without the short-loop fix: built, never sent.
+  - s284 (`18a0971c…`), memory cues stored, deleted and reset on the Hot Cues page
+    (`f41f844`). The owner stored, deleted, reloaded and reset: "Sve radi"
+    ([memory cue editing](reviews/2026-12-08-memory-cue-edit.md)).
   - s283 (`b31b2fe8…`), Censor (`4529e63`), in ota_0. The owner held Shift + PLAY on both
     decks: the track plays backwards and returns where it ran on to
     ([Censor](reviews/2026-12-08-censor.md)). main has Censor's seek fix as well (#225).
@@ -148,7 +154,7 @@ them. The owner's listening checks are separate, shorter runs. The
 | Deck screen | Slint, with waveforms drawn by Rust; on black since the GUI pass (2026-11-26): rekordbox 3-band waveforms with a neon green playhead (red until 2026-12-06), 814×200 lanes with a grey phase strip between them (deck 1 red, deck 2 blue; no offset label since 2026-12-06), taller deck cards outlined in their deck's colour with 80-pixel overviews and Hot Cue flags on the overview page, the tempo in cyan; an empty deck's card keeps a loaded one's layout (NO TRACK, 00:00); a tap on a card's overview seeks there (s277), only in the track it shows and to the end of any length (s281); larger PLAY, CUE, MT and Q; Library with ten larger rows, sort buttons, BPM ±4 % and key colours; Croatian letters. The pages can be drawn on the PC (`examples/render_screens.rs`) | [screen](reviews/2026-11-10-deck-screen.md), [palette](reviews/2026-11-21-rust-palette.md), [layout](reviews/2026-11-21-screen-layout.md), [Library filters](reviews/2026-11-21-library-filters.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [GUI pass](reviews/2026-11-26-gui-pass.md), [letters](reviews/2026-11-13-latin-glyphs.md), [load turns](reviews/2026-12-07-load-turns.md) |
 | Screen speed | Big frames 84 → 61 ms (Library), 50 → 41 ms (Settings); the lanes and the phase strip move at every refresh (61 a second); a PPA copy that does not end in 50 ms hands the drawing to the CPU, so the screen cannot stand still on it | [draw speed](reviews/2026-11-16-screen-draw-speed.md), [UI pool](reviews/2026-11-16-ui-pool.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [smooth lanes](reviews/2026-11-25-smooth-lanes.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Playlists and covers | Rekordbox's playlist tree in the Library, each deck's cover | [playlists and covers](reviews/2026-11-16-playlists-covers.md) |
-| Settings | LOAD LOCK, VINYL/CDJ, brightness, MAIN trim, screensaver wait, kept on flash | [settings](reviews/2026-11-17-settings.md), [screensaver](reviews/2026-11-21-screensaver.md) |
+| Settings | LOAD LOCK, VINYL/CDJ, brightness, MAIN trim, headphones STEREO or SPLIT (master left, cue right; s287), screensaver wait, kept on flash | [settings](reviews/2026-11-17-settings.md), [screensaver](reviews/2026-11-21-screensaver.md), [split mono](reviews/2026-12-08-cue-split.md) |
 | Controllers | The FLX4, checked again on every image from s235 to s242 (2026-11-27). DDJ-400, DJ2GO2 Touch, S2 MK3 and Inpulse 500 profiles are chosen by VID:PID; they are untested on this hardware. Audio for the Inpulse 500 (UAC1 at 44.1 kHz with explicit feedback, native headphones) and the S2 MK3 (UAC2 at high speed, clock negotiated, 125 µs packets) is written and host-tested against their captured descriptors, but has not played on this board. When the deck refuses a controller's audio it logs why. The Web Remote's SETUP lists the profiles | [profiles](reviews/2026-11-21-controller-profiles.md), [in SETUP](reviews/2026-11-25-profiles-and-polish.md), [S2 and Inpulse audio](reviews/2026-11-26-s2-inpulse-audio.md) |
 | Boot screen and screensaver | The owner's wordmark with a shine sliding across it; the screensaver on black with one of the owner's sayings each minute; a press only wakes it | [screensaver](reviews/2026-11-21-screensaver.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Wi-Fi and Web Remote | The deck's own network (C6 via ESP-Hosted, 2.12.11 on both sides since s244). A console page that works upright and sideways: overviews, meters, Hot Cues 1–8, EQ knobs, mixer, a library of USB 1 or USB 2, four connections, soft takeover; a SETUP view for the deck's settings and information, the network's password, the controller profiles and firmware updates | [network](reviews/2026-11-15-wifi-in-the-deck-image.md), [takeover](reviews/2026-11-15-fader-takeover.md), [connections](reviews/2026-11-16-web-connections.md), [console](reviews/2026-11-22-web-remote-console.md), [SETUP](reviews/2026-11-25-web-remote-setup.md), [password](reviews/2026-11-25-web-remote-network.md) |

@@ -562,6 +562,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   replaces the export's and is kept in the Hot Cue journal under an `m` key. On s284 the
   owner found it all working; three banks saved, 0/0 underruns. The load in the audio
   fill no longer allocates for the screen, and its stack is 3152 bytes (s283 2800).
+- **Headphones as split mono (2026-12-08):** [split mono](reviews/2026-12-08-cue-split.md),
+  branch `ogranak/cue-split`. HEADPHONES STEREO or SPLIT on the Settings page and the Web
+  Remote's SETUP; split puts the master in mono left and the cue in mono right, the MIX
+  knob idle, LEVEL still applying. On s287 the owner found it all working with headphones
+  on the FLX4; 0/0 underruns.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
