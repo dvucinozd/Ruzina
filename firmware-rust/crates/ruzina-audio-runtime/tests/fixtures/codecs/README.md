@@ -13,10 +13,14 @@ sizes vary, with and without the Xing/LAME frame, both behind FFmpeg's ID3v2 tag
 exercise RP-08 indexed cold seeks and scanned duration. They were added by
 `long_vbr()` alone, so the older fixtures kept their bytes. Native
 FLAC covers 16-bit stereo/mono, 24-bit 96 kHz stereo (9,216-frame blocks), and a
-hand-built 32-bit VERBATIM stereo frame with valid header/frame CRCs.
+hand-built 32-bit VERBATIM stereo frame with valid header/frame CRCs. `hires.flac`
+(added by `hires()` alone) is 50 ms of 16-bit 96 kHz stereo: 1 kHz on the left, 30 kHz
+on the right, both stopping at 31 ms. The deck halves 96 kHz FLAC, so the first must pass and the second must
+be filtered out.
 
 `*-reference.pcm` is independently decoded signed PCM16 stereo from FFmpeg.
 Mono is duplicated at unity explicitly; FFmpeg's automatic stereo upmix would
 attenuate it. MP3 tests require matching frame count, >70 dB SNR and at most 16
 sample units of decoder difference. FLAC16 matches source PCM exactly. Deeper
-FLAC conversions permit one PCM16 unit for rounding differences.
+FLAC conversions permit one PCM16 unit for rounding differences. `deep.flac` is halved
+to 48 kHz and compared with `stereo.wav`, 15 frames late.

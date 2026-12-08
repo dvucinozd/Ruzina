@@ -576,6 +576,10 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   out as 16-bit samples (profile bit 6) where the descriptor says 24-bit. Its VINYL
   button flips the saved jog setting, and its lamp follows. The descriptor walk accepts
   the SB3's one lone last byte. Host-tested only: there is no SB3 here.
+- **Hi-res FLAC (2026-12-08):** [88.2 and 96 kHz FLAC](reviews/2026-12-08-flac-hires.md),
+  branch `ogranak/flac-hires`. FLAC from 64 to 128 kHz goes through the same half-band
+  filter as WAV and AIFF; positions and seeks count halved frames, and a short loop is
+  cached only once the filter has settled. Host-tested only so far.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

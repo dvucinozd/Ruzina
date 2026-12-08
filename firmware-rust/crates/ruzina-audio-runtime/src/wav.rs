@@ -400,20 +400,58 @@ const HALF_BAND_ODD: [f32; 16] = [
 const HALF_BAND_HISTORY: usize = 64;
 /// The centre tap is this many frames behind the newest.
 const HALF_BAND_MIDDLE: usize = 2 * HALF_BAND_ODD.len() - 1;
+/// Decoded (halved) frames the filter's 63 taps span.
+pub(crate) const HALF_BAND_SETTLE_FRAMES: u32 = HALF_BAND_ODD.len() as u32 * 2;
 
 #[derive(Clone, Copy)]
-struct HalfBand {
+pub(crate) struct HalfBand {
     history: [[f32; 2]; HALF_BAND_HISTORY],
     newest: usize,
     odd: bool,
 }
 
 impl HalfBand {
-    const SILENT: Self = Self {
+    pub(crate) const SILENT: Self = Self {
         history: [[0.0; 2]; HALF_BAND_HISTORY],
         newest: 0,
         odd: false,
     };
+
+    /// The next frame pushed is the first of a pair, as at the start of a stream: after a
+    /// seek the pairs line up with even file frames again. The history stays, so the
+    /// join is filtered like any other frame.
+    pub(crate) fn realign(&mut self) {
+        self.odd = false;
+    }
+
+    /// Halved frames the filter gives for `frames` more file frames.
+    pub(crate) const fn halved_from(&self, frames: usize) -> usize {
+        (frames + self.odd as usize) / 2
+    }
+
+    /// Takes file frames of interleaved 16-bit `pcm` (1 or 2 `channels`) from
+    /// `*position` until the filter gives a halved frame, or `pcm` runs out; a frame
+    /// left then waits in the filter for its pair. Only frames that are played (or
+    /// skipped past) go in, so at a loop's end the history is the loop's own tail.
+    pub(crate) fn next(
+        &mut self,
+        pcm: &[i16],
+        position: &mut usize,
+        channels: usize,
+    ) -> Option<PcmFrame> {
+        while *position < pcm.len() {
+            let left = f32::from(pcm[*position]);
+            let right = f32::from(pcm[*position + channels - 1]);
+            *position += channels;
+            if let Some([left, right]) = self.push([left, right]) {
+                return Some(PcmFrame {
+                    left: to_i16(left),
+                    right: to_i16(right),
+                });
+            }
+        }
+        None
+    }
 
     /// Takes one frame; gives one back for every second.
     fn push(&mut self, frame: [f32; 2]) -> Option<[f32; 2]> {

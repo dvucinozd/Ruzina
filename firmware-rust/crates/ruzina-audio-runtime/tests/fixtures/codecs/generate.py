@@ -98,3 +98,25 @@ def long_vbr():
 
 
 long_vbr()
+
+
+def hires():
+    """A 96 kHz 16-bit FLAC the deck halves: 1 kHz on the left passes, 30 kHz on the
+    right would alias to 18 kHz and is filtered out. Phases are reduced exactly. Both
+    stop at 31 ms, so a loop ending there is heard wrong if the filter runs past it."""
+    with wave.open(str(ROOT / "hires-input.wav"), "wb") as out:
+        out.setnchannels(2)
+        out.setsampwidth(2)
+        out.setframerate(96000)
+        data = bytearray()
+        for i in range(4800):
+            for cycles, period in [(1, 96), (5, 16)]:
+                value = int(16000 * math.sin(2 * math.pi * (cycles * i % period) / period))
+                value = value if i < 31 * 96 else 0
+                data.extend(value.to_bytes(2, "little", signed=True))
+        out.writeframes(data)
+    ffmpeg("-i", "hires-input.wav", "-c:a", "flac", "hires.flac")
+    (ROOT / "hires-input.wav").unlink()  # generated intermediate only
+
+
+hires()
