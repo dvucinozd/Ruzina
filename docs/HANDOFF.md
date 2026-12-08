@@ -581,6 +581,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   filter as WAV and AIFF; positions and seeks count halved frames, and a short loop is
   cached only once the filter has settled. On s288 (all of main `2993aac`) the owner
   played a 96 kHz FLAC test track on both decks: "sve radi", 0/0 underruns.
+- **Cue journal refusals (2026-12-09):** [a refused bank no longer stops the others](reviews/2026-12-09-cue-journal.md),
+  branch `ogranak/cue-journal`, findings 4 and 9 of the review of main `2993aac`. A full
+  or unreadable bucket refuses its one bank, kept in RAM for reloads; the journal stays
+  open for the rest, and a track's Hot Cues and memory cues are read apart. Event 17 times
+  the journal alone. Host-tested; not yet on the board.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

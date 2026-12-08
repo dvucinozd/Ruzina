@@ -887,11 +887,14 @@ mod load_event {
     pub const PASS: u32 = 5;
     /// Failure; value is the stage (1 mount, 2 allocation, 3 import, 4 stale).
     pub const FAILED: u32 = 6;
-    /// A Hot Cue bank reached flash; value is the time it took in microseconds.
+    /// A Hot Cue bank reached flash; value is the journal's time on it in microseconds
+    /// (before s290 the whole turn's time up to the save: an upper bound).
     #[cfg(feature = "idf-deck-engine")]
     pub const HOT_CUES_SAVED: u32 = 17;
     /// The Hot Cue journal failed and is off until it opens again; value is 1
-    /// for a read, 2 for a write, 3 for erasing a spare sector ahead of time.
+    /// for a read, 2 for a write, 3 for erasing a spare sector ahead of time. Value 4
+    /// is a bank the journal refused (its bucket full or unreadable, or its key another
+    /// track's), 5 a track's record it could not read: the journal stays open.
     #[cfg(feature = "idf-deck-engine")]
     pub const HOT_CUES_FAILED: u32 = 18;
     /// The Hot Cue journal opened again after a fault, while no deck played; value

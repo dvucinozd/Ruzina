@@ -592,6 +592,108 @@ impl JournalRetry {
     }
 }
 
+/// What a Hot Cue journal error says about the journal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum JournalFault {
+    /// The flash failed, or an offset fell outside the partition: the journal closes and
+    /// opens again later ([`JournalRetry`]).
+    Flash,
+    /// Only this track's record: its bucket is full or unreadable, or another track
+    /// holds its key. Opening the journal again would change nothing, and every other
+    /// bucket still works, so it stays open.
+    Record,
+}
+
+fn journal_fault<E>(
+    error: &ruzina_hot_cues::RecordBackedHotCueStoreError<
+        ruzina_hot_cues::journal::HotCueJournalError<E>,
+    >,
+) -> JournalFault {
+    use ruzina_hot_cues::RecordBackedHotCueStoreError::{Backend, Record};
+    use ruzina_hot_cues::journal::HotCueJournalError::{BucketFull, Corrupt, Flash, OutOfBounds};
+    match error {
+        Backend(Flash(_) | OutOfBounds) => JournalFault::Flash,
+        Backend(BucketFull | Corrupt) | Record(_) => JournalFault::Record,
+    }
+}
+
+/// Saves one bank: what became of it, and how long the journal took.
+fn save_cues<B>(
+    store: &mut ruzina_hot_cues::RecordBackedHotCueStore<B>,
+    bank: &crate::deck_transport::CueSave,
+    clock: impl Fn() -> u64,
+) -> (crate::deck_transport::SaveOutcome, u64)
+where
+    B: ruzina_hot_cues::HotCueRecordBackend<
+            Error = ruzina_hot_cues::journal::HotCueJournalError<()>,
+        >,
+{
+    use crate::deck_transport::{CueSave, SaveOutcome};
+    use ruzina_hot_cues::HotCueStore;
+    use ruzina_hot_cues::memory::MemoryCueStore;
+    let start = clock();
+    let result = match bank {
+        CueSave::Hot(bank) => store.save(bank),
+        CueSave::Memory(bank) => store.save_memory(bank),
+        CueSave::MemoryReset(id) => store.clear_memory(*id),
+    };
+    let took = clock().saturating_sub(start);
+    let outcome = match result.as_ref().map_err(journal_fault) {
+        Ok(()) => SaveOutcome::Saved,
+        Err(JournalFault::Record) => SaveOutcome::Refused,
+        Err(JournalFault::Flash) => SaveOutcome::Failed,
+    };
+    (outcome, took)
+}
+
+/// A record read from the journal: `None` too when only its bucket or key is at fault
+/// (`unreadable` then set), `Err` when the flash failed.
+fn readable<T, E>(
+    read: Result<
+        Option<T>,
+        ruzina_hot_cues::RecordBackedHotCueStoreError<
+            ruzina_hot_cues::journal::HotCueJournalError<E>,
+        >,
+    >,
+    unreadable: &mut bool,
+) -> Result<Option<T>, ()> {
+    match read {
+        Ok(record) => Ok(record),
+        Err(error) if journal_fault(&error) == JournalFault::Record => {
+            *unreadable = true;
+            Ok(None)
+        }
+        Err(_) => Err(()),
+    }
+}
+
+/// A track's persisted cues: its Hot Cues, its own memory cues, and whether a record
+/// could not be read.
+type PersistedCues = (
+    Option<HotCueBank>,
+    Option<ruzina_hot_cues::memory::MemoryCueBank>,
+    bool,
+);
+
+/// A track's Hot Cues and its own memory cues, read apart: one that cannot be read does
+/// not cost the other. `Err` only when the flash failed.
+fn load_cues<B>(
+    store: &mut ruzina_hot_cues::RecordBackedHotCueStore<B>,
+    id: ruzina_core::MediaTrackId,
+) -> Result<PersistedCues, ()>
+where
+    B: ruzina_hot_cues::HotCueRecordBackend<
+            Error = ruzina_hot_cues::journal::HotCueJournalError<()>,
+        >,
+{
+    use ruzina_hot_cues::HotCueStore;
+    use ruzina_hot_cues::memory::MemoryCueStore;
+    let mut unreadable = false;
+    let cues = readable(store.load(id), &mut unreadable)?;
+    let memory = readable(store.load_memory(id), &mut unreadable)?;
+    Ok((cues, memory, unreadable))
+}
+
 /// A finished load the engine has not taken yet, and the screen's view of it.
 struct Loading {
     request: LoadRequest,
@@ -729,35 +831,34 @@ pub(super) fn run() -> i32 {
         if !playing.into_iter().any(|p| p)
             && let Some(bank) = crate::deck_transport::HOT_CUE_SAVES.take()
         {
-            use crate::deck_transport::CueSave;
-            use ruzina_hot_cues::HotCueStore;
-            use ruzina_hot_cues::memory::MemoryCueStore;
-            let saved = hot_cues.as_mut().map(|store| {
-                match bank {
-                    CueSave::Hot(bank) => store.save(&bank),
-                    CueSave::Memory(bank) => store.save_memory(&bank),
-                    CueSave::MemoryReset(id) => store.clear_memory(id),
+            use crate::deck_transport::SaveOutcome;
+            // Timed around the journal alone: the turn's earlier work is not the flash's.
+            let outcome = match hot_cues.as_mut() {
+                Some(store) => {
+                    let (outcome, took) = save_cues(store, &bank, now_us);
+                    if outcome == SaveOutcome::Saved {
+                        report(load_event::HOT_CUES_SAVED, took as u32);
+                    }
+                    outcome
                 }
-                .is_ok()
-            });
-            let took = now_us().saturating_sub(now);
+                None => SaveOutcome::Failed,
+            };
             // A rotation may have left a spare with data.
             spares_left = true;
-            match saved {
-                Some(true) => {
-                    journal_retry.worked();
-                    report(load_event::HOT_CUES_SAVED, took as u32);
-                }
-                Some(false) => {
+            match outcome {
+                SaveOutcome::Saved => journal_retry.worked(),
+                // One bucket's trouble: the journal stays open for every other track.
+                SaveOutcome::Refused => report(load_event::HOT_CUES_FAILED, 4),
+                SaveOutcome::Failed if hot_cues.is_some() => {
                     hot_cues = None;
                     journal_retry.failed(now);
                     crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
                     report(load_event::HOT_CUES_FAILED, 2);
                 }
-                None => {}
+                SaveOutcome::Failed => {}
             }
             // The engine keeps a bank flash did not take, for later.
-            crate::deck_transport::hot_cue_save_done(saved == Some(true));
+            crate::deck_transport::hot_cue_save_done(outcome);
         }
         // Erasing a flash sector stalls everything running from flash and PSRAM for
         // tens of milliseconds, the USB audio fill included. With no audio flowing
@@ -959,16 +1060,15 @@ pub(super) fn run() -> i32 {
                     .unwrap_or(([0; 16], 0));
                 let id = ruzina_core::MediaTrackId(track_id);
                 let (persisted_cues, persisted_memory) = if ready {
-                    use ruzina_hot_cues::HotCueStore;
-                    use ruzina_hot_cues::memory::MemoryCueStore;
                     // The track's Hot Cues and its own memory cues, one journal read each.
-                    match hot_cues.as_mut().map(|store| {
-                        store
-                            .load(id)
-                            .and_then(|cues| Ok((cues, store.load_memory(id)?)))
-                    }) {
-                        Some(Ok(banks)) => banks,
-                        Some(Err(_)) => {
+                    match hot_cues.as_mut().map(|store| load_cues(store, id)) {
+                        Some(Ok((cues, memory, unreadable))) => {
+                            if unreadable {
+                                report(load_event::HOT_CUES_FAILED, 5);
+                            }
+                            (cues, memory)
+                        }
+                        Some(Err(())) => {
                             hot_cues = None;
                             journal_retry.failed(now);
                             crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
@@ -1088,6 +1188,125 @@ fn failed_load(request: LoadRequest) -> LoadResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The journal's partition in RAM, as NOR flash behaves; `broken` fails every read.
+    struct Flash {
+        bytes: std::vec::Vec<u8>,
+        broken: bool,
+    }
+
+    impl ruzina_hot_cues::journal::HotCueJournalFlash for Flash {
+        type Error = ();
+
+        fn read(&mut self, offset: u32, output: &mut [u8]) -> Result<(), ()> {
+            if self.broken {
+                return Err(());
+            }
+            let start = offset as usize;
+            output.copy_from_slice(&self.bytes[start..start + output.len()]);
+            Ok(())
+        }
+
+        fn write_nor(&mut self, offset: u32, data: &[u8]) -> Result<(), ()> {
+            let start = offset as usize;
+            for (old, new) in self.bytes[start..start + data.len()].iter_mut().zip(data) {
+                *old &= *new;
+            }
+            Ok(())
+        }
+
+        fn erase_sector(&mut self, offset: u32) -> Result<(), ()> {
+            let start = offset as usize;
+            self.bytes[start..start + 4096].fill(0xff);
+            Ok(())
+        }
+    }
+
+    type TestStore = ruzina_hot_cues::RecordBackedHotCueStore<
+        ruzina_hot_cues::journal::HotCueJournalBackend<Flash>,
+    >;
+
+    fn journal() -> TestStore {
+        let size = ruzina_hot_cues::journal::HOT_CUE_JOURNAL_PARTITION_SIZE as usize;
+        ruzina_hot_cues::RecordBackedHotCueStore::new(
+            ruzina_hot_cues::journal::HotCueJournalBackend::new(Flash {
+                bytes: std::vec![0xff; size],
+                broken: false,
+            }),
+        )
+    }
+
+    /// Track `n`'s Hot Cues: its key differs from every other `n`'s.
+    fn cues(n: u32) -> crate::deck_transport::CueSave {
+        let mut id = [0x55; 16];
+        id[..4].copy_from_slice(&n.to_le_bytes());
+        let mut bank = HotCueBank::empty(ruzina_core::MediaTrackId(id));
+        assert!(bank.set_single(0, 1_000 + n));
+        crate::deck_transport::CueSave::Hot(bank)
+    }
+
+    #[test]
+    fn a_full_bucket_refuses_its_bank_and_the_journal_keeps_saving_the_others() {
+        use crate::deck_transport::SaveOutcome;
+        use ruzina_hot_cues::HotCueStore;
+        let mut store = journal();
+        let clock = || 0;
+        // Tracks until one lands in a bucket that holds 24 others already.
+        let full = (0..4_000)
+            .find(|&n| save_cues(&mut store, &cues(n), clock).0 != SaveOutcome::Saved)
+            .expect("some bucket fills");
+        assert_eq!(
+            save_cues(&mut store, &cues(full), clock).0,
+            SaveOutcome::Refused,
+            "a full bucket, not a flash fault"
+        );
+        // The next tracks in other buckets go on, and read back.
+        let next = (full + 1..full + 100)
+            .find(|&n| save_cues(&mut store, &cues(n), clock).0 == SaveOutcome::Saved)
+            .expect("another bucket has room");
+        let crate::deck_transport::CueSave::Hot(bank) = cues(next) else {
+            unreachable!()
+        };
+        assert_eq!(store.load(bank.track_id()), Ok(Some(bank)));
+        // A flash that fails is a fault, which closes the journal.
+        store.backend_mut().flash_mut().broken = true;
+        assert_eq!(
+            save_cues(&mut store, &cues(full + 200), clock).0,
+            SaveOutcome::Failed
+        );
+    }
+
+    #[test]
+    fn a_tracks_hot_cues_and_memory_cues_are_read_apart() {
+        use ruzina_hot_cues::HotCueStore;
+        use ruzina_hot_cues::memory::{MemoryCue, MemoryCueBank, MemoryCueStore};
+        let mut store = journal();
+        let a = ruzina_core::MediaTrackId([1; 16]);
+        let mut memory = MemoryCueBank::empty(a);
+        assert_eq!(
+            memory.put(MemoryCue {
+                start_ms: 2_000,
+                end_ms: None
+            }),
+            Ok(())
+        );
+        assert_eq!(store.save_memory(&memory), Ok(()));
+        // Another track whose id starts as `a`'s holds the Hot Cue key `a` would have.
+        let mut b = [1; 16];
+        b[15] = 2;
+        let mut hot = HotCueBank::empty(ruzina_core::MediaTrackId(b));
+        assert!(hot.set_single(0, 500));
+        assert_eq!(store.save(&hot), Ok(()));
+        // `a`'s Hot Cues cannot be read, and its memory cues still come; the other way
+        // round for `b`.
+        assert_eq!(load_cues(&mut store, a), Ok((None, Some(memory), true)));
+        assert_eq!(
+            load_cues(&mut store, ruzina_core::MediaTrackId(b)),
+            Ok((Some(hot), None, true))
+        );
+        store.backend_mut().flash_mut().broken = true;
+        assert_eq!(load_cues(&mut store, a), Err(()));
+    }
 
     #[test]
     fn a_failed_journal_opens_again_a_few_times_further_apart_while_no_deck_plays() {
