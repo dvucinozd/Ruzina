@@ -499,7 +499,9 @@ with deck 1's track in place of the tone.
 
 - **Load and decode.** The controller's Load on deck 1 hands the selected
   track to the SD load task. After its first pass, that task decodes the
-  track's audio file (MP3, FLAC or 16-bit WAV) with `ruzina-audio-runtime`'s
+  track's audio file (MP3, FLAC, WAV at 16, 24 or 32 bits or float, or AIFF; 88.2 and
+  96 kHz halved, [WAV and AIFF](../../docs/reviews/2026-12-08-wav24-aiff.md)) with
+  `ruzina-audio-runtime`'s
   `SourceDecoder`, into a 65536-frame PSRAM ring.
 - **Playback.** The USB client task resamples the ring to 48 kHz with the
   product's `ResamplerState` and plays it on both headphone channels while
