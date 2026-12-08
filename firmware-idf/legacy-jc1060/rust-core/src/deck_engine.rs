@@ -213,6 +213,9 @@ pub(crate) struct Engine {
     memory_unsent: [bool; 2],
     /// The screen's serial of the loaded track's view, which its memory list names.
     serial: [u32; 2],
+    /// Each deck's memory cue list revision: a load or an edit moves it, so an edit
+    /// tapped on a list the screen showed before is told apart (`deck_view::memory_key`).
+    memory_rev: [u8; 2],
     /// Banks the flash journal has not taken yet, one per track, oldest first.
     /// Flash waits until no deck plays, which a long mix can put off.
     hot_cue_saves: [Option<CueSave>; HOT_CUE_SAVES_QUEUED],
@@ -271,6 +274,7 @@ impl Engine {
             memory_own: [None; 2],
             memory_unsent: [false; 2],
             serial: [0; 2],
+            memory_rev: [0; 2],
             hot_cue_saves: [None; HOT_CUE_SAVES_QUEUED],
             hot_cue_in_flight: None,
             hot_cues_refused: [None; HOT_CUES_REFUSED_KEPT],
@@ -559,13 +563,14 @@ impl Engine {
         }
     }
 
-    /// Deck `i`'s memory cues from the export, when they belong to the loaded track.
-    fn exported_memory(&self, i: usize) -> &[(u32, Option<u32>)] {
+    /// Deck `i`'s memory cues from the export, once the loaded track's grid is here:
+    /// `None` until then, which is not the same as an export without memory cues.
+    fn exported_memory(&self, i: usize) -> Option<&[(u32, Option<u32>)]> {
         let loaded = self.source[i].map(|source| source.index);
         self.grids[i]
             .as_deref()
-            .filter(|grid| Some(grid.index) == loaded)
-            .map_or(&[], |grid| &*grid.memory)
+            .filter(|grid| Some(grid.index) == loaded && grid.serial == self.serial[i])
+            .map(|grid| &*grid.memory)
     }
 
     /// The loaded track's own memory cues, if it has them.
@@ -579,14 +584,16 @@ impl Engine {
     fn memory_cue(&self, i: usize, n: usize) -> Option<(u32, Option<u32>)> {
         match self.own_memory(i) {
             Some(bank) => bank.cues().get(n).map(|cue| (cue.start_ms, cue.end_ms)),
-            None => self.exported_memory(i).get(n).copied(),
+            None => self.exported_memory(i).unwrap_or(&[]).get(n).copied(),
         }
     }
 
     /// How many memory cues deck `i`'s track has.
     fn memory_count(&self, i: usize) -> usize {
-        self.own_memory(i)
-            .map_or(self.exported_memory(i).len(), |bank| bank.cues().len())
+        self.own_memory(i).map_or_else(
+            || self.exported_memory(i).unwrap_or(&[]).len(),
+            |bank| bank.cues().len(),
+        )
     }
 
     /// Calls memory cue `n` of the deck's track, as a CDJ's CALL does: the deck moves
@@ -610,8 +617,9 @@ impl Engine {
     }
 
     /// The bank an edit of deck `i`'s memory cues starts from: the track's own, or the
-    /// export's list. `None` without a track, or when the export has more cues than a
-    /// bank keeps.
+    /// export's list. `None` without a track, before the track's export is here (an
+    /// edit then would leave the export's cues out), or when the export has more cues
+    /// than a bank keeps.
     #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
     fn memory_bank(&self, i: usize) -> Option<MemoryCueBank> {
         let id = self.track_id[i].filter(|_| self.source[i].is_some())?;
@@ -619,27 +627,67 @@ impl Engine {
             Some(bank) => Some(*bank),
             None => MemoryCueBank::from_source(
                 id,
-                self.exported_memory(i)
+                self.exported_memory(i)?
                     .iter()
                     .map(|&(start_ms, end_ms)| MemoryCue { start_ms, end_ms }),
             ),
         }
     }
 
-    /// The deck's track takes `bank` as its own memory cues, and flash keeps them.
+    /// The decks that have `id` loaded: an edit belongs to the track, so each of them
+    /// takes it, and the next edit on either keeps it.
     #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
-    fn keep_memory(&mut self, i: usize, bank: MemoryCueBank) {
-        self.memory_own[i] = Some(bank);
-        self.queue_hot_cues(CueSave::Memory(bank));
+    fn decks_with(&self, id: MediaTrackId) -> impl Iterator<Item = usize> + use<> {
+        let with: [bool; 2] =
+            core::array::from_fn(|i| self.source[i].is_some() && self.track_id[i] == Some(id));
+        (0..2).filter(move |&i| with[i])
+    }
+
+    /// Whether deck `i` still has the memory cue list `shown` names: the same track,
+    /// and with `rows`, the same list (a row number means nothing in another).
+    #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
+    fn shows(&self, i: usize, shown: u32, rows: bool) -> bool {
+        use crate::deck_view::{MEMORY_KEY_MASK, MEMORY_KEY_TRACK, memory_key};
+        let mask = if rows {
+            MEMORY_KEY_MASK
+        } else {
+            MEMORY_KEY_TRACK
+        };
+        (shown ^ memory_key(self.serial[i], self.memory_rev[i])) & mask == 0
+    }
+
+    /// Deck `i`'s list as the screen would show it after its next publish.
+    #[cfg(test)]
+    pub(crate) fn memory_shown(&self, i: usize) -> u32 {
+        crate::deck_view::memory_key(self.serial[i], self.memory_rev[i])
+    }
+
+    /// Deck `i`'s memory list changed: the screen gets it on the next turn.
+    fn memory_changed(&mut self, i: usize) {
         self.memory_unsent[i] = true;
+        self.memory_rev[i] = self.memory_rev[i].wrapping_add(1);
+    }
+
+    /// The track takes `bank` as its own memory cues, on every deck that has it, and
+    /// flash keeps them.
+    #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
+    fn keep_memory(&mut self, bank: MemoryCueBank) {
+        for i in self.decks_with(bank.track_id()) {
+            self.memory_own[i] = Some(bank);
+            self.memory_changed(i);
+        }
+        self.queue_hot_cues(CueSave::Memory(bank));
     }
 
     /// MEMORY on the Hot Cues page: stores where CUE returns to, or the running loop, as
     /// a memory cue of the deck's track. The deck does not move. False when there is no
     /// track or no room.
     #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
-    pub(crate) fn memory_store(&mut self, deck: DeckId) -> bool {
+    pub(crate) fn memory_store(&mut self, deck: DeckId, shown: u32) -> bool {
         let i = index(deck);
+        if !self.shows(i, shown, false) {
+            return false;
+        }
         let cue = match self.loop_ms[i] {
             Some((start_ms, end_ms)) => MemoryCue {
                 start_ms,
@@ -656,14 +704,18 @@ impl Engine {
         if bank.put(cue).is_err() {
             return false;
         }
-        self.keep_memory(i, bank);
+        self.keep_memory(bank);
         true
     }
 
-    /// DELETE and a memory cue tapped: the deck's track loses memory cue `n`.
+    /// DELETE and a memory cue tapped: the deck's track loses memory cue `n` of the
+    /// list `shown` names, if the deck still has that list.
     #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
-    pub(crate) fn memory_delete(&mut self, deck: DeckId, n: usize) -> bool {
+    pub(crate) fn memory_delete(&mut self, deck: DeckId, n: usize, shown: u32) -> bool {
         let i = index(deck);
+        if !self.shows(i, shown, true) {
+            return false;
+        }
         let Some((start_ms, _)) = self.memory_cue(i, n) else {
             return false;
         };
@@ -673,20 +725,25 @@ impl Engine {
         if !bank.delete(start_ms) {
             return false;
         }
-        self.keep_memory(i, bank);
+        self.keep_memory(bank);
         true
     }
 
     /// RESET: the deck's track drops its own memory cues, and the export's show again.
     #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
-    pub(crate) fn memory_reset(&mut self, deck: DeckId) -> bool {
+    pub(crate) fn memory_reset(&mut self, deck: DeckId, shown: u32) -> bool {
         let i = index(deck);
+        if !self.shows(i, shown, false) {
+            return false;
+        }
         let Some(id) = self.own_memory(i).map(MemoryCueBank::track_id) else {
             return false;
         };
-        self.memory_own[i] = None;
+        for i in self.decks_with(id) {
+            self.memory_own[i] = None;
+            self.memory_changed(i);
+        }
         self.queue_hot_cues(CueSave::MemoryReset(id));
-        self.memory_unsent[i] = true;
         true
     }
 
@@ -705,6 +762,7 @@ impl Engine {
                 i,
                 crate::deck_view::MemoryList {
                     serial: self.serial[i],
+                    revision: self.memory_rev[i],
                     own: self.own_memory(i).copied(),
                 },
             );
@@ -1018,7 +1076,16 @@ impl Engine {
                 DeckEffect::JogNudge { deck, ticks } => self.nudge[index(deck)].add(ticks),
                 // The render graph reads the FX from the deck state per block.
                 DeckEffect::ApplyBeatFx { .. } | DeckEffect::ApplyPadFx { .. } => {}
-                DeckEffect::PersistHotCues { bank, .. } => self.queue_hot_cues(CueSave::Hot(bank)),
+                DeckEffect::PersistHotCues { deck, bank } => {
+                    // The cues are the track's, not one deck's copy: another deck with
+                    // the track takes the edit too, so its next edit keeps this one.
+                    for i in self.decks_with(bank.track_id()) {
+                        if i != index(deck) {
+                            let _ = self.deck.update_local_hot_cues(DECKS[i], bank);
+                        }
+                    }
+                    self.queue_hot_cues(CueSave::Hot(bank));
+                }
                 DeckEffect::ScratchJog { deck, ticks, epoch } => {
                     if epoch == self.deck.deck(deck).scratch_epoch {
                         let i = index(deck);
@@ -1495,6 +1562,7 @@ impl Engine {
             self.faulted[i] = false;
             self.source[i] = committed.then_some(result.request);
             self.memory_unsent[i] = committed;
+            self.memory_rev[i] = self.memory_rev[i].wrapping_add(1);
             self.load_generation[i] = self.load_generation[i].wrapping_add(1);
             self.revision[i] = self.revision[i].wrapping_add(1);
             self.playing[i] = false;

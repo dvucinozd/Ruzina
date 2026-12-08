@@ -2392,15 +2392,25 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         let control = deck_view::TouchControl::Memory((n & 15) as u8);
         deck_view::TOUCH.push(deck as usize & 1, control);
     });
+    // An edit names the list it was tapped on, so a list replaced before the USB task
+    // takes it (another track, or the list edited) is left alone.
     ui.on_memory_store(|deck| {
-        deck_view::TOUCH.push(deck as usize & 1, deck_view::TouchControl::MemoryStore);
+        let deck = deck as usize & 1;
+        let shown = deck_view::shown_memory_key(deck);
+        deck_view::TOUCH.push(deck, deck_view::TouchControl::MemoryStore { shown });
     });
     ui.on_memory_delete(|deck, n| {
-        let control = deck_view::TouchControl::MemoryDelete((n & 15) as u8);
-        deck_view::TOUCH.push(deck as usize & 1, control);
+        let deck = deck as usize & 1;
+        let control = deck_view::TouchControl::MemoryDelete {
+            row: (n & 15) as u8,
+            shown: deck_view::shown_memory_key(deck),
+        };
+        deck_view::TOUCH.push(deck, control);
     });
     ui.on_memory_reset(|deck| {
-        deck_view::TOUCH.push(deck as usize & 1, deck_view::TouchControl::MemoryReset);
+        let deck = deck as usize & 1;
+        let shown = deck_view::shown_memory_key(deck);
+        deck_view::TOUCH.push(deck, deck_view::TouchControl::MemoryReset { shown });
     });
     // A setting tapped: in force at once (the USB client task applies it on its next
     // turn, the brightness here), saved by the load task once it has been quiet.
@@ -2700,6 +2710,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                     tracks[deck].as_deref(),
                     own_memory[deck].as_deref(),
                 );
+                deck_view::show_memory_key(deck, deck_view::memory_key(list.serial, list.revision));
                 lane_at[deck] = None;
                 mini_at[deck] = None;
             }

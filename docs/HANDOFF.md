@@ -581,6 +581,12 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   filter as WAV and AIFF; positions and seeks count halved frames, and a short loop is
   cached only once the filter has settled. On s288 (all of main `2993aac`) the owner
   played a 96 kHz FLAC test track on both decks: "sve radi", 0/0 underruns.
+- **Cue edits on one track (2026-12-09):** [both decks, one list](reviews/2026-12-09-cue-edit-safety.md),
+  branch `ogranak/cue-edit-safety`, findings 1–3 of the review of main `2993aac`. A memory
+  or Hot Cue edit goes to every deck with the track, so an edit on the other deck keeps
+  it. Memory edits wait for the track's export and name the list they were tapped on; a
+  late one does nothing. On s289 the owner edited one track's cues on both decks and
+  reloaded it: "sve radi", 0/0 underruns.
 - **Cue journal refusals (2026-12-09):** [a refused bank no longer stops the others](reviews/2026-12-09-cue-journal.md),
   branch `ogranak/cue-journal`, findings 4 and 9 of the review of main `2993aac`. A full
   or unreadable bucket refuses its one bank, kept in RAM for reloads; the journal stays

@@ -1,18 +1,22 @@
 # Current development status
 
-Updated 2026-12-08. This page is the one place that names the board's images; the other
+Updated 2026-12-09. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s288 (app `01026b89…`, version `s288`), in slot ota_1: main
-  `2993aac`, with split mono, the DDJ-SB3 profile and 88.2/96 kHz FLAC through the
-  half-band filter. Sent from the Web Remote and kept. The owner played a 24-bit 96 kHz
-  FLAC test track on both decks: "sve radi", sources at 48 kHz, 0/0 underruns, longest
-  fill 2775 µs ([hi-res FLAC](reviews/2026-12-08-flac-hires.md)).
+- **On the board:** s289 (app `8aa97062…`, version `s289`), in slot ota_0: main
+  `c8a3093` with cue edits reaching both decks of one track (`1b173b0`). Sent from the
+  Web Remote and kept. The owner edited memory cues and Hot Cues of one track on both
+  decks and reloaded it: "sve radi", 0/0 underruns, longest fill 2819 µs
+  ([cue edits on one track](reviews/2026-12-09-cue-edit-safety.md)).
 - **Before it:**
+  - s288 (`01026b89…`), main `2993aac`, with split mono, the DDJ-SB3 profile and
+    88.2/96 kHz FLAC through the half-band filter, in ota_1. The owner played a 24-bit
+    96 kHz FLAC test track on both decks: "sve radi", sources at 48 kHz, 0/0 underruns,
+    longest fill 2775 µs ([hi-res FLAC](reviews/2026-12-08-flac-hires.md)).
   - s286 (`4d4c7078…`), 24- and 32-bit WAV, AIFF and 96 kHz sources (`9f18961`, on main
-    `5a15aff`, so without split mono), in ota_0. The owner played four generated test
+    `5a15aff`, so without split mono). The owner played four generated test
     tracks: "sve radi", 0/0 underruns ([WAV and AIFF](reviews/2026-12-08-wav24-aiff.md)).
   - s287 (`fab1a4bf…`), the headphones as split mono (`3125563`). The owner
     switched SPLIT and STEREO with headphones on the FLX4: "sve radi"
@@ -151,7 +155,7 @@ them. The owner's listening checks are separate, shorter runs. The
 | Censor | Shift + PLAY held on a playing deck plays the history backwards while the deck runs on; the release fades back in 10 ms; the screen shows the backward position (s283) | [Censor](reviews/2026-12-08-censor.md) |
 | Beat FX and Pad FX | In the render graph, Delay and the channel switch included (s203); FX page by touch; the Overview's FX column in the effect's colour | [FX](reviews/2026-11-05-fx.md), [FX by touch](reviews/2026-11-12-fx-touch.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md) |
 | Hot Cues | From Rekordbox, own ones in a flash journal, erased ahead; a bank stays queued until the flash holds it, a failed save is reported, and a failed journal opens again while no deck plays | [Hot Cues](reviews/2026-11-06-hot-cues.md), [erase ahead](reviews/2026-11-13-hot-cue-erase-ahead.md), [page](reviews/2026-11-12-hot-cues-page.md), [review fixes](reviews/2026-12-04-review-fixes.md), [reopen](reviews/2026-12-07-review-fixes.md) |
-| Memory cues | Rekordbox memory cues on the lane, the HOT CUES page and the SAMPLER pads; STORE, DELETE and RESET in the MEMORY list, the track's own list kept in the Hot Cue journal (s284) | [memory cues](reviews/2026-11-17-memory-cues.md), [editing](reviews/2026-12-08-memory-cue-edit.md) |
+| Memory cues | Rekordbox memory cues on the lane, the HOT CUES page and the SAMPLER pads; STORE, DELETE and RESET in the MEMORY list, the track's own list kept in the Hot Cue journal (s284); an edit reaches both decks of one track, and a late one does nothing (s289) | [memory cues](reviews/2026-11-17-memory-cues.md), [editing](reviews/2026-12-08-memory-cue-edit.md), [both decks](reviews/2026-12-09-cue-edit-safety.md) |
 | FLX4 LEDs | Pad modes, SYNC, PFL, Smart buttons, Beat FX ON | [LEDs](reviews/2026-11-06-controller-leds.md) |
 | SYNC and Quantize | Beat sync, continuous SYNC, Quantize | [beat sync](reviews/2026-11-11-beat-sync.md), [continuous](reviews/2026-11-13-continuous-sync.md), [Quantize](reviews/2026-11-12-quantize.md) |
 | Master Tempo | Its own keylock; with SYNC, phase within 1 ms | [Master Tempo](reviews/2026-11-13-master-tempo.md), [stops](reviews/2026-11-13-mt-phase.md), [controller](reviews/2026-11-14-mt-on-controller.md), [with SYNC](reviews/2026-11-16-sync-mt-line.md) |

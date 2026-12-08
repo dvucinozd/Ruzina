@@ -494,6 +494,8 @@ const fn deck_id(deck: usize) -> DeckId {
 #[inline(never)]
 fn refresh_mix() {
     crate::deck_mix::with(|mix| {
+        // A loaded track's export first: an edit of its memory cues starts from it.
+        mix.engine().take_grids();
         // Taps on the deck screen, as the controller's buttons would send them.
         #[cfg(feature = "slint-ui")]
         while let Some((deck, control)) = crate::deck_view::TOUCH.pop() {
@@ -522,17 +524,19 @@ fn refresh_mix() {
                     }
                     continue;
                 }
-                // The MEMORY list edits the track's memory cues; flash keeps them.
-                crate::deck_view::TouchControl::MemoryStore => {
-                    mix.engine().memory_store(deck_id(deck));
+                // The MEMORY list edits the track's memory cues; flash keeps them. An
+                // edit tapped on a list the deck has since replaced does nothing.
+                crate::deck_view::TouchControl::MemoryStore { shown } => {
+                    mix.engine().memory_store(deck_id(deck), shown);
                     continue;
                 }
-                crate::deck_view::TouchControl::MemoryDelete(n) => {
-                    mix.engine().memory_delete(deck_id(deck), usize::from(n));
+                crate::deck_view::TouchControl::MemoryDelete { row, shown } => {
+                    mix.engine()
+                        .memory_delete(deck_id(deck), usize::from(row), shown);
                     continue;
                 }
-                crate::deck_view::TouchControl::MemoryReset => {
-                    mix.engine().memory_reset(deck_id(deck));
+                crate::deck_view::TouchControl::MemoryReset { shown } => {
+                    mix.engine().memory_reset(deck_id(deck), shown);
                     continue;
                 }
                 _ => {}
@@ -696,9 +700,9 @@ pub(crate) fn touch_events(
         TouchControl::LibraryPlaylists
         | TouchControl::LibraryStick(_)
         | TouchControl::Seek { .. }
-        | TouchControl::MemoryStore
-        | TouchControl::MemoryDelete(_)
-        | TouchControl::MemoryReset => {}
+        | TouchControl::MemoryStore { .. }
+        | TouchControl::MemoryDelete { .. }
+        | TouchControl::MemoryReset { .. } => {}
         // The pad in Hot Cue mode, whatever mode the controller's pads are in.
         TouchControl::HotCue { pad, delete, down } => events.push(
             on,
