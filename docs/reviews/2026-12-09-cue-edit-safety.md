@@ -1,6 +1,6 @@
 # Cue edits on one track, on both decks (2026-12-09)
 
-Branch `ogranak/cue-edit-safety`, from main `c8a3093`.
+Branch `ogranak/cue-edit-safety`, from main `c8a3093`; PR #233, on the board as s289.
 
 ## Why
 
@@ -71,3 +71,17 @@ and one more:
 
 The reviewer's versions of the first three fail on main `c8a3093`. `deck_view/tests.rs` round-trips
 the new touch words. Rust checks for the board (fmt, clippy, all 21 test runs).
+
+## On the board
+
+s289 (app `8aa97062…`, version `s289`) is main `c8a3093` with this change. It was sent
+from the Web Remote into ota_0 and kept (`ota keep slot=ota_0 result=ESP_OK`); s288 stays
+in ota_1. The owner loaded one track on both decks, stored a memory cue on each and set a
+Hot Cue on each, stopped the decks and reloaded the track: "sve radi".
+
+The log (`s289-cue-edit-safety/run-1.log`), from s289's boot on:
+
+- six cue banks reached flash (event 17);
+- 0/0 underruns;
+- the longest fill was 2819 µs;
+- no panic or abort.

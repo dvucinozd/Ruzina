@@ -585,7 +585,8 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   branch `ogranak/cue-edit-safety`, findings 1–3 of the review of main `2993aac`. A memory
   or Hot Cue edit goes to every deck with the track, so an edit on the other deck keeps
   it. Memory edits wait for the track's export and name the list they were tapped on; a
-  late one does nothing. Host-tested; not yet on the board.
+  late one does nothing. On s289 the owner edited one track's cues on both decks and
+  reloaded it: "sve radi", 0/0 underruns.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
