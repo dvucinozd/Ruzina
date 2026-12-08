@@ -5,11 +5,15 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s283 (app `b31b2fe8…`, version `s283`), in slot ota_0: Censor on
-  branch `ogranak/censor` (`4529e63`, on main `11bcd15`). Sent from the Web Remote and kept.
-  The owner held Shift + PLAY on both decks: the track plays backwards and returns where
-  it ran on to ([Censor](reviews/2026-12-08-censor.md)).
+- **On the board:** s284 (app `18a0971c…`, version `s284`), in slot ota_1: memory cues
+  stored, deleted and reset on the Hot Cues page, branch `ogranak/memory-cue-edit`
+  (`f41f844`, on main `46641b3`). Sent from the Web Remote and kept. The owner stored,
+  deleted, reloaded and reset: "Sve radi"
+  ([memory cue editing](reviews/2026-12-08-memory-cue-edit.md)).
 - **Before it:**
+  - s283 (`b31b2fe8…`), Censor (`4529e63`), in ota_0. The owner held Shift + PLAY on both
+    decks: the track plays backwards and returns where it ran on to
+    ([Censor](reviews/2026-12-08-censor.md)). main has Censor's seek fix as well (#225).
   - s282 (`994d3826…`), Censor without the backward screen position or its counters, in
     ota_1. The owner heard it only briefly.
   - s281 (`57e6c91f…`), #220, #221 and #222 merged locally on main `eed7d26`, the same
@@ -136,7 +140,7 @@ them. The owner's listening checks are separate, shorter runs. The
 | Censor | Shift + PLAY held on a playing deck plays the history backwards while the deck runs on; the release fades back in 10 ms; the screen shows the backward position (s283) | [Censor](reviews/2026-12-08-censor.md) |
 | Beat FX and Pad FX | In the render graph, Delay and the channel switch included (s203); FX page by touch; the Overview's FX column in the effect's colour | [FX](reviews/2026-11-05-fx.md), [FX by touch](reviews/2026-11-12-fx-touch.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md) |
 | Hot Cues | From Rekordbox, own ones in a flash journal, erased ahead; a bank stays queued until the flash holds it, a failed save is reported, and a failed journal opens again while no deck plays | [Hot Cues](reviews/2026-11-06-hot-cues.md), [erase ahead](reviews/2026-11-13-hot-cue-erase-ahead.md), [page](reviews/2026-11-12-hot-cues-page.md), [review fixes](reviews/2026-12-04-review-fixes.md), [reopen](reviews/2026-12-07-review-fixes.md) |
-| Memory cues | Rekordbox memory cues on the lane, the HOT CUES page and the SAMPLER pads | [memory cues](reviews/2026-11-17-memory-cues.md) |
+| Memory cues | Rekordbox memory cues on the lane, the HOT CUES page and the SAMPLER pads; STORE, DELETE and RESET in the MEMORY list, the track's own list kept in the Hot Cue journal (s284) | [memory cues](reviews/2026-11-17-memory-cues.md), [editing](reviews/2026-12-08-memory-cue-edit.md) |
 | FLX4 LEDs | Pad modes, SYNC, PFL, Smart buttons, Beat FX ON | [LEDs](reviews/2026-11-06-controller-leds.md) |
 | SYNC and Quantize | Beat sync, continuous SYNC, Quantize | [beat sync](reviews/2026-11-11-beat-sync.md), [continuous](reviews/2026-11-13-continuous-sync.md), [Quantize](reviews/2026-11-12-quantize.md) |
 | Master Tempo | Its own keylock; with SYNC, phase within 1 ms | [Master Tempo](reviews/2026-11-13-master-tempo.md), [stops](reviews/2026-11-13-mt-phase.md), [controller](reviews/2026-11-14-mt-on-controller.md), [with SYNC](reviews/2026-11-16-sync-mt-line.md) |
