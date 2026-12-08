@@ -892,6 +892,9 @@ impl Engine {
             };
             self.seeking[i] = Some(request);
             self.unsent_seek[i] = Some(request);
+            // Censor held across the jump needs a fresh press: the new position has
+            // no history behind it.
+            self.deck.end_censor(DECKS[i]);
             self.seek_epoch[i] = None;
             self.cushion[i] = None;
             self.revision[i] = self.revision[i].wrapping_add(1);

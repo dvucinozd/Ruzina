@@ -1548,4 +1548,19 @@ fn the_jog_and_a_new_source_end_censor() {
     assert!(!reader.censoring());
     assert_eq!(reader.censor_stats()[0], 2);
     assert_eq!(reader.censor_stats()[3], 2, "the jog and the new source");
+    // Still held after the seek, it does not start again over the new history,
+    // which holds nothing behind the heard frame; a fresh press does.
+    reader.set_censor(true);
+    take(&mut reader, ring, 100);
+    assert!(!reader.censoring());
+    reader.set_censor(false);
+    reader.set_censor(true);
+    assert!(reader.censoring());
+    played(&mut reader, ring, 50);
+    assert_eq!(reader.censor_stats()[0], 3);
+    assert_eq!(
+        reader.censor_stats()[2],
+        0,
+        "the fresh press starts inside the history"
+    );
 }

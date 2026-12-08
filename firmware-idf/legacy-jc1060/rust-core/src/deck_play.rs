@@ -339,6 +339,9 @@ pub(crate) struct Reader {
     /// Censor's telemetry: starts, frames played backwards, history edges reached, and
     /// ends forced by the jog or a new source.
     censor_stats: [u32; 4],
+    /// A new source ended Censor while it was held: the next start needs a release
+    /// first, since the new history holds nothing behind the heard frame.
+    censor_wait: bool,
 }
 
 /// Censor's backward playback, from the frame heard last at the press.
@@ -377,6 +380,7 @@ impl Reader {
             lag: 0,
             censor: None,
             censor_stats: [0; 4],
+            censor_wait: false,
         }
     }
 
@@ -410,13 +414,16 @@ impl Reader {
 
     /// Censor held (`true`) or not. A press starts backward playback from the frame
     /// heard last, fading in; the deck plays on underneath, and the release fades
-    /// back to it. Nothing starts without a source or during a jog gesture. Called
-    /// for every block.
+    /// back to it. Nothing starts without a source or during a jog gesture, nor after
+    /// a new source until the button is released. Called for every block.
     #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn set_censor(&mut self, held: bool) {
+        if !held {
+            self.censor_wait = false;
+        }
         match &mut self.censor {
             Some(censor) => censor.held = held,
-            None if held && self.rate != 0 && self.scratch.is_none() => {
+            None if held && !self.censor_wait && self.rate != 0 && self.scratch.is_none() => {
                 let heard = self.cursor().saturating_sub(self.lag);
                 self.censor_stats[0] = self.censor_stats[0].wrapping_add(1);
                 self.censor = Some(Censor {
@@ -808,6 +815,7 @@ impl Reader {
         self.replay = None;
         self.loop_missed = false;
         self.fade = None;
+        self.censor_wait = self.censor.is_some();
         self.drop_censor();
         ring.tail.store(self.tail, Ordering::Release);
         true

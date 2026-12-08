@@ -926,6 +926,12 @@ impl DeckProductState {
         self.decks[deck_index(deck)].position_ms = position_ms;
     }
 
+    /// Ends Censor on `deck` until its button is pressed again: a seek leaves no
+    /// history behind the new position for it to play backwards.
+    pub fn end_censor(&mut self, deck: DeckId) {
+        self.decks[deck_index(deck)].censor_active = false;
+    }
+
     pub fn finish_playback(&mut self, deck: DeckId, position_ms: u32) {
         let state = &mut self.decks[deck_index(deck)];
         state.playing = false;
@@ -3072,6 +3078,10 @@ mod tests {
 
         state.handle_control(ext(DeckId::One, DeckExtAction::Censor, false));
         assert!(!state.deck(DeckId::One).censor_active);
+
+        state.handle_control(ext(DeckId::One, DeckExtAction::Censor, true));
+        state.end_censor(DeckId::One);
+        assert!(!state.deck(DeckId::One).censor_active, "a seek ends it");
     }
 
     #[test]

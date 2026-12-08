@@ -1046,6 +1046,32 @@ fn shift_and_the_jog_or_a_tap_on_the_overview_move_the_track() {
     assert_eq!(mix.engine().seek_to(DeckId::One, 50_000), Ok(()));
     assert_eq!(take_seek(), Some(50_000));
     acknowledge_seek(&mut mix);
+    use ruzina_controller_core::{DeckExtAction, DeckExtActionValue};
+    // Censor held across a seek ends with it and waits for a fresh press: the new
+    // position has no history behind it to play backwards.
+    let censor = |pressed| {
+        event(
+            SemanticControl::DeckExtAction,
+            ControlValue::DeckExtAction(DeckExtActionValue {
+                action: DeckExtAction::Censor,
+                pressed,
+            }),
+        )
+    };
+    mix.control(&censor(true));
+    assert!(deck(&mut mix).censor_active);
+    assert_eq!(mix.engine().seek_to(DeckId::One, 20_000), Ok(()));
+    assert!(!deck(&mut mix).censor_active, "the seek ends Censor");
+    assert_eq!(take_seek(), Some(20_000));
+    acknowledge_seek(&mut mix);
+    assert_eq!(
+        mix.engine().censor(),
+        [false, false],
+        "still held, not restarted"
+    );
+    mix.control(&censor(false));
+    mix.control(&censor(true));
+    assert_eq!(mix.engine().censor(), [true, false], "a fresh press");
 }
 
 #[test]

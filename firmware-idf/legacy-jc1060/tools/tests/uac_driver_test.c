@@ -192,6 +192,7 @@ uint32_t ruzina_legacy_uac_fill(uint8_t *b,uint32_t c,uint32_t *sizes,uint32_t p
 void ruzina_legacy_uac_stats(uint32_t *out) { memset(out,0,3*sizeof(*out)); }
 #if UAC_TEST_TIMING
 void ruzina_legacy_mix_stats(uint32_t *out) { memset(out,0,8*sizeof(*out)); }
+void ruzina_legacy_censor_stats(uint32_t *out) { memset(out,0,10*sizeof(*out)); }
 void ruzina_legacy_play_diagnostics(uint32_t *out) { memset(out,0,4*sizeof(*out)); }
 void ruzina_legacy_engine_status(uint32_t *out) { memset(out,0,4*sizeof(*out)); }
 uint32_t ruzina_legacy_fx_word(void) { return 0; }
