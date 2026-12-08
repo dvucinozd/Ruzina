@@ -536,6 +536,9 @@ and mixes them with the product's own render graph.
   headphones to 3/4.
 - **Safety.** Master Volume and Headphone Level start at a quarter until each
   knob moves, and the headphones keep a −12 dB ceiling.
+- **Split mono.** HEADPHONES SPLIT on the Settings page (or the Web Remote's SETUP)
+  puts the master in mono on the left and the cue in mono on the right; the MIX knob
+  then does nothing ([split mono](../../docs/reviews/2026-12-08-cue-split.md)).
 - **Telemetry.** The log adds `deck_mix_stats` with underruns and buffered
   frames per deck, limited MAIN samples and `fill_max_us`.
 - **Stack.** The build checks the call chain under the UAC fill against the

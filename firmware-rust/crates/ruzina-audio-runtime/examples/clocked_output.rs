@@ -76,6 +76,7 @@ pub fn run_simulation() {
             cue: 1.0,
             master: 0.0,
             level: 1.0,
+            split_mono: false,
         },
     };
     let mut main_peak = 0i16;

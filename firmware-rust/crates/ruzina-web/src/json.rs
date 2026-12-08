@@ -330,6 +330,8 @@ pub fn write_settings(
     json.unsigned(u32::from(view.brightness_step))?;
     json.raw("},\"trim_db\":")?;
     json.unsigned(u32::from(view.trim_db))?;
+    json.raw(",\"cue\":")?;
+    json.string(if view.cue_split { "split" } else { "stereo" })?;
     json.raw(",\"screensaver_min\":")?;
     json.unsigned(u32::from(view.screensaver_min))?;
     let info = &view.info;

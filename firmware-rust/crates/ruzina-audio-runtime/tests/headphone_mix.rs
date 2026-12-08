@@ -100,6 +100,48 @@ fn default_monitor_is_stereo_master_and_headphone_controls_cannot_change_main() 
 }
 
 #[test]
+fn split_mono_puts_the_master_left_and_the_cue_right_whatever_the_mix_knob() {
+    let mut m = MixerState::new();
+    let stereo = last(control(&m), INPUT);
+    press(&mut m, Some(DeckId::One), SemanticControl::Pfl);
+    let split = |m: &MixerState| {
+        let mut c = control(m);
+        c.headphones = m.split_headphone_gains();
+        last(c, INPUT)
+    };
+    // The master's mono sum left, deck 1's cue in mono right; MAIN as it was.
+    let out = split(&m);
+    assert_eq!(out.main, stereo.main);
+    assert_eq!(
+        sample(&out),
+        PcmFrame {
+            left: 14000,
+            right: 4000
+        }
+    );
+    for mix in [0, MIXER_CONTROL_MAX] {
+        raw(&mut m, None, SemanticControl::HeadphoneMix, mix);
+        assert_eq!(sample(&split(&m)), sample(&out));
+    }
+    // Master cue off silences the master side only; the level scales both.
+    press(&mut m, None, SemanticControl::MasterCue);
+    assert_eq!(
+        sample(&split(&m)),
+        PcmFrame {
+            left: 0,
+            right: 4000
+        }
+    );
+    raw(&mut m, None, SemanticControl::HeadphoneLevel, 0);
+    assert!(
+        split(&m)
+            .headphones
+            .iter()
+            .all(|s| *s == PcmFrame::default())
+    );
+}
+
+#[test]
 fn each_pfl_and_both_pfl_sum_before_fader_crossfader_and_master() {
     let mut m = MixerState::new();
     raw(&mut m, None, SemanticControl::HeadphoneMix, 0);
@@ -181,6 +223,7 @@ fn cue_is_summed_with_float_headroom_then_attenuated_before_pcm_conversion() {
         cue: 1.0,
         master: 0.0,
         level: 0.25,
+        split_mono: false,
     };
     for deck in &mut c.decks {
         deck.pfl_enabled = true;
@@ -227,6 +270,7 @@ fn mono_cue_downmix_handles_opposite_stereo_polarity() {
         cue: 1.0,
         master: 0.0,
         level: 1.0,
+        split_mono: false,
     };
     let out = last(
         c,
@@ -264,6 +308,7 @@ fn monitor_master_uses_limited_main_and_cue_overload_does_not_pollute_main_stats
         cue: 1.0,
         master: 0.0,
         level: 1.0,
+        split_mono: false,
     };
     for deck in &mut c.decks {
         deck.pfl_enabled = true;
@@ -293,18 +338,21 @@ fn invalid_monitor_gains_fail_closed_and_finite_out_of_range_values_are_bounded(
         cue: f32::NAN,
         master: f32::INFINITY,
         level: 1.0,
+        split_mono: false,
     };
     assert_eq!(sample(&last(c, INPUT)), PcmFrame::default());
     c.headphones = HeadphoneGains {
         cue: 1.0,
         master: 1.0,
         level: f32::INFINITY,
+        split_mono: false,
     };
     assert_eq!(sample(&last(c, INPUT)), PcmFrame::default());
     c.headphones = HeadphoneGains {
         cue: 2.0,
         master: -2.0,
         level: 2.0,
+        split_mono: false,
     };
     assert_eq!(
         sample(&last(c, INPUT)),
@@ -322,6 +370,7 @@ fn starved_or_paused_deck_does_not_suppress_other_deck_cue() {
         cue: 1.0,
         master: 0.0,
         level: 1.0,
+        split_mono: false,
     };
     c.decks.iter_mut().for_each(|d| d.pfl_enabled = true);
     let mut graph = FixedRateRenderGraph::new();
@@ -349,6 +398,7 @@ fn wet_echo_reaches_headphone_mix_with_main_fader_closed_and_clears_on_source_ch
         cue: 1.0,
         master: 0.0,
         level: 1.0,
+        split_mono: false,
     };
     let fx = &mut c.decks[0].fx;
     fx.beat_selected = true;

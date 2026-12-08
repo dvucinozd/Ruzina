@@ -379,6 +379,7 @@ fn show_setting_values(ui: &Overview) {
         MasterTrim::Minus3Db => 1,
         MasterTrim::Minus6Db => 2,
     });
+    ui.set_setting_cue_split(settings.cue_mode == ruzina_settings::CueMode::SplitMono);
     ui.set_setting_screensaver(match settings.screensaver {
         Screensaver::Off => 0,
         Screensaver::Minutes2 => 1,
@@ -2430,6 +2431,13 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                     1 => MasterTrim::Minus3Db,
                     2 => MasterTrim::Minus6Db,
                     _ => MasterTrim::ZeroDb,
+                }
+            }
+            7 => {
+                s.cue_mode = if value == 1 {
+                    ruzina_settings::CueMode::SplitMono
+                } else {
+                    ruzina_settings::CueMode::StereoMaster
                 }
             }
             _ => {
