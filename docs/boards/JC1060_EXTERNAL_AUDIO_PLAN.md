@@ -1,6 +1,8 @@
 # JC1060 external MAIN and headphone audio: future development
 
-Recorded: 2026-11-01, at the owner's request.
+Recorded: 2026-11-01, at the owner's request. Revised 2026-12-08: MAIN uses a
+PCM5102A instead of a PCM5122, and the MAIN output has no `Auto` choice (the
+owner's decision; see [MAIN DAC choice](#main-dac-choice)).
 Status: **PLANNED / SCHEMATIC_FEASIBILITY_ONLY / NOT_WIRED / NOT_TESTED**.
 
 This is a continuation task, not an instruction to drive pins or replace the
@@ -13,7 +15,7 @@ the native minimum revision **302** unchanged.
 
 | Function | Proposed module | Control address |
 |---|---|---|
-| Stereo MAIN | Waveshare PCM5122 Audio Board (A), with RCA L/R outputs | `0x4C` |
+| Stereo MAIN | PCM5102A module with RCA L/R outputs, as the donor's MAIN | none (set by pins) |
 | Stereo headphones / CUE / PFL | TLV320DAC3100 breakout, as on Adafruit 6309 | `0x18` |
 
 These are proposed development modules, not physically qualified or confirmed
@@ -22,8 +24,8 @@ at 47 ohms and 96 dB/mW. Actual headphone output level, clipping, noise and
 channel separation still need measurement/listening acceptance on the module.
 Keep the TLV320 speaker amplifier disabled when using its headphone output.
 
-Two independent stereo mixes are required. The PCM5122 board's RCA and 3.5 mm
-connectors do not establish a second independent CUE/PFL mix. Start with two
+Two independent stereo mixes are required. The PCM5102A module's RCA outputs
+carry MAIN only; the CUE/PFL mix needs the second DAC. Start with two
 I2S TX controllers, each carrying its own stereo mix; shared clocks are an
 optional later optimization, not a condition of this pin budget.
 
@@ -31,20 +33,43 @@ Planned Settings behavior:
 
 | Setting | Choices and semantics |
 |---|---|
-| MAIN output | `Controller`, `External DAC`, `Auto`. Auto prefers a configured, streaming DAC, then compatible controller MAIN, then mute. |
+| MAIN output | `Controller` or `External DAC`, chosen by hand. No `Auto`: the PCM5102A cannot be asked whether it is there. |
 | Headphone output | `Controller` or `External headphone DAC`, independently of MAIN. Preserve Controller as the existing default; do not invent an automatic headphone fallback. |
 
 An unavailable explicitly selected output must be shown as unavailable and
-muted on its own lane. Use bounded fade/drain/rebind/fade-in transitions for
+muted on its own lane. The deck can tell this for the controller and the TLV320,
+not for the PCM5102A: with `External DAC` chosen, MAIN streams to its pins
+whether a module is wired or not. Use bounded fade/drain/rebind/fade-in transitions for
 planned changes, immediate revocation on loss, and no credit for stale DMA/UAC
 completions. A MAIN change must not alter the headphone mix, level or route.
-I2C ACK alone is not readiness: configure/read back the device and establish
-the stream before publishing it as usable.
+For the TLV320, I2C ACK alone is not readiness: configure/read back the device
+and establish the stream before publishing it as usable.
 
 Settings select the destination of digital audio. Headphones plug into the
 selected device's jack. One common jack switching between controller analog
 output and external analog output would require a separately designed analog
 switching circuit; it is outside this two-module wiring plan.
+
+## MAIN DAC choice
+
+The first plan proposed a Waveshare PCM5122 Audio Board (A), at I2C `0x4C`. The
+PCM5122's I2C lets the deck read the DAC back, which an `Auto` MAIN output would
+need to know a DAC is there, and gives register mute and volume. The owner does
+not need `Auto` (2026-12-08), so MAIN uses the simpler PCM5102A:
+
+- no I2C: format, filter, de-emphasis and mute are set by pins;
+- it makes its own clock from BCK when SCK is tied to ground, so it needs no MCLK
+  pin (the PCM5122 plan relied on the same);
+- the donor (Pajoniiir) plays MAIN through one: BCK/LCK/DIN on GPIO1/2/3 with SCK
+  grounded on its M3 board, the same three GPIOs this plan gives MAIN.
+
+What it costs: the deck cannot tell whether the module is wired or powered, and
+software fades replace register mute. The module's XSMT pin, if driven from
+GPIO47, mutes it in hardware at boot and while the stream is rebound.
+
+Module straps to check on the exact module (many tie them by solder jumpers):
+SCK to ground, FMT low (I2S), FLT low (normal latency filter), DEMP low (no
+de-emphasis), XSMT high to play (or on GPIO47).
 
 ## Important correction: separate external I2C bus
 
@@ -53,9 +78,9 @@ vendor JC1060 demo configures the onboard **ES8311 at `0x18`**, colliding with
 the TLV320DAC3100. Leaving ES8311 unused in software does not remove a powered
 device from the bus.
 
-Keep existing I2C0 on GPIO7/8 for touch/onboard devices. Put both external DACs
-on **I2C1**, with candidate SDA45/SCL46. The two external addresses (`0x4C` and
-`0x18`) are distinct on that separate bus. Check actual addresses, pullups to
+Keep existing I2C0 on GPIO7/8 for touch/onboard devices. Put the TLV320 on
+**I2C1**, with candidate SDA45/SCL46, as the only device there (the PCM5102A has
+no I2C). Check actual addresses, pullups to
 3.3 V, bus ownership and rise times before activation. Any HAT EEPROM wiring
 must also be checked; Raspberry Pi's automatic driver-loading mechanism is
 not part of our firmware.
@@ -70,20 +95,20 @@ P4 GPIOs and are excluded.
 
 | Signal | P4 GPIO | JP1 physical pin |
 |---|---:|---:|
-| PCM5122 MAIN BCLK | 1 | 7 |
-| PCM5122 MAIN LRCK / WS | 2 | 9 |
-| PCM5122 MAIN DATA to DAC DIN | 3 | 11 |
+| PCM5102A MAIN BCK | 1 | 7 |
+| PCM5102A MAIN LRCK / LCK | 2 | 9 |
+| PCM5102A MAIN DATA to DAC DIN | 3 | 11 |
 | TLV320 headphone BCLK | 4 | 13 |
 | TLV320 headphone LRCK / WS | 5 | 15 |
 | TLV320 headphone DATA to DAC DIN | 32 | 19 |
 | External I2C SDA | 45 | 14 |
 | External I2C SCL | 46 | 12 |
 | TLV320 RESET | 33 | 21 |
-| Unassigned reserve | 47 | 10 |
+| PCM5102A XSMT (soft mute), optional | 47 | 10 |
 
-This uses **9 of 10 candidate GPIOs**: six audio signals, two external I2C
-signals and one reset. Both DACs must be configured to derive their clock from
-BCLK so no separate MCLK pin is required. Optional interrupt, jack-detect or
+This uses **9 of 10 candidate GPIOs**, or all 10 with XSMT: six audio signals, two
+external I2C signals and one reset. Both DACs derive their clock from BCLK (the
+PCM5102A with SCK grounded, the TLV320 by its PLL), so no MCLK pin is required. Optional interrupt, jack-detect or
 hardware-mute lines are not allocated by this plan.
 
 The candidate map avoids display GPIO0/23, existing I2C GPIO7/8, SD GPIO39..44,
@@ -93,8 +118,9 @@ numbers are different namespaces; confirm connector orientation and populated
 hardware before wiring. The Waveshare 40-pin Raspberry Pi header cannot be
 plugged directly into JP1; use a verified adapter or wiring harness.
 
-Power is a separate gate. Waveshare specifies 5 V supply and 3.3 V logic for
-its board. Verify the actual supply rail and current budget with USB/controller
+Power is a separate gate. PCM5102A modules differ: some take 3.3 V only, others
+5 V through their own regulator; their logic inputs are 3.3 V. Check the exact
+module. Verify the actual supply rail and current budget with USB/controller
 and display active. JP1 pins 2/4 are labelled `VOUT-BAT`; do not treat that
 label as proof of a suitable regulated 5 V source. Confirm common ground and
 module regulator/pullup wiring before connecting either module.
@@ -112,15 +138,16 @@ module regulator/pullup wiring before connecting either module.
 3. Add a disabled-by-default JC1060 external-audio profile and board pin contract.
    Keep I2C0/touch ownership intact and give I2C1 one external-audio control
    owner. Test address collision prevention and initialization failures offline.
-4. Implement PCM5122 control, I2S TX and safe mute/start/stop for MAIN first.
-   Verify register configuration, BCLK/LRCK/sample rate, channel polarity,
-   amplitude and fault/loss behavior before integrating product playback.
+4. Implement I2S TX and safe mute/start/stop for MAIN on the PCM5102A first.
+   Verify its straps, BCK/LRCK/sample rate, channel polarity, amplitude, the
+   XSMT mute if wired, and silence at start and stop before integrating product
+   playback.
 5. Add TLV320 reset/PLL/headphone-driver sequencing and a second independent
    stereo stream. Verify ATH-M20x levels, silence, clipping, separation and
    power-cycle behavior. Disable the unused speaker amplifier.
 6. Add persistent Settings and independent output owners. Cover unavailable
-   manual selections, Auto MAIN fallback, stale completions, controller detach,
-   DAC loss/recovery and bounded route changes while preserving the other lane.
+   manual selections, stale completions, controller detach, TLV320 loss/recovery
+   and bounded route changes while preserving the other lane.
 7. Run simultaneous MAIN/PFL with display, touch, SD reads and controller UAC/MIDI.
    Measure DMA/CPU/PSRAM load, underruns, clock accuracy/drift and transition
    noise. Qualify the exact flashed image and record operator observations.
@@ -145,6 +172,10 @@ Local source package:
   `D:/BoardEvidence/JC1060-20261030-COM3/pin-audit-20261031`.
 
 Primary references:
+[PCM5102A](https://www.ti.com/product/PCM5102A),
+the donor's MAIN wiring (Pajoniiir `README.md`, "Other boards", and
+`docs/GETTING_STARTED_JC4880.md`, "There is no PCM5102A audio"),
+the PCM5122 first proposed:
 [Waveshare module](https://www.waveshare.com/pcm5122-audio-board-a.htm),
 [Waveshare pin/power documentation](https://www.waveshare.com/wiki/PCM5122-Audio-Board-A),
 [TLV320 module](https://www.adafruit.com/product/6309),
