@@ -336,6 +336,9 @@ pub(crate) struct Reader {
     /// Censor while it is heard: the history played backwards over the deck, which
     /// runs on underneath.
     censor: Option<Censor>,
+    /// Censor's telemetry: starts, frames played backwards, history edges reached, and
+    /// ends forced by the jog or a new source.
+    censor_stats: [u32; 4],
 }
 
 /// Censor's backward playback, from the frame heard last at the press.
@@ -352,6 +355,8 @@ struct Censor {
     edge: u16,
     /// The last backward frame, which that fade starts from.
     last: PcmFrame,
+    /// The source frame played backwards last: what is heard, for the screen.
+    head: u32,
 }
 
 impl Reader {
@@ -371,6 +376,29 @@ impl Reader {
             scratch_audible: false,
             lag: 0,
             censor: None,
+            censor_stats: [0; 4],
+        }
+    }
+
+    /// Censor's telemetry: starts, frames played backwards, history edges reached, and
+    /// ends forced by the jog or a new source.
+    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
+    pub(crate) const fn censor_stats(&self) -> [u32; 4] {
+        self.censor_stats
+    }
+
+    /// While Censor is held, where its backward audio is, in milliseconds: the screen
+    /// shows that instead of the deck running on underneath.
+    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
+    pub(crate) fn censor_ms(&self) -> Option<u32> {
+        let censor = self.censor.filter(|censor| censor.held && self.rate != 0)?;
+        Some((u64::from(censor.head) * 1000 / u64::from(self.rate)) as u32)
+    }
+
+    /// Ends Censor at once, for the jog or a new source.
+    fn drop_censor(&mut self) {
+        if self.censor.take().is_some() {
+            self.censor_stats[3] = self.censor_stats[3].wrapping_add(1);
         }
     }
 
@@ -390,12 +418,14 @@ impl Reader {
             Some(censor) => censor.held = held,
             None if held && self.rate != 0 && self.scratch.is_none() => {
                 let heard = self.cursor().saturating_sub(self.lag);
+                self.censor_stats[0] = self.censor_stats[0].wrapping_add(1);
                 self.censor = Some(Censor {
                     at: heard.checked_sub(1).filter(|&at| self.holds(at)),
                     held: true,
                     level: 0,
                     edge: CENSOR_EDGE_FRAMES,
                     last: self.last,
+                    head: heard,
                 });
             }
             None => {}
@@ -410,12 +440,17 @@ impl Reader {
                 // consumer reads and writes.
                 let frame = ring.history_slot(at).map(|slot| unsafe { slot.read() });
                 censor.at = at.checked_sub(1);
+                censor.head = at;
                 censor.last = frame.unwrap_or(censor.last);
+                self.censor_stats[1] = self.censor_stats[1].wrapping_add(1);
                 censor.last
             }
             None => {
                 // The history ends here: the last frame fades to silence, which then
                 // holds until the release.
+                if censor.edge == CENSOR_EDGE_FRAMES {
+                    self.censor_stats[2] = self.censor_stats[2].wrapping_add(1);
+                }
                 censor.at = None;
                 censor.edge = censor.edge.saturating_sub(1);
                 let (left, total) = (i32::from(censor.edge), i32::from(CENSOR_EDGE_FRAMES));
@@ -469,7 +504,7 @@ impl Reader {
             return;
         }
         // The jog takes the deck from Censor.
-        self.censor = None;
+        self.drop_censor();
         let mut scratch = ScratchState::new();
         scratch.configure(ScratchConfig {
             frames_per_tick: self.rate as f32 * SECONDS_PER_TURN / JOG_TICKS_PER_TURN,
@@ -773,7 +808,7 @@ impl Reader {
         self.replay = None;
         self.loop_missed = false;
         self.fade = None;
-        self.censor = None;
+        self.drop_censor();
         ring.tail.store(self.tail, Ordering::Release);
         true
     }

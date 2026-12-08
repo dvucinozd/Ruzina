@@ -1490,9 +1490,12 @@ fn censor_plays_backwards_from_the_heard_frame_and_returns_to_the_running_deck()
     for (k, &sample) in held.iter().enumerate().skip(CENSOR_FADE) {
         assert_eq!(sample, 4_999 - k as i32);
     }
-    // The deck ran on underneath, and its position with it.
+    // The deck ran on underneath, and its position with it; the screen shows the
+    // backward audio's.
     assert_eq!(reader.position_ms(), 7_000 * 1000 / 48_000);
+    assert_eq!(reader.censor_ms(), Some(3_000 * 1000 / 48_000));
     reader.set_censor(false);
+    assert_eq!(reader.censor_ms(), None);
     let released = played(&mut reader, ring, 600);
     assert!(
         largest_step(&released) <= 6_000 / CENSOR_FADE as i32 + 2,
@@ -1517,6 +1520,7 @@ fn censor_fades_to_silence_where_the_history_ends() {
     // 300 frames back to the track's start, the edge fade, then silence.
     assert!(held[CENSOR_FADE..].iter().all(|&sample| sample == 0));
     assert!(reader.censoring());
+    assert_eq!(reader.censor_stats(), [1, 300, 1, 0]);
     assert_eq!(reader.position_ms(), 1_100 * 1000 / 48_000);
 }
 
@@ -1542,4 +1546,6 @@ fn the_jog_and_a_new_source_end_censor() {
     feed(ring, 2_000, 1_000);
     assert!(reader.sync(ring));
     assert!(!reader.censoring());
+    assert_eq!(reader.censor_stats()[0], 2);
+    assert_eq!(reader.censor_stats()[3], 2, "the jog and the new source");
 }

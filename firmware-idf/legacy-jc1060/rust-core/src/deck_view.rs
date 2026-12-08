@@ -24,6 +24,8 @@ pub(crate) const SYNC: u32 = 1 << 2;
 pub(crate) const MASTER_TEMPO: u32 = 1 << 3;
 pub(crate) const LOOPING: u32 = 1 << 4;
 pub(crate) const QUANTIZE: u32 = 1 << 5;
+/// Censor held: the position is the backward audio's, moving back.
+pub(crate) const CENSOR: u32 = 1 << 6;
 
 /// One deck at one moment.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -107,7 +109,7 @@ pub(crate) fn clock_us() -> u32 {
 const AHEAD_MAX_US: u32 = 40_000;
 
 /// `deck` as it will be `ahead_us` after its snapshot: a playing deck moves on at its
-/// pitched tempo, for at most [`AHEAD_MAX_US`]. A paused or looping deck stays where it
+/// pitched tempo, for at most [`AHEAD_MAX_US`]. A paused, looping or Censor deck stays where it
 /// is (a loop would jump back), and so does one given a time before its snapshot.
 ///
 /// The engine stores a position once per USB audio fill, and a frame reaches the panel
@@ -115,7 +117,7 @@ const AHEAD_MAX_US: u32 = 40_000;
 /// lanes stepped unevenly; at the largest zoom (about 30 px a frame) the owner saw them
 /// stutter. Drawn where the deck will be when the frame shows, they move evenly.
 pub(crate) fn ahead(deck: DeckSnapshot, ahead_us: u32) -> DeckSnapshot {
-    if !deck.has(PLAYING) || deck.has(LOOPING) || ahead_us > AHEAD_MAX_US {
+    if !deck.has(PLAYING) || deck.has(LOOPING) || deck.has(CENSOR) || ahead_us > AHEAD_MAX_US {
         return deck;
     }
     let rate = 10_000 + i64::from(deck.pitch_centipercent);
@@ -152,7 +154,7 @@ const STEADY_SHARE: i64 = 8;
 /// and on s192p (55 frames a second) the owner still saw the lanes stutter. Drawn from a
 /// steady clock that follows the engine slowly, they move evenly.
 ///
-/// A paused or looping deck, or a first frame, is drawn where it is read. Returns the
+/// A paused, looping or Censor deck, or a first frame, is drawn where it is read. Returns the
 /// position to draw, the state for the next frame and the correction this frame made.
 pub(crate) fn steady(
     previous: Option<Steady>,
@@ -170,7 +172,9 @@ pub(crate) fn steady(
             0,
         )
     };
-    let Some(previous) = previous.filter(|_| deck.has(PLAYING) && !deck.has(LOOPING)) else {
+    let Some(previous) =
+        previous.filter(|_| deck.has(PLAYING) && !deck.has(LOOPING) && !deck.has(CENSOR))
+    else {
         return as_read(deck);
     };
     let elapsed = i64::from(show_us.wrapping_sub(previous.at_us));

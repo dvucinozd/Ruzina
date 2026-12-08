@@ -100,6 +100,9 @@ pub(crate) struct Mix {
     keylocks: Option<Box<[crate::deck_keylock::Keylock; 2]>>,
     /// Which decks play through their keylock this block.
     keylocked: [bool; 2],
+    /// Render blocks with Censor held, per deck, for the log.
+    #[cfg(feature = "deck-engine")]
+    censor_blocks: [u32; 2],
     /// The settings last applied, packed, and the MAIN trim's gain from them.
     #[cfg(feature = "deck-engine")]
     settings: Option<u32>,
@@ -139,6 +142,8 @@ impl Mix {
             keylocks: None,
             keylocked: [false; 2],
             #[cfg(feature = "deck-engine")]
+            censor_blocks: [0; 2],
+            #[cfg(feature = "deck-engine")]
             settings: None,
             #[cfg(feature = "deck-engine")]
             trim: 1.0,
@@ -166,6 +171,12 @@ impl Mix {
     #[cfg(feature = "deck-engine")]
     pub(crate) fn engine(&mut self) -> &mut crate::deck_engine::Engine {
         &mut self.engine
+    }
+
+    /// Whether each deck's reader plays Censor's backward audio.
+    #[cfg(all(test, feature = "deck-engine"))]
+    pub(crate) fn censoring(&self) -> [bool; 2] {
+        self.readers.map(|reader| reader.censoring())
     }
 
     /// A controller event: as [`Mix::control`], except a fader the Web Remote moved, which
@@ -444,6 +455,9 @@ impl Mix {
                     None => reader.end_scratch(playing[deck]),
                 }
                 reader.set_censor(censor[deck]);
+                if censor[deck] {
+                    self.censor_blocks[deck] = self.censor_blocks[deck].wrapping_add(1);
+                }
                 // Master Tempo plays a deck through its keylock, but not while it
                 // scratches or Censor plays it backwards.
                 let keylocked = master_tempo[deck]
@@ -752,6 +766,31 @@ pub unsafe extern "C" fn ruzina_legacy_engine_counters(out: *mut u32) {
     }
     let values = with(|mix| mix.engine().counters());
     // SAFETY: the caller provides two writable u32 slots.
+    unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
+}
+
+/// Writes Censor's telemetry to `out[0..10]`, five values a deck: render blocks with
+/// Censor held, starts, frames played backwards, history edges reached, and ends forced
+/// by the jog or a new source.
+///
+/// # Safety
+/// `out` must be valid for ten `u32` writes. USB client task only.
+#[cfg(feature = "idf-deck-engine")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ruzina_legacy_censor_stats(out: *mut u32) {
+    if out.is_null() {
+        return;
+    }
+    let values: [u32; 10] = with(|mix| {
+        let mut values = [0; 10];
+        for deck in 0..2 {
+            let reader = mix.readers[deck].censor_stats();
+            values[deck * 5] = mix.censor_blocks[deck];
+            values[deck * 5 + 1..deck * 5 + 5].copy_from_slice(&reader);
+        }
+        values
+    });
+    // SAFETY: the caller provides ten writable u32 slots.
     unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
 }
 
