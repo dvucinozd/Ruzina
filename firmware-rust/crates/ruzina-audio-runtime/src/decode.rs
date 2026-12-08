@@ -58,7 +58,7 @@ pub enum SourceDescriptor {
 impl SourceDescriptor {
     pub const fn sample_rate_hz(self) -> u32 {
         match self {
-            Self::Wav(w) => w.format.sample_rate_hz,
+            Self::Wav(w) => w.format.rate_hz(),
             Self::Compressed { sample_rate_hz, .. } => sample_rate_hz,
         }
     }
@@ -425,8 +425,7 @@ impl SourceDecoder {
             let Some(SourceDescriptor::Wav(desc)) = self.descriptor else {
                 return false;
             };
-            self.offset =
-                desc.data_offset + next.media_frame() * u64::from(desc.format.block_align);
+            self.offset = desc.data_offset + next.media_frame() * desc.format.frame_bytes() as u64;
             self.wav = Some(next);
             self.input_len = 0;
         } else {
@@ -733,7 +732,7 @@ impl SourceDecoder {
                 let Some(SourceDescriptor::Wav(desc)) = self.descriptor else {
                     unreachable!()
                 };
-                self.offset = desc.data_offset + frame * u64::from(desc.format.block_align);
+                self.offset = desc.data_offset + frame * desc.format.frame_bytes() as u64;
                 if !wav.complete_rewind() {
                     self.failed = true;
                     return DecodeAction::Block(self.fault_block());

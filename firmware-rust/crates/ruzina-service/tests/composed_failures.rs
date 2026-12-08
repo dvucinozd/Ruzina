@@ -558,17 +558,8 @@ fn confirmed_wrapped_position_drives_real_product_loop_controls_and_clear() {
             end_ms: 750
         }
     );
-    let descriptor = WavPcm16SourceDescriptor::new(
-        WavPcm16Format {
-            channels: 2,
-            sample_rate_hz: 48000,
-            byte_rate: 192000,
-            block_align: 4,
-        },
-        44,
-        480000 * 4,
-    )
-    .unwrap();
+    let descriptor =
+        WavPcm16SourceDescriptor::new(WavPcm16Format::pcm16(2, 48000), 44, 480000 * 4).unwrap();
     let stream = WavStreamDecoder::new(descriptor, 10, 0, None).unwrap();
     let mut looped = stream
         .changed(

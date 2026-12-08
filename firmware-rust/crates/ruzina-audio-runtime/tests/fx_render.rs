@@ -348,17 +348,8 @@ fn pcm_loop_wraps_retain_delay_memory_and_do_not_turn_into_eof() {
         wav::{WavPcm16Format, WavPcm16SourceDescriptor},
         wav_stream::WavStreamDecoder,
     };
-    let descriptor = WavPcm16SourceDescriptor::new(
-        WavPcm16Format {
-            channels: 1,
-            sample_rate_hz: 48000,
-            byte_rate: 96000,
-            block_align: 2,
-        },
-        44,
-        128,
-    )
-    .unwrap();
+    let descriptor =
+        WavPcm16SourceDescriptor::new(WavPcm16Format::pcm16(1, 48000), 44, 128).unwrap();
     let mut stream = WavStreamDecoder::new(descriptor, 7, 0, FrameLoop::new(0, 64, 64)).unwrap();
     let mut data = [0u8; 128];
     data[..2].copy_from_slice(&12000i16.to_le_bytes());

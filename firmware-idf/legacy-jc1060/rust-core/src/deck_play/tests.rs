@@ -715,6 +715,110 @@ fn slow_large_tag_prime_is_incremental_and_does_not_starve_playing_deck() {
     );
 }
 
+/// The WAV fixture's PCM as a 24-bit WAVE_FORMAT_EXTENSIBLE file, each frame
+/// `repeat` times at `rate`.
+fn wav24(rate: u32, repeat: usize) -> &'static [u8] {
+    let pcm = wav_pcm();
+    let data = (pcm.len() * repeat * 6) as u32;
+    let mut file = Vec::new();
+    file.extend_from_slice(b"RIFF");
+    file.extend_from_slice(&(4 + 48 + 8 + data).to_le_bytes());
+    file.extend_from_slice(b"WAVEfmt ");
+    file.extend_from_slice(&40u32.to_le_bytes());
+    file.extend_from_slice(&0xfffeu16.to_le_bytes());
+    file.extend_from_slice(&2u16.to_le_bytes());
+    file.extend_from_slice(&rate.to_le_bytes());
+    file.extend_from_slice(&(rate * 6).to_le_bytes());
+    file.extend_from_slice(&6u16.to_le_bytes());
+    file.extend_from_slice(&24u16.to_le_bytes());
+    file.extend_from_slice(&22u16.to_le_bytes());
+    file.extend_from_slice(&24u16.to_le_bytes());
+    file.extend_from_slice(&3u32.to_le_bytes());
+    file.extend_from_slice(&[
+        1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71,
+    ]);
+    file.extend_from_slice(b"data");
+    file.extend_from_slice(&data.to_le_bytes());
+    for frame in &pcm {
+        for _ in 0..repeat {
+            for sample in [frame.left, frame.right] {
+                file.push(0);
+                file.extend_from_slice(&sample.to_le_bytes());
+            }
+        }
+    }
+    Box::leak(file.into_boxed_slice())
+}
+
+/// The WAV fixture's PCM as a 16-bit big-endian AIFF file at 48 kHz.
+fn aiff16() -> &'static [u8] {
+    let pcm = wav_pcm();
+    let data = (pcm.len() * 4) as u32;
+    let mut file = Vec::new();
+    file.extend_from_slice(b"FORM");
+    file.extend_from_slice(&(4 + 26 + 16 + data).to_be_bytes());
+    file.extend_from_slice(b"AIFFCOMM");
+    file.extend_from_slice(&18u32.to_be_bytes());
+    file.extend_from_slice(&2u16.to_be_bytes());
+    file.extend_from_slice(&(pcm.len() as u32).to_be_bytes());
+    file.extend_from_slice(&16u16.to_be_bytes());
+    file.extend_from_slice(&[0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0]);
+    file.extend_from_slice(b"SSND");
+    file.extend_from_slice(&(8 + data).to_be_bytes());
+    file.extend_from_slice(&[0; 8]);
+    for frame in &pcm {
+        file.extend_from_slice(&frame.left.to_be_bytes());
+        file.extend_from_slice(&frame.right.to_be_bytes());
+    }
+    Box::leak(file.into_boxed_slice())
+}
+
+#[test]
+fn wav_24_bit_and_aiff_tracks_reach_the_ring_bit_exact() {
+    let (ring, commands) = (ring(), Commands::new());
+    let mut files = Memory::new(&[wav24(48_000, 1), aiff16()]);
+    let mut producer = Producer::new();
+    let mut reader = Reader::new();
+    for index in [0, 1] {
+        commands.load(index);
+        let events = run(&mut producer, &mut files, ring, &commands);
+        assert_eq!(
+            events,
+            [
+                Event::Ready {
+                    index,
+                    codec: 1,
+                    rate: 48_000
+                },
+                Event::Ended {
+                    index,
+                    faulted: false
+                }
+            ]
+        );
+        assert_eq!(drain(&mut reader, ring), wav_pcm());
+    }
+}
+
+#[test]
+fn a_96_khz_track_is_halved_to_48_khz() {
+    let (ring, commands) = (ring(), Commands::new());
+    let mut files = Memory::new(&[wav24(96_000, 2)]);
+    let mut producer = Producer::new();
+    let mut reader = Reader::new();
+    commands.load(0);
+    let events = run(&mut producer, &mut files, ring, &commands);
+    assert_eq!(
+        events[0],
+        Event::Ready {
+            index: 0,
+            codec: 1,
+            rate: 48_000
+        }
+    );
+    assert_eq!(drain(&mut reader, ring).len(), wav_pcm().len());
+}
+
 #[test]
 fn riff_metadata_walk_yields_between_chunks() {
     let mut wav = std::vec::Vec::from(&WAV[..12]);

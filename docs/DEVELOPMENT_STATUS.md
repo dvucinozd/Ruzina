@@ -5,14 +5,16 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s287 (app `fab1a4bf…`, version `s287`), in slot ota_1: the headphones
-  as split mono, branch `ogranak/cue-split` (`3125563`, on main `5a15aff`). Sent from the
-  Web Remote and kept. The owner switched SPLIT and STEREO with headphones on the FLX4:
-  "sve radi" ([split mono](reviews/2026-12-08-cue-split.md)).
+- **On the board:** s286 (app `4d4c7078…`, version `s286`), in slot ota_0: 24- and 32-bit
+  WAV, AIFF and 96 kHz sources, branch `ogranak/wav24-aiff` (`9f18961`, on main
+  `5a15aff`, so without split mono). Sent again from the Web Remote and kept. The owner
+  played four generated test tracks (24-bit WAV 48 kHz, 24- and 16-bit AIFF 44.1 kHz,
+  24-bit WAV 96 kHz): "sve radi", 0/0 underruns
+  ([WAV and AIFF](reviews/2026-12-08-wav24-aiff.md)).
 - **Before it:**
-  - s286 (`4d4c7078…`), 24- and 32-bit WAV, AIFF and 96 kHz sources (branch
-    `ogranak/wav24-aiff`, `9f18961`), in ota_0. Kept, but those formats are untested: no
-    such files on the stick yet.
+  - s287 (`fab1a4bf…`), the headphones as split mono (`3125563`), in ota_1. The owner
+    switched SPLIT and STEREO with headphones on the FLX4: "sve radi"
+    ([split mono](reviews/2026-12-08-cue-split.md)).
   - s285 (`96189a47…`), the same without the short-loop fix: built, never sent.
   - s284 (`18a0971c…`), memory cues stored, deleted and reset on the Hot Cues page
     (`f41f844`). The owner stored, deleted, reloaded and reset: "Sve radi"
@@ -139,6 +141,7 @@ them. The owner's listening checks are separate, shorter runs. The
 |---|---|---|
 | Two MP3 decks | 59 s clean, 0 underruns, at `opt-level = 3`; owner listened | [dual MP3](reviews/2026-11-03-dual-mp3-opt3.md) |
 | Storage and speed | A read-ahead: 8 KiB per stick read, up to 16 sectors from an SD card; QIO 80 MHz flash; 200 MHz PSRAM | [SD reads](reviews/2026-11-04-sd-multisector.md), [flash](reviews/2026-11-04-flash-qio80.md), [PSRAM](reviews/2026-11-04-psram-200m.md) |
+| Track formats | MP3, FLAC; WAV at 16, 24 or 32 bits or float, and AIFF/AIFC (s286); 88.2 and 96 kHz WAV and AIFF halved by a half-band filter, 176.4 and 192 kHz refused (Rekordbox exports only 44.1, 48 and 96 kHz); FLAC above 64 kHz not filtered yet | [WAV and AIFF](reviews/2026-12-08-wav24-aiff.md) |
 | Seeks | Indexed MP3 seeks, untagged VBR included | [MP3 index](reviews/2026-11-04-mp3-seek-index.md), [VBR](reviews/2026-11-05-untagged-vbr-seek.md) |
 | Long runs | Soaks of 35 to 42 minutes, and 45 minutes of scripted gestures, 0/0 underruns; logs and counters only, nobody listened | [soak](reviews/2026-11-04-soak-autoplay.md), [every control](reviews/2026-11-06-full-control-soak.md), [stick soak](reviews/2026-11-19-stick-soak.md) |
 | Music from USB sticks | Two exFAT sticks, USB 1 and USB 2, behind a powered hub on the HS port with the FLX4; each deck plays from its own track's stick, and the screen's Library and the Web Remote show one stick at a time. A stick pulled out stops only its decks and shows MEDIA REMOVED; put back, it is read again with no restart; its playlists go with it, and the Web Remote's SETUP shows each stick (NO STICK, READING… or its tracks). No SD card. A track loads onto one deck while the other plays: the decoders stop for at most 326 ms of a 1.49 s reserve, 0/0 underruns over 14 loads (s262). A cluster chain that loops ends in an error | [stick behind a hub](reviews/2026-11-19-usb-stick-hub.md), [8 KiB reads](reviews/2026-11-19-stick-8k-reads.md), [put back](reviews/2026-11-25-stick-reinsert.md), [review fixes](reviews/2026-12-04-review-fixes.md), [two sticks](reviews/2026-12-06-two-sticks.md), [review fixes](reviews/2026-12-07-review-fixes.md) |
