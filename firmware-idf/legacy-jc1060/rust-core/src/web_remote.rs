@@ -349,6 +349,13 @@ fn edit_setting(settings: &mut ruzina_settings::ProductSettings, change: Setting
                 _ => MasterTrim::ZeroDb,
             }
         }
+        SettingChange::CueSplit(split) => {
+            settings.cue_mode = if split {
+                ruzina_settings::CueMode::SplitMono
+            } else {
+                ruzina_settings::CueMode::StereoMaster
+            }
+        }
         SettingChange::ScreensaverMin(minutes) => {
             settings.screensaver = match minutes {
                 0 => Screensaver::Off,
@@ -414,6 +421,7 @@ impl WebBackend for Backend<'_> {
                 MasterTrim::Minus3Db => 3,
                 MasterTrim::Minus6Db => 6,
             },
+            cue_split: settings.cue_mode == ruzina_settings::CueMode::SplitMono,
             screensaver_min: match settings.screensaver {
                 Screensaver::Off => 0,
                 Screensaver::Minutes2 => 2,

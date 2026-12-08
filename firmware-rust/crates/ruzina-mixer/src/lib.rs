@@ -282,6 +282,19 @@ impl MixerState {
             cue: 1.0 - master,
             master: if self.master_cue_enabled { master } else { 0.0 },
             level: fader_gain(self.headphone_level),
+            split_mono: false,
+        }
+    }
+
+    /// Split mono (the donor's cue mode 1): the master on the left and the cue on
+    /// the right, each whole, so the headphones' mix knob does nothing; their level
+    /// still applies, and the master only while master cue is on.
+    pub fn split_headphone_gains(&self) -> HeadphoneGains {
+        HeadphoneGains {
+            cue: 1.0,
+            master: if self.master_cue_enabled { 1.0 } else { 0.0 },
+            level: fader_gain(self.headphone_level),
+            split_mono: true,
         }
     }
 }
@@ -304,6 +317,9 @@ pub struct HeadphoneGains {
     pub cue: f32,
     pub master: f32,
     pub level: f32,
+    /// Split mono: the master in mono on the left, the cue in mono on the right,
+    /// each at its own gain, instead of the two mixed on both sides.
+    pub split_mono: bool,
 }
 
 impl HeadphoneGains {
@@ -312,6 +328,7 @@ impl HeadphoneGains {
             cue: 0.0,
             master: 1.0,
             level: 1.0,
+            split_mono: false,
         }
     }
 }

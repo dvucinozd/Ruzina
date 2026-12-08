@@ -461,6 +461,7 @@ function renderSettings(data) {
   mark('[data-setting="jog"][data-jog="1"]', data.jog[0]);
   mark('[data-setting="jog"][data-jog="2"]', data.jog[1]);
   mark('[data-setting="trim"]', data.trim_db);
+  mark('[data-setting="cue"]', data.cue);
   mark('[data-setting="screensaver"]', data.screensaver_min);
   $('#brightness').textContent = `${data.brightness.percent} %`;
   const info = data.info || {};

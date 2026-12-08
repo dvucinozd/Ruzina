@@ -1,5 +1,6 @@
 //! The deck's own settings, kept on flash (RP-11): LOAD LOCK, each deck's jog as VINYL
-//! or CDJ, the screen's brightness, the MAIN trim and the screensaver's wait.
+//! or CDJ, the screen's brightness, the MAIN trim, the headphones as stereo or split mono
+//! and the screensaver's wait.
 //!
 //! - **Boot:** the record is read before the screen and USB audio start. The sector the
 //!   saves move on to, once theirs is full, is erased then: an erase stalls the USB
@@ -15,8 +16,8 @@
 //!   save that has to erase a sector (once saves have filled one), and erasing the next
 //!   spare ahead, first wait until USB audio has stood still, then erase.
 //!
-//! Settings this board does not offer (time display, cue mode, DJ Link) keep what the
-//! record holds.
+//! Settings this board does not offer (time display, DJ Link) keep what the record
+//! holds.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use ruzina_settings::{

@@ -1723,7 +1723,7 @@ fn the_jog_scratches_a_playing_and_a_paused_deck_and_release_plays_on() {
 
 #[test]
 fn the_settings_reach_the_engine_and_main() {
-    use ruzina_settings::{JogMode, MasterTrim};
+    use ruzina_settings::{CueMode, JogMode, MasterTrim};
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     crate::deck_settings::reset();
     attach_ring(0);
@@ -1749,15 +1749,18 @@ fn the_settings_reach_the_engine_and_main() {
     run(&mut mix, 300);
     let loud = run(&mut mix, 3);
     assert!(loud > 500, "{loud}");
-    // Out of the box: LOAD LOCK keeps a playing deck's track.
+    // Out of the box: LOAD LOCK keeps a playing deck's track; stereo headphones.
     assert!(!mix.engine().load_allowed(DeckId::One));
+    assert!(!mix.headphone_gains().split_mono);
     crate::deck_settings::change(0, |s| {
         s.load_lock = false;
         s.jog_modes[0] = JogMode::Cdj;
         s.master_trim = MasterTrim::Minus6Db;
+        s.cue_mode = CueMode::SplitMono;
     });
     mix.apply_settings();
     assert!(mix.engine().load_allowed(DeckId::One));
+    assert!(mix.headphone_gains().split_mono);
     assert_eq!(deck(&mut mix).jog_mode, ruzina_deck::JogMode::Cdj);
     assert_eq!(
         mix.engine().deck(DeckId::Two).jog_mode,
