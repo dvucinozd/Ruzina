@@ -120,6 +120,8 @@ pub struct SettingsView<'a> {
     pub brightness_step: u8,
     /// The MAIN trim, in dB below 0: 0, 3 or 6.
     pub trim_db: u8,
+    /// The headphones as split mono (master left, cue right) instead of stereo.
+    pub cue_split: bool,
     /// The screensaver's wait in minutes: 0 (off), 2, 5 or 10.
     pub screensaver_min: u8,
     pub info: SettingsInfo<'a>,
@@ -135,6 +137,8 @@ pub enum SettingChange {
     /// A brightness in percent; the deck keeps it within its range.
     Brightness(u8),
     TrimDb(u8),
+    /// The headphones as split mono (true) or stereo.
+    CueSplit(bool),
     ScreensaverMin(u8),
 }
 
@@ -161,6 +165,7 @@ impl ChangeError {
 /// - `name=jog&deck=1|2&value=vinyl|cdj`;
 /// - `name=brightness&value=1..100`;
 /// - `name=trim&value=0|3|6` (dB below 0);
+/// - `name=cue&value=stereo|split` (the headphones);
 /// - `name=screensaver&value=0|2|5|10` (minutes, 0 off).
 pub fn parse_change(query: &str) -> Result<SettingChange, ChangeError> {
     let name = query_value(query, "name").ok_or(ChangeError::UnknownSetting)?;
@@ -190,6 +195,11 @@ pub fn parse_change(query: &str) -> Result<SettingChange, ChangeError> {
             .map(|percent| SettingChange::Brightness(percent as u8))
             .ok_or(ChangeError::Value),
         "trim" => Ok(SettingChange::TrimDb(number(&[0, 3, 6])?)),
+        "cue" => match value {
+            "stereo" => Ok(SettingChange::CueSplit(false)),
+            "split" => Ok(SettingChange::CueSplit(true)),
+            _ => Err(ChangeError::Value),
+        },
         "screensaver" => Ok(SettingChange::ScreensaverMin(number(&[0, 2, 5, 10])?)),
         _ => Err(ChangeError::UnknownSetting),
     }
@@ -220,6 +230,14 @@ mod tests {
         assert_eq!(
             parse_change("name=screensaver&value=0"),
             Ok(SettingChange::ScreensaverMin(0))
+        );
+        assert_eq!(
+            parse_change("name=cue&value=split"),
+            Ok(SettingChange::CueSplit(true))
+        );
+        assert_eq!(
+            parse_change("name=cue&value=stereo"),
+            Ok(SettingChange::CueSplit(false))
         );
     }
 
@@ -257,6 +275,7 @@ mod tests {
             Err(ChangeError::Value)
         );
         assert_eq!(parse_change("name=trim&value=2"), Err(ChangeError::Value));
+        assert_eq!(parse_change("name=cue&value=1"), Err(ChangeError::Value));
         assert_eq!(
             parse_change("name=screensaver&value=3"),
             Err(ChangeError::Value)

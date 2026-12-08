@@ -567,13 +567,15 @@ component SettingsPage inherits Rectangle {
     in property <bool> jog-cdj-2;
     in property <int> backlight;
     in property <int> trim;
+    // The headphones as split mono (master left, cue right) instead of stereo.
+    in property <bool> cue-split;
     in property <int> screensaver;
     // Whether the deck has its own network, whose password DEFAULT puts back.
     in property <bool> wifi;
     // What changed (0 LOAD LOCK, 1 deck 1's jog, 2 deck 2's jog, 3 the brightness one
     // step, 4 the MAIN trim, 5 the screensaver, 6 the network's password back to the
-    // default) and to: 1 for on, CDJ or a step up, else 0; the trim 0 to 2; the
-    // screensaver 0 OFF, then 1 to 3 for 2, 5 and 10 minutes.
+    // default, 7 the headphones) and to: 1 for on, CDJ, a step up or SPLIT, else 0; the
+    // trim 0 to 2; the screensaver 0 OFF, then 1 to 3 for 2, 5 and 10 minutes.
     callback change(int, int);
     width: 952px;
     height: 474px;
@@ -620,6 +622,12 @@ component SettingsPage inherits Rectangle {
             selected: i == root.trim;
             clicked => { root.change(4, i); }
         }
+    }
+    SettingRow {
+        y: 426px;
+        label: "HEADPHONES";
+        Choice { x: 150px; y: 4px; width: 150px; height: 40px; text: "STEREO"; selected: !root.cue-split; clicked => { root.change(7, 0); } }
+        Choice { x: 306px; y: 4px; width: 150px; height: 40px; text: "SPLIT"; selected: root.cue-split; clicked => { root.change(7, 1); } }
     }
     // Under the ten lines of the right column.
     SettingRow {
@@ -1262,6 +1270,7 @@ export component Overview inherits Window {
     in property <bool> setting-jog-cdj-2;
     in property <int> setting-backlight: 25;
     in property <int> setting-trim;
+    in property <bool> setting-cue-split;
     in property <int> setting-screensaver: 1;
     in property <bool> setting-wifi: false;
     // Over everything: 0 nothing, 1 the boot screen, 2 the screensaver, 3 a firmware
@@ -1438,6 +1447,7 @@ export component Overview inherits Window {
         jog-cdj-2: root.setting-jog-cdj-2;
         backlight: root.setting-backlight;
         trim: root.setting-trim;
+        cue-split: root.setting-cue-split;
         screensaver: root.setting-screensaver;
         wifi: root.setting-wifi;
         change(kind, value) => { root.setting(kind, value); }

@@ -371,6 +371,7 @@ impl<'a> FixedRateRenderGraph<'a> {
         let cue_gain = sanitize_unit_gain(control.headphones.cue);
         let master = sanitize_unit_gain(control.headphones.master);
         let level = sanitize_unit_gain(control.headphones.level);
+        let split = control.headphones.split_mono;
 
         // The block goes through in chunks. In a chunk each deck runs one stage at a time
         // over all its frames (source, trim and EQ, filter, effects, meter and fader), so
@@ -472,9 +473,17 @@ impl<'a> FixedRateRenderGraph<'a> {
                 };
                 let cue = (pfl_sum[i].left + pfl_sum[i].right) * 0.5 * cue_gain;
                 let monitor = output.main[frame_index];
-                output.headphones[frame_index] = PcmFrame::from(DspFrame {
-                    left: (cue + monitor.left as f32 * master) * level,
-                    right: (cue + monitor.right as f32 * master) * level,
+                output.headphones[frame_index] = PcmFrame::from(if split {
+                    let main = (monitor.left as f32 + monitor.right as f32) * 0.5 * master;
+                    DspFrame {
+                        left: main * level,
+                        right: cue * level,
+                    }
+                } else {
+                    DspFrame {
+                        left: (cue + monitor.left as f32 * master) * level,
+                        right: (cue + monitor.right as f32 * master) * level,
+                    }
                 });
             }
             start += len;

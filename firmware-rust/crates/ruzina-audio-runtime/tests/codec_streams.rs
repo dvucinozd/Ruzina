@@ -574,6 +574,7 @@ fn composed_two_decks(fail_first: bool) {
             cue: 1.0,
             master: 0.0,
             level: 1.0,
+            split_mono: false,
         },
         ..RenderControl::idle()
     };

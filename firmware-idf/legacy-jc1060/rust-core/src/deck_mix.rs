@@ -59,6 +59,7 @@ const NATIVE_HEADPHONES: HeadphoneGains = HeadphoneGains {
     cue: 1.0,
     master: 0.0,
     level: 1.0,
+    split_mono: false,
 };
 
 /// Fixed headphone headroom on top of the product mix (-12 dB).
@@ -108,6 +109,9 @@ pub(crate) struct Mix {
     settings: Option<u32>,
     #[cfg(feature = "deck-engine")]
     trim: f32,
+    /// The Settings page's HEADPHONES SPLIT: master left, cue right, both mono.
+    #[cfg(feature = "deck-engine")]
+    cue_split: bool,
     /// 48 kHz to the device's rate, and the rate it was made for; none at
     /// 48 kHz. Its buffers live here, not on the USB callback's stack.
     resampler: Option<(u32, Resampler<4>)>,
@@ -147,6 +151,8 @@ impl Mix {
             settings: None,
             #[cfg(feature = "deck-engine")]
             trim: 1.0,
+            #[cfg(feature = "deck-engine")]
+            cue_split: false,
             resampler: None,
             native_headphones: false,
             resample_in: [[0; 4]; RESAMPLE_FRAMES],
@@ -155,7 +161,8 @@ impl Mix {
     }
 
     /// The deck's settings, when they changed: LOAD LOCK and the jogs to the engine,
-    /// the trim to MAIN. Once per USB client turn, outside the fill.
+    /// the trim to MAIN, the cue mode to the headphones. Once per USB client turn,
+    /// outside the fill.
     #[cfg(feature = "deck-engine")]
     pub(crate) fn apply_settings(&mut self) {
         let packed = crate::deck_settings::current_packed();
@@ -166,6 +173,7 @@ impl Mix {
         let settings = crate::deck_settings::current();
         self.engine.apply_settings(&settings);
         self.trim = crate::deck_settings::trim_gain(settings.master_trim);
+        self.cue_split = settings.cue_mode == ruzina_settings::CueMode::SplitMono;
     }
 
     #[cfg(feature = "deck-engine")]
@@ -208,6 +216,25 @@ impl Mix {
     #[cfg(feature = "idf-controller-midi")]
     pub(crate) fn set_native_headphones(&mut self, native: bool) {
         self.native_headphones = native;
+    }
+
+    /// Whether the headphones are split mono (always off without the engine, which
+    /// carries the settings).
+    const fn cue_split(&self) -> bool {
+        #[cfg(feature = "deck-engine")]
+        {
+            self.cue_split
+        }
+        #[cfg(not(feature = "deck-engine"))]
+        {
+            false
+        }
+    }
+
+    /// The headphones' gains the next block renders with.
+    #[cfg(all(test, feature = "deck-engine"))]
+    pub(crate) fn headphone_gains(&self) -> HeadphoneGains {
+        self.render_control([false; 2]).headphones
     }
 
     #[cfg(test)]
@@ -328,8 +355,12 @@ impl Mix {
         {
             control.master_gain *= self.trim;
         }
+        // A controller that mixes its own headphones gets the cue alone, in either
+        // cue mode: it blends in the master itself.
         control.headphones = if self.native_headphones {
             NATIVE_HEADPHONES
+        } else if self.cue_split() {
+            self.mixer.split_headphone_gains()
         } else {
             self.mixer.headphone_gains()
         };
