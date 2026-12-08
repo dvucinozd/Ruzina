@@ -205,6 +205,10 @@ pub(crate) struct Engine {
     /// The loaded track's own memory cues, which replace the export's; `None` while the
     /// export's stand.
     memory_own: [Option<MemoryCueBank>; 2],
+    /// The screen has not had deck `i`'s memory cues since a load or an edit. A load
+    /// lands inside the audio fill, which must not allocate, so they go out on the USB
+    /// task's next turn (`publish_memory_lists`).
+    memory_unsent: [bool; 2],
     /// Banks the flash journal has not taken yet, one per track, oldest first.
     /// Flash waits until no deck plays, which a long mix can put off.
     hot_cue_saves: [Option<CueSave>; HOT_CUE_SAVES_QUEUED],
@@ -257,6 +261,7 @@ impl Engine {
             sampler: [false; 2],
             track_id: [None; 2],
             memory_own: [None; 2],
+            memory_unsent: [false; 2],
             hot_cue_saves: [None; HOT_CUE_SAVES_QUEUED],
             hot_cue_in_flight: None,
             hot_cues_lost: 0,
@@ -614,7 +619,7 @@ impl Engine {
     fn keep_memory(&mut self, i: usize, bank: MemoryCueBank) {
         self.memory_own[i] = Some(bank);
         self.queue_hot_cues(CueSave::Memory(bank));
-        self.publish_memory(i);
+        self.memory_unsent[i] = true;
     }
 
     /// MEMORY on the Hot Cues page: stores where CUE returns to, or the running loop, as
@@ -669,24 +674,30 @@ impl Engine {
         };
         self.memory_own[i] = None;
         self.queue_hot_cues(CueSave::MemoryReset(id));
-        self.publish_memory(i);
+        self.memory_unsent[i] = true;
         true
     }
 
-    /// Hands the screen deck `i`'s own memory cues, or none for the export's, with the
-    /// track they belong to.
-    fn publish_memory(&self, i: usize) {
-        let Some(source) = self.source[i] else {
-            return;
-        };
-        crate::deck_view::publish_memory(
-            i,
-            crate::deck_view::MemoryList {
-                index: source.index,
-                stick: source.source,
-                own: self.own_memory(i).copied(),
-            },
-        );
+    /// Hands the screen each deck's own memory cues, or none for the export's, with the
+    /// track they belong to, after a load or an edit. USB client task, outside the audio
+    /// fill: it allocates.
+    pub(crate) fn publish_memory_lists(&mut self) {
+        for i in 0..2 {
+            if !core::mem::take(&mut self.memory_unsent[i]) {
+                continue;
+            }
+            let Some(source) = self.source[i] else {
+                continue;
+            };
+            crate::deck_view::publish_memory(
+                i,
+                crate::deck_view::MemoryList {
+                    index: source.index,
+                    stick: source.source,
+                    own: self.own_memory(i).copied(),
+                },
+            );
+        }
     }
 
     /// Whether each deck's pads are in SAMPLER mode.
@@ -1406,7 +1417,7 @@ impl Engine {
             self.loaded[i] = committed;
             self.faulted[i] = false;
             self.source[i] = committed.then_some(result.request);
-            self.publish_memory(i);
+            self.memory_unsent[i] = committed;
             self.load_generation[i] = self.load_generation[i].wrapping_add(1);
             self.revision[i] = self.revision[i].wrapping_add(1);
             self.playing[i] = false;

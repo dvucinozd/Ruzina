@@ -1896,7 +1896,11 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
         beats: Box::new([]),
         memory: export.into(),
     }));
-    let list = crate::deck_view::take_memory(0).expect("published at the load");
+    let list = {
+        mix.engine().publish_memory_lists();
+        crate::deck_view::take_memory(0)
+    }
+    .expect("published at the load");
     assert_eq!((list.index, list.stick, list.own), (12, 0, None));
     assert_eq!(starts(&mut mix), export);
     assert!(
@@ -1917,7 +1921,11 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
         [(1_000, None), (3_000, Some(4_000)), (7_000, None)]
     );
     assert_eq!(deck(&mut mix).position_ms, 7_000, "the deck does not move");
-    let list = crate::deck_view::take_memory(0).expect("published");
+    let list = {
+        mix.engine().publish_memory_lists();
+        crate::deck_view::take_memory(0)
+    }
+    .expect("published");
     assert_eq!(list.own.map(|bank| bank.cues().len()), Some(3));
     // A running loop is stored whole.
     mix.engine().loop_ms[0] = Some((5_000, 5_500));
@@ -1949,7 +1957,11 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
     assert_eq!(starts(&mut mix), export);
     assert_eq!(memory_saves(&mut mix), [CueSave::MemoryReset(id)]);
     assert_eq!(
-        crate::deck_view::take_memory(0).map(|list| list.own),
+        {
+            mix.engine().publish_memory_lists();
+            crate::deck_view::take_memory(0)
+        }
+        .map(|list| list.own),
         Some(None)
     );
 
@@ -1969,7 +1981,11 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
     post_load_with_memory(&mut mix, fixture(), NO_CUES, None, Some(held));
     run(&mut mix, 3);
     assert_eq!(starts(&mut mix), [(500, None)]);
-    let list = crate::deck_view::take_memory(0).expect("published at the load");
+    let list = {
+        mix.engine().publish_memory_lists();
+        crate::deck_view::take_memory(0)
+    }
+    .expect("published at the load");
     assert_eq!(list.own, Some(held));
     // Another track's list on flash is not this one's.
     let other = MemoryCueBank::empty(MediaTrackId([13; 16]));
@@ -1992,7 +2008,10 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
     assert!(mix.engine().memory_delete(DeckId::One, 15));
     assert!(mix.engine().memory_store(DeckId::One));
     mix.engine().hot_cue_saves = [None; HOT_CUE_SAVES_QUEUED];
-    crate::deck_view::take_memory(0);
+    {
+        mix.engine().publish_memory_lists();
+        crate::deck_view::take_memory(0)
+    };
 }
 
 /// Gives the mix's render graph its effect memory.

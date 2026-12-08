@@ -533,6 +533,7 @@ fn refresh_mix() {
         mix.engine().flush_hot_cues();
         mix.engine().take_grids();
         mix.engine().publish_marks();
+        mix.engine().publish_memory_lists();
         #[cfg(feature = "slint-ui")]
         crate::deck_view::publish_stats(mix.stats());
         #[cfg(not(test))]
