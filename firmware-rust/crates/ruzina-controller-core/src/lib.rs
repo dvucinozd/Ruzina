@@ -38,6 +38,9 @@ pub enum DeckExtAction {
     /// Idempotent per-deck jog mode selection (M2.5 B13a/B18); release is ignored.
     JogVinyl,
     JogCdj,
+    /// Flips the deck's jog between VINYL and CDJ (the DDJ-SB3's VINYL button); release
+    /// is ignored.
+    JogToggle,
     /// Toggles the deck's Master Tempo, which keeps the key while the tempo moves;
     /// release is ignored. No controller profile maps it yet: the deck screen sends it.
     MasterTempo,
@@ -282,6 +285,8 @@ impl SemanticLedId {
     pub const LOOP_ADJUST_OUT: Self = Self(56);
     pub const TRACK_LOAD_DECK1: Self = Self(57);
     pub const TRACK_LOAD_DECK2: Self = Self(58);
+    /// On while the deck's jog is in VINYL mode (the DDJ-SB3's VINYL button).
+    pub const VINYL: Self = Self(69);
 
     pub const BEAT_LOOP_PAD_BASE: u8 = 17;
     pub const PAD_FX1_PAD_BASE: u8 = 25;
@@ -289,11 +294,11 @@ impl SemanticLedId {
     pub const HOT_CUE_PAD_BASE: u8 = 44;
     pub const BEAT_JUMP_PAD_BASE: u8 = 59;
     pub const BEAT_JUMP_SHIFT_HELPER_BASE: u8 = 67;
-    pub const MAX_ID: u8 = 68;
+    pub const MAX_ID: u8 = 69;
 
     pub const fn from_raw(value: u8) -> Option<Self> {
         match value {
-            0 | 1 | 4..=68 => Some(Self(value)),
+            0 | 1 | 4..=69 => Some(Self(value)),
             _ => None,
         }
     }
@@ -529,6 +534,9 @@ mod tests {
         assert_eq!(SemanticLedId::hot_cue_pad(8), None);
         assert_eq!(SemanticLedId::from_raw(2), None);
         assert_eq!(SemanticLedId::from_raw(68), Some(SemanticLedId(68)));
+        assert_eq!(SemanticLedId::VINYL.as_u8(), 69);
+        assert_eq!(SemanticLedId::from_raw(69), Some(SemanticLedId::VINYL));
+        assert_eq!(SemanticLedId::from_raw(70), None);
     }
 
     #[test]

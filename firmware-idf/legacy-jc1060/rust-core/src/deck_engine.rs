@@ -330,6 +330,8 @@ impl Engine {
 
     /// One controller event through the deck engine.
     pub(crate) fn control(&mut self, event: &ControlEvent) {
+        #[cfg(feature = "slint-ui")]
+        let event = &jog_toggle_as_setting(*event);
         // While a firmware update writes flash, nothing may start a deck: a press or a
         // pad from any input is dropped (its release does nothing on its own).
         let press = matches!(event.value, ControlValue::Pressed(true))
@@ -1218,6 +1220,11 @@ impl Engine {
             set(SemanticLedId::LOOP_IN, this, loops[i].0);
             set(SemanticLedId::LOOP_OUT, this, loops[i].1);
             set(SemanticLedId::CENSOR, this, state.censor_active);
+            set(
+                SemanticLedId::VINYL,
+                this,
+                state.jog_mode == ruzina_deck::JogMode::Vinyl,
+            );
             let adjust = state.loop_adjust_mode;
             set(
                 SemanticLedId::LOOP_ADJUST_IN,
@@ -1749,6 +1756,39 @@ pub(crate) fn phase_jump_ms(
         .min_by_key(|jump| jump.abs())
         .unwrap_or(nearest);
     Some((nearest as i32, other as i32))
+}
+
+/// A controller's VINYL button (the DDJ-SB3's) flips the deck's jog as the Settings page
+/// does: the setting changes, and is saved like a change made there, so that applying the
+/// settings later keeps the flip. The deck gets the mode the setting now holds. Every other
+/// event passes as it is.
+#[cfg(feature = "slint-ui")]
+fn jog_toggle_as_setting(event: ControlEvent) -> ControlEvent {
+    use ruzina_settings::JogMode;
+    let (Some(deck), ControlValue::DeckExtAction(action)) = (event.deck, event.value) else {
+        return event;
+    };
+    if action.action != DeckExtAction::JogToggle || !action.pressed {
+        return event;
+    }
+    let i = index(deck);
+    let settings = crate::deck_settings::change(crate::controller_midi::now_ms(), |s| {
+        s.jog_modes[i] = match s.jog_modes[i] {
+            JogMode::Vinyl => JogMode::Cdj,
+            JogMode::Cdj => JogMode::Vinyl,
+        };
+    });
+    let action = match settings.jog_modes[i] {
+        JogMode::Vinyl => DeckExtAction::JogVinyl,
+        JogMode::Cdj => DeckExtAction::JogCdj,
+    };
+    ControlEvent {
+        value: ControlValue::DeckExtAction(DeckExtActionValue {
+            action,
+            pressed: true,
+        }),
+        ..event
+    }
 }
 
 #[cfg(test)]

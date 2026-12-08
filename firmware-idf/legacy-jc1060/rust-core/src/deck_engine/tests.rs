@@ -1721,6 +1721,56 @@ fn the_jog_scratches_a_playing_and_a_paused_deck_and_release_plays_on() {
     assert_eq!(run(&mut mix, 3), 0);
 }
 
+/// The DDJ-SB3's VINYL button flips one deck's jog: with the Settings page, through the
+/// saved setting, so that applying the settings keeps it; its lamp follows the mode.
+#[test]
+fn the_vinyl_button_flips_the_jog_and_its_lamp() {
+    use ruzina_controller_core::{ControllerLedFrame, LedState, SemanticLedId as Led};
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::deck_settings::reset();
+    let mut mix = Mix::new();
+    mix.apply_settings();
+    let mut leds = ControllerLedFrame::new();
+    let mut vinyl = |mix: &Mix, deck| {
+        mix.refresh_leds(&mut leds);
+        leds.state(Led::VINYL, Some(deck)) == Some(LedState::On)
+    };
+    let toggle = |pressed| ControlEvent {
+        deck: Some(DeckId::One),
+        control: SemanticControl::DeckExtAction,
+        value: ControlValue::DeckExtAction(DeckExtActionValue {
+            action: DeckExtAction::JogToggle,
+            pressed,
+        }),
+    };
+    assert_eq!(deck(&mut mix).jog_mode, ruzina_deck::JogMode::Vinyl);
+    assert!(vinyl(&mix, DeckId::One) && vinyl(&mix, DeckId::Two));
+
+    mix.control(&toggle(true));
+    mix.control(&toggle(false));
+    assert_eq!(deck(&mut mix).jog_mode, ruzina_deck::JogMode::Cdj);
+    assert!(!vinyl(&mix, DeckId::One) && vinyl(&mix, DeckId::Two));
+    #[cfg(feature = "slint-ui")]
+    {
+        let saved = crate::deck_settings::current().jog_modes;
+        assert_eq!(
+            saved,
+            [
+                ruzina_settings::JogMode::Cdj,
+                ruzina_settings::JogMode::Vinyl
+            ]
+        );
+        // Applying the settings again keeps the flip.
+        mix.apply_settings();
+        assert_eq!(deck(&mut mix).jog_mode, ruzina_deck::JogMode::Cdj);
+    }
+
+    mix.control(&toggle(true));
+    assert_eq!(deck(&mut mix).jog_mode, ruzina_deck::JogMode::Vinyl);
+    assert!(vinyl(&mix, DeckId::One));
+    crate::deck_settings::reset();
+}
+
 #[test]
 fn the_settings_reach_the_engine_and_main() {
     use ruzina_settings::{CueMode, JogMode, MasterTrim};
@@ -2573,11 +2623,16 @@ fn the_leds_follow_the_deck_and_mixer_and_all_reach_the_flx4() {
     let two = Some(DeckId::Two);
 
     // Every LED of a new binding reaches the controller, and none is left out:
-    // a global state for a per-deck LED would map to nothing.
+    // a global state for a per-deck LED would map to nothing. The FLX4 has no VINYL
+    // lamp (the DDJ-SB3 does).
     mix.refresh_leds(&mut leds);
     let profile = Profile::parse(crate::controller_midi::FLX4_PROFILE).unwrap();
     let mut sent = 0;
     while let Some(update) = leds.take_next_dirty() {
+        if update.led == Led::VINYL {
+            assert!(profile.map_led_update(update).is_none());
+            continue;
+        }
         assert!(profile.map_led_update(update).is_some(), "{update:?}");
         sent += 1;
     }

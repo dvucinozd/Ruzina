@@ -571,6 +571,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   branch `ogranak/wav24-aiff`. WAV at 16, 24 or 32 bits or float, EXTENSIBLE, AIFF and
   AIFC; 88.2 and 96 kHz halved by the donor's half-band filter. On s286 the owner played
   four generated test tracks: "sve radi", 0/0 underruns.
+- **DDJ-SB3 (2026-12-08):** [the DDJ-SB3 profile](reviews/2026-12-08-ddj-sb3.md), branch
+  `ogranak/ddj-sb3`. The donor's SB3 profile, chosen by `2B73:0019`. Its USB audio goes
+  out as 16-bit samples (profile bit 6) where the descriptor says 24-bit. Its VINYL
+  button flips the saved jog setting, and its lamp follows. The descriptor walk accepts
+  the SB3's one lone last byte. Host-tested only: there is no SB3 here.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

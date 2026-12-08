@@ -2132,11 +2132,14 @@ impl DeckProductState {
             DeckExtAction::RestoreSourceCues if action.pressed => {
                 return self.restore_source_cues(deck);
             }
-            DeckExtAction::JogVinyl | DeckExtAction::JogCdj if action.pressed => {
-                let mode = if action.action == DeckExtAction::JogCdj {
-                    JogMode::Cdj
-                } else {
-                    JogMode::Vinyl
+            DeckExtAction::JogVinyl | DeckExtAction::JogCdj | DeckExtAction::JogToggle
+                if action.pressed =>
+            {
+                let mode = match (action.action, self.decks[deck_index(deck)].jog_mode) {
+                    (DeckExtAction::JogCdj, _) | (DeckExtAction::JogToggle, JogMode::Vinyl) => {
+                        JogMode::Cdj
+                    }
+                    _ => JogMode::Vinyl,
                 };
                 if self.decks[deck_index(deck)].jog_mode != mode {
                     // Release the old scratch owner before changing touch semantics.
@@ -4968,6 +4971,24 @@ mod tests {
                 .items[0],
             Some(DeckEffect::ScratchJog { ticks: 12, .. })
         ));
+    }
+
+    #[test]
+    fn the_jog_toggle_flips_one_deck_on_press_and_lets_go_of_a_scratch() {
+        let mut state = DeckProductState::new();
+        state.handle_control(pressed(DeckId::One, SemanticControl::JogTouch, true));
+        assert!(state.deck(DeckId::One).jog_touched);
+
+        state.handle_control(ext(DeckId::One, DeckExtAction::JogToggle, true));
+        assert_eq!(state.deck(DeckId::One).jog_mode, JogMode::Cdj);
+        assert!(!state.deck(DeckId::One).jog_touched);
+        // The release does nothing; deck 2 keeps its mode.
+        state.handle_control(ext(DeckId::One, DeckExtAction::JogToggle, false));
+        assert_eq!(state.deck(DeckId::One).jog_mode, JogMode::Cdj);
+        assert_eq!(state.deck(DeckId::Two).jog_mode, JogMode::Vinyl);
+
+        state.handle_control(ext(DeckId::One, DeckExtAction::JogToggle, true));
+        assert_eq!(state.deck(DeckId::One).jog_mode, JogMode::Vinyl);
     }
 
     #[test]

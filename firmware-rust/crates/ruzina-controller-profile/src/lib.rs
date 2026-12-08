@@ -43,6 +43,12 @@ pub const PROFILE_FLAG_FILTER_ALWAYS: u32 = 1 << 4;
 /// v4 only, with USB audio: the controller mixes its own headphones (level and cue/master
 /// blend), so the deck sends the cue bus at unity (the Hercules DJControl Inpulse 500).
 pub const PROFILE_FLAG_NATIVE_HEADPHONES: u32 = 1 << 5;
+/// v4 only, with USB audio: the controller plays 16-bit little-endian samples in a UAC1
+/// alternate whose descriptor says 24-bit (the Pioneer DDJ-SB3), so packets carry 16-bit
+/// samples, sized for them.
+pub const PROFILE_FLAG_UAC_S16LE: u32 = 1 << 6;
+/// Flags that only a v4 profile may carry, and only with USB audio.
+const PROFILE_FLAGS_AUDIO_V4: u32 = PROFILE_FLAG_NATIVE_HEADPHONES | PROFILE_FLAG_UAC_S16LE;
 
 const SEMANTIC_TYPE_PITCH: u8 = 0x03;
 
@@ -255,8 +261,8 @@ impl<'a> Profile<'a> {
             || pair_slot_count > MAX_PAIR_SLOTS
             || init_sysex_len > MAX_INIT_SYSEX
             || (version < S3CP_VERSION_EXTENDED
-                && flags & (PROFILE_FLAG_FILTER_ALWAYS | PROFILE_FLAG_NATIVE_HEADPHONES) != 0)
-            || (flags & PROFILE_FLAG_NATIVE_HEADPHONES != 0 && flags & PROFILE_FLAG_USB_AUDIO == 0)
+                && flags & (PROFILE_FLAG_FILTER_ALWAYS | PROFILE_FLAGS_AUDIO_V4) != 0)
+            || (flags & PROFILE_FLAGS_AUDIO_V4 != 0 && flags & PROFILE_FLAG_USB_AUDIO == 0)
         {
             return Err(ParseError::Bounds);
         }
@@ -369,6 +375,12 @@ impl<'a> Profile<'a> {
     /// every v2/v3 profile.
     pub const fn native_headphones(&self) -> bool {
         self.flags & PROFILE_FLAG_NATIVE_HEADPHONES != 0
+    }
+
+    /// Profile-owned capability: USB audio goes out as 16-bit little-endian samples even
+    /// where a UAC1 alternate says 24-bit. Absent for every v2/v3 profile.
+    pub const fn uac_s16le(&self) -> bool {
+        self.flags & PROFILE_FLAG_UAC_S16LE != 0
     }
 
     pub const fn vid(&self) -> u16 {
@@ -1118,6 +1130,28 @@ mod tests {
                 .native_headphones()
         );
         for (version, flags) in [(4, PROFILE_FLAG_NATIVE_HEADPHONES), (3, both), (2, both)] {
+            assert_eq!(
+                Profile::parse(&blob(version, flags, &[], &[], &[])).err(),
+                Some(ParseError::Bounds),
+                "v{version} flags {flags:#x}"
+            );
+        }
+    }
+
+    #[test]
+    fn s16le_audio_needs_v4_and_usb_audio() {
+        let both = PROFILE_FLAG_UAC_S16LE | PROFILE_FLAG_USB_AUDIO;
+        assert!(
+            Profile::parse(&blob(4, both, &[], &[], &[]))
+                .unwrap()
+                .uac_s16le()
+        );
+        assert!(
+            !Profile::parse(&blob(4, PROFILE_FLAG_USB_AUDIO, &[], &[], &[]))
+                .unwrap()
+                .uac_s16le()
+        );
+        for (version, flags) in [(4, PROFILE_FLAG_UAC_S16LE), (3, both), (2, both)] {
             assert_eq!(
                 Profile::parse(&blob(version, flags, &[], &[], &[])).err(),
                 Some(ParseError::Bounds),

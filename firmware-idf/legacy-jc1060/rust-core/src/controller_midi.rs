@@ -42,7 +42,7 @@ pub(crate) struct Controller {
 /// Every controller the deck knows: the FLX4, then the donor's other profiles
 /// (`ruzina-controller-profile/fixtures/README.md` says where each comes from). Only the
 /// FLX4 is tested on this hardware.
-pub(crate) const CONTROLLERS: [Controller; 5] = [
+pub(crate) const CONTROLLERS: [Controller; 6] = [
     Controller {
         name: "Pioneer DDJ-FLX4",
         profile: FLX4_PROFILE,
@@ -69,6 +69,12 @@ pub(crate) const CONTROLLERS: [Controller; 5] = [
         name: "Hercules DJControl Inpulse 500",
         profile: include_bytes!(
             "../../../../firmware-rust/crates/ruzina-controller-profile/fixtures/hercules_djcontrol_inpulse_500.v4.s3bin"
+        ),
+    },
+    Controller {
+        name: "Pioneer DDJ-SB3",
+        profile: include_bytes!(
+            "../../../../firmware-rust/crates/ruzina-controller-profile/fixtures/pioneer_ddj_sb3.s3bin"
         ),
     },
 ];
@@ -113,6 +119,19 @@ pub(crate) fn profiles() -> impl Iterator<Item = (&'static str, u16, u16, bool, 
                 known == index + 1,
             ))
         })
+}
+
+/// Whether the attached controller's profile wants its USB audio as 16-bit samples where
+/// the descriptor says 24-bit (the DDJ-SB3). C binds the MIDI profile before it chooses
+/// the audio format, on the same task.
+#[cfg_attr(not(feature = "idf-controller-audio"), allow(dead_code))]
+pub(crate) fn uac_s16le() -> bool {
+    let known = usize::from(KNOWN.load(Ordering::Acquire));
+    known
+        .checked_sub(1)
+        .and_then(|index| CONTROLLERS.get(index))
+        .and_then(|controller| Profile::parse(controller.profile).ok())
+        .is_some_and(|profile| profile.uac_s16le())
 }
 
 /// The attached controller: `None` when none is, else its VID:PID and, when the deck knows
@@ -436,7 +455,7 @@ impl State {
 
 /// Milliseconds since boot; 0 in host tests.
 #[cfg(feature = "deck-engine")]
-fn now_ms() -> u32 {
+pub(crate) fn now_ms() -> u32 {
     #[cfg(all(feature = "idf-deck-engine", not(test)))]
     {
         unsafe extern "C" {
