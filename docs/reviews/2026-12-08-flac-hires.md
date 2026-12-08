@@ -1,6 +1,7 @@
 # 88.2 and 96 kHz FLAC through the half-band filter (2026-12-08)
 
-Branch `ogranak/flac-hires`, from main `3d7f0d4`. Not on the board yet.
+Branch `ogranak/flac-hires`, from main `3d7f0d4`; merged as #231 (main `2993aac`), on the
+board as s288.
 
 ## Why
 
@@ -60,5 +61,19 @@ AIFF first. This was the follow-up named in
 
 ## On the board
 
-Not tested yet. It needs a 96 kHz FLAC test track with a 30 kHz part, like the WAV one
-from #227, exported from Rekordbox.
+The test track is the 96 kHz WAV from #227 converted to FLAC with FFmpeg (24-bit, 40 s;
+it decodes to the same samples as the WAV): a 20 s log sweep from 40 Hz to 18 kHz, then
+A4 on the left and E5 on the right, then 10 s of a 30 kHz tone alone. Halved through the
+filter that part must be silent; without the filter it would fold to 18 kHz.
+
+s288 (app `01026b89…`, version `s288`) is all of main `2993aac`: this change with split
+mono and the DDJ-SB3 profile. It was sent from the Web Remote into ota_1 and kept
+(`ota keep slot=ota_1 result=ESP_OK`). The owner exported the track from Rekordbox and
+played it on both decks: "sve radi".
+
+The log (`s288-flac-hires/run-1.log`), from s288's boot on:
+
+- sources came in at 48 kHz on both decks;
+- 0/0 underruns;
+- the longest fill was 2775 µs;
+- no load was refused.
