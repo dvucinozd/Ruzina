@@ -1880,6 +1880,7 @@ fn the_sampler_pads_call_the_tracks_memory_cues() {
         .map(|n| (1_000 * (n + 1), (n == 1).then_some(2_500)))
         .collect();
     mix.engine().grids[0] = Some(Box::new(Grid {
+        serial: 11,
         index: 11,
         beats: Box::new([]),
         memory: memory.clone().into(),
@@ -1887,6 +1888,7 @@ fn the_sampler_pads_call_the_tracks_memory_cues() {
     mix.control(&sampler(0, false));
     assert_eq!(deck(&mut mix).position_ms, 0);
     mix.engine().grids[0] = Some(Box::new(Grid {
+        serial: 10,
         index: 10,
         beats: Box::new([]),
         memory: memory.into(),
@@ -1952,11 +1954,12 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
             .collect()
     };
     // No track: nothing to store.
-    assert!(!mix.engine().memory_store(DeckId::One));
+    assert!(!store(&mut mix, DeckId::One));
     post_load(&mut mix, fixture());
     run(&mut mix, 3);
     let export = [(1_000, None), (3_000, Some(4_000))];
     mix.engine().grids[0] = Some(Box::new(Grid {
+        serial: 12,
         index: 12,
         beats: Box::new([]),
         memory: export.into(),
@@ -1968,10 +1971,7 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
     .expect("published at the load");
     assert_eq!((list.serial, list.own), (12, None));
     assert_eq!(starts(&mut mix), export);
-    assert!(
-        !mix.engine().memory_reset(DeckId::One),
-        "nothing of its own yet"
-    );
+    assert!(!reset(&mut mix, DeckId::One), "nothing of its own yet");
 
     // STORE: where CUE returns to joins the export's cues, in time order.
     assert_eq!(mix.engine().seek_to(DeckId::One, 7_000), Ok(()));
@@ -1980,7 +1980,7 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
     press(&mut mix, SemanticControl::Cue, true);
     press(&mut mix, SemanticControl::Cue, false);
     assert_eq!(deck(&mut mix).cue_point_ms, 7_000);
-    assert!(mix.engine().memory_store(DeckId::One));
+    assert!(store(&mut mix, DeckId::One));
     assert_eq!(
         starts(&mut mix),
         [(1_000, None), (3_000, Some(4_000)), (7_000, None)]
@@ -1994,13 +1994,13 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
     assert_eq!(list.own.map(|bank| bank.cues().len()), Some(3));
     // A running loop is stored whole.
     mix.engine().loop_ms[0] = Some((5_000, 5_500));
-    assert!(mix.engine().memory_store(DeckId::One));
+    assert!(store(&mut mix, DeckId::One));
     mix.engine().loop_ms[0] = None;
     assert_eq!(starts(&mut mix)[2], (5_000, Some(5_500)));
 
     // DELETE: memory cue 1 goes; flash gets only the newest list.
-    assert!(mix.engine().memory_delete(DeckId::One, 0));
-    assert!(!mix.engine().memory_delete(DeckId::One, 9));
+    assert!(delete(&mut mix, DeckId::One, 0));
+    assert!(!delete(&mut mix, DeckId::One, 9));
     assert_eq!(
         starts(&mut mix),
         [(3_000, Some(4_000)), (5_000, Some(5_500)), (7_000, None)]
@@ -2018,7 +2018,7 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
     acknowledge_seek(&mut mix);
 
     // RESET: the export's cues are back, and flash drops the track's own.
-    assert!(mix.engine().memory_reset(DeckId::One));
+    assert!(reset(&mut mix, DeckId::One));
     assert_eq!(starts(&mut mix), export);
     assert_eq!(memory_saves(&mut mix), [CueSave::MemoryReset(id)]);
     assert_eq!(
@@ -2069,9 +2069,9 @@ fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
     }
     post_load_with_memory(&mut mix, fixture(), NO_CUES, None, Some(full));
     run(&mut mix, 3);
-    assert!(!mix.engine().memory_store(DeckId::One));
-    assert!(mix.engine().memory_delete(DeckId::One, 15));
-    assert!(mix.engine().memory_store(DeckId::One));
+    assert!(!store(&mut mix, DeckId::One));
+    assert!(delete(&mut mix, DeckId::One, 15));
+    assert!(store(&mut mix, DeckId::One));
     mix.engine().hot_cue_saves = [None; HOT_CUE_SAVES_QUEUED];
     {
         mix.engine().publish_memory_lists();
@@ -2909,7 +2909,8 @@ fn load_with_grid(mix: &mut Mix, deck: DeckId, index: u32) {
             source_cues: NO_CUES,
             persisted_cues: None,
             persisted_memory: None,
-            serial: 0,
+            // The screen's serial of the view: one per track here.
+            serial: index,
             request,
             ready: true,
             bpm_x100: 12_000,
@@ -2917,6 +2918,7 @@ fn load_with_grid(mix: &mut Mix, deck: DeckId, index: u32) {
         })
         .unwrap();
     mix.engine().grids[i] = Some(Box::new(Grid {
+        serial: index,
         index,
         beats: grid(0, 500, 60, 0).into(),
         memory: Box::new([]),
@@ -3729,4 +3731,149 @@ fn censor_reaches_the_reader_of_a_playing_deck() {
         );
         assert!(heard[20] < before[39], "{rate} {mt}");
     }
+}
+
+/// The list deck `deck`'s screen shows, as after the engine's last publish.
+fn shown(mix: &mut Mix, deck: DeckId) -> u32 {
+    mix.engine().memory_shown(usize::from(deck == DeckId::Two))
+}
+
+/// The memory banks waiting for flash, as their cue starts.
+fn waiting_memory(mix: &mut Mix) -> std::vec::Vec<std::vec::Vec<u32>> {
+    mix.engine()
+        .unsaved()
+        .filter_map(|save| match save {
+            CueSave::Memory(bank) => Some(bank.cues().iter().map(|cue| cue.start_ms).collect()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Both decks on track 31 with its export taken; the export has no memory cues.
+fn same_track_on_both(mix: &mut Mix) {
+    attach_ring(0);
+    attach_ring(1);
+    load_with_grid(mix, DeckId::One, 31);
+    load_with_grid(mix, DeckId::Two, 31);
+    run_fed(mix, 3);
+}
+
+#[test]
+fn memory_cues_stored_on_both_decks_of_one_track_keep_both() {
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mix = Mix::new();
+    same_track_on_both(&mut mix);
+    mix.engine().loop_ms[0] = Some((1_000, 1_500));
+    mix.engine().loop_ms[1] = Some((2_000, 2_500));
+    assert!(store(&mut mix, DeckId::One));
+    assert!(store(&mut mix, DeckId::Two));
+    assert_eq!(waiting_memory(&mut mix), [[1_000, 2_000]]);
+    // Each deck lists both, and its screen hears of it.
+    for i in 0..2 {
+        assert_eq!(mix.engine().memory_count(i), 2);
+    }
+    mix.engine().publish_memory_lists();
+    for deck in 0..2 {
+        let list = crate::deck_view::take_memory(deck).expect("published");
+        assert_eq!(list.own.map(|bank| bank.cues().len()), Some(2));
+    }
+    // RESET on one deck brings the export back on both.
+    assert!(reset(&mut mix, DeckId::Two));
+    assert_eq!(mix.engine().memory_count(0), 0);
+    assert_eq!(mix.engine().memory_count(1), 0);
+}
+
+#[test]
+fn hot_cues_set_on_both_decks_of_one_track_keep_both() {
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mix = Mix::new();
+    same_track_on_both(&mut mix);
+    for (deck, pad) in [(DeckId::One, 0), (DeckId::Two, 3)] {
+        for pressed in [true, false] {
+            let mut action = hot_cue_pad(pad, pressed);
+            action.deck = Some(deck);
+            mix.control(&action);
+        }
+    }
+    let saved = mix
+        .engine()
+        .unsaved_hot_cues(MediaTrackId([31; 16]))
+        .unwrap();
+    assert_eq!(saved.exists_mask(), 0b1001);
+    // Deck 1's pads show deck 2's cue too.
+    assert_eq!(mix.engine().hot_cue_masks(), [0b1001, 0b1001]);
+}
+
+#[test]
+fn a_memory_edit_waits_for_the_loaded_tracks_export() {
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    load_with_grid(&mut mix, DeckId::One, 31);
+    // The load commits in the fill before the USB task takes the grid.
+    let mut arriving = mix.engine().grids[0].take().unwrap();
+    arriving.memory = [(3_000, None)].into();
+    run_fed(&mut mix, 3);
+    mix.engine().loop_ms[0] = Some((1_000, 1_500));
+    assert!(!store(&mut mix, DeckId::One), "the export is not here yet");
+    // Another stick's track at the same catalog index is not this track's export.
+    mix.engine().grids[0] = Some(Box::new(Grid {
+        serial: 99,
+        index: arriving.index,
+        beats: Box::new([]),
+        memory: arriving.memory.clone(),
+    }));
+    assert!(!store(&mut mix, DeckId::One));
+    // With its export, STORE keeps the export's cue as well.
+    mix.engine().grids[0] = Some(arriving);
+    assert!(store(&mut mix, DeckId::One));
+    let cues: std::vec::Vec<_> = (0..16)
+        .map_while(|n| mix.engine().memory_cue(0, n))
+        .collect();
+    assert_eq!(cues, [(1_000, Some(1_500)), (3_000, None)]);
+}
+
+#[test]
+fn a_memory_edit_tapped_on_a_replaced_list_does_nothing() {
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    load_with_grid(&mut mix, DeckId::One, 31);
+    mix.engine().grids[0].as_mut().unwrap().memory = [(3_000, None), (6_000, None)].into();
+    run_fed(&mut mix, 3);
+    let before = shown(&mut mix, DeckId::One);
+    // The list changes under the tap: STORE adds a cue at 1 s, first in the list.
+    mix.engine().loop_ms[0] = Some((1_000, 1_500));
+    assert!(mix.engine().memory_store(DeckId::One, before));
+    // Row 0 was 3 s on the list tapped; now it would be 1 s.
+    assert!(!mix.engine().memory_delete(DeckId::One, 0, before));
+    assert!(
+        !mix.engine().memory_reset(DeckId::One, before ^ 1),
+        "another track"
+    );
+    assert_eq!(mix.engine().memory_count(0), 3);
+    // On the list as it is now, the same tap deletes.
+    assert!(delete(&mut mix, DeckId::One, 0));
+    assert_eq!(mix.engine().memory_cue(0, 0), Some((3_000, None)));
+    // A new track: a tap on the old track's list leaves it alone.
+    let old = shown(&mut mix, DeckId::One);
+    load_with_grid(&mut mix, DeckId::One, 32);
+    run_fed(&mut mix, 3);
+    assert!(!mix.engine().memory_reset(DeckId::One, old));
+}
+
+/// STORE, RESET and DELETE tapped on the list the screen shows now.
+fn store(mix: &mut Mix, deck: DeckId) -> bool {
+    let shown = shown(mix, deck);
+    mix.engine().memory_store(deck, shown)
+}
+fn reset(mix: &mut Mix, deck: DeckId) -> bool {
+    let shown = shown(mix, deck);
+    mix.engine().memory_reset(deck, shown)
+}
+fn delete(mix: &mut Mix, deck: DeckId, row: usize) -> bool {
+    let shown = shown(mix, deck);
+    mix.engine().memory_delete(deck, row, shown)
 }

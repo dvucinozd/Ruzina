@@ -145,10 +145,18 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
     assert_eq!(queue.pop(), Some((0, TouchControl::Memory(15))));
     // The MEMORY list's edits ride the same bit, with their kind beside it.
     for control in [
-        TouchControl::MemoryStore,
-        TouchControl::MemoryDelete(0),
-        TouchControl::MemoryDelete(15),
-        TouchControl::MemoryReset,
+        TouchControl::MemoryStore { shown: 0 },
+        TouchControl::MemoryStore {
+            shown: MEMORY_KEY_MASK,
+        },
+        TouchControl::MemoryDelete { row: 0, shown: 5 },
+        TouchControl::MemoryDelete {
+            row: 15,
+            shown: memory_key(0x1fff, 63),
+        },
+        TouchControl::MemoryReset {
+            shown: memory_key(8_193, 2),
+        },
     ] {
         assert!(queue.push(1, control));
         assert_eq!(queue.pop(), Some((1, control)));
@@ -766,6 +774,7 @@ fn a_memory_list_that_comes_before_its_track_waits_for_it() {
     let list = |serial| {
         Some(Box::new(MemoryList {
             serial,
+            revision: 0,
             own: Some(ruzina_hot_cues::memory::MemoryCueBank::empty(
                 ruzina_core::MediaTrackId([serial as u8; 16]),
             )),

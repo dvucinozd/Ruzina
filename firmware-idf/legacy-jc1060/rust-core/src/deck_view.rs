@@ -370,12 +370,13 @@ pub(crate) enum TouchControl {
     /// SAMPLER pads do.
     Memory(u8),
     /// The MEMORY list's STORE: the deck's cue point, or its running loop, becomes a
-    /// memory cue of its track.
-    MemoryStore,
-    /// The MEMORY list's DELETE lit and memory cue 0 to 15 tapped: the track loses it.
-    MemoryDelete(u8),
+    /// memory cue of its track. `shown` is the list the screen showed ([`memory_key`]).
+    MemoryStore { shown: u32 },
+    /// The MEMORY list's DELETE lit and memory cue 0 to 15 tapped: the track loses it,
+    /// if the deck still has the list the screen showed (`shown`).
+    MemoryDelete { row: u8, shown: u32 },
     /// The MEMORY list's RESET: the track's own memory cues go, the export's come back.
-    MemoryReset,
+    MemoryReset { shown: u32 },
     /// The Library page's USB 1 (0) or USB 2 (1): that stick's tracks (`show_stick`).
     /// It belongs to no deck.
     LibraryStick(u8),
@@ -388,6 +389,34 @@ pub(crate) enum TouchControl {
 /// The bits of a track's serial a tap on its overview carries: a track replaced since
 /// is told from it unless 8 192 tracks came between.
 const TAP_SERIAL_MASK: u32 = 0x1fff;
+
+/// The bits of [`memory_key`] that name the track; the rest name the list's revision.
+pub(crate) const MEMORY_KEY_TRACK: u32 = TAP_SERIAL_MASK;
+/// Every bit of [`memory_key`]: 13 of the track's serial, 6 of the list's revision.
+pub(crate) const MEMORY_KEY_MASK: u32 = (1 << 19) - 1;
+
+/// Names a deck's memory cue list as the screen shows it: its track's serial and the
+/// engine's revision of the list. An edit carries it, so one tapped on a list since
+/// replaced (another track, or the same track's list edited) does nothing.
+pub(crate) const fn memory_key(serial: u32, revision: u8) -> u32 {
+    (serial & MEMORY_KEY_TRACK) | (revision as u32 & 63) << 13
+}
+
+/// Each deck's memory cue list on the screen ([`memory_key`]); the UI task's.
+#[cfg_attr(any(test, not(feature = "slint-ui")), allow(dead_code))]
+static SHOWN_MEMORY: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+
+/// The UI task: deck `deck` now shows the list `key` names.
+#[cfg_attr(any(test, not(feature = "slint-ui")), allow(dead_code))]
+pub(crate) fn show_memory_key(deck: usize, key: u32) {
+    SHOWN_MEMORY[deck & 1].store(key, Ordering::Relaxed);
+}
+
+/// The UI task: the list deck `deck` shows, for an edit tapped on it.
+#[cfg_attr(any(test, not(feature = "slint-ui")), allow(dead_code))]
+pub(crate) fn shown_memory_key(deck: usize) -> u32 {
+    SHOWN_MEMORY[deck & 1].load(Ordering::Relaxed)
+}
 
 /// What the FX page sets: an effect (0 Filter to 3 Delay), a beat (0 for 1/4 to 4 for 4
 /// beats), a channel (0 both, 1 deck 1, 2 deck 2), a depth (0 to 127), or FX ON pressed.
@@ -480,9 +509,15 @@ impl TouchQueue {
                 TouchControl::LibraryOpen => 1 << 21,
                 TouchControl::LibraryPlaylists => 1 << 21 | 1 << 22,
                 TouchControl::Memory(n) => 1 << 23 | u32::from(n & 15) << 24,
-                TouchControl::MemoryStore => 1 << 23 | 1 << 2,
-                TouchControl::MemoryDelete(n) => 1 << 23 | 2 << 2 | u32::from(n & 15) << 24,
-                TouchControl::MemoryReset => 1 << 23 | 3 << 2,
+                TouchControl::MemoryStore { shown } => {
+                    1 << 23 | 1 << 2 | (shown & MEMORY_KEY_MASK) << 4
+                }
+                TouchControl::MemoryDelete { row, shown } => {
+                    1 << 23 | 2 << 2 | (shown & MEMORY_KEY_MASK) << 4 | u32::from(row & 15) << 24
+                }
+                TouchControl::MemoryReset { shown } => {
+                    1 << 23 | 3 << 2 | (shown & MEMORY_KEY_MASK) << 4
+                }
                 TouchControl::LibraryStick(stick) => 1 << 28 | u32::from(stick & 1) << 29,
                 TouchControl::Seek { fraction, serial } => {
                     1 << 30 | u32::from(fraction) << 1 | (u32::from(serial) & TAP_SERIAL_MASK) << 17
@@ -522,11 +557,12 @@ impl TouchQueue {
             TouchControl::LibraryStick((word >> 29 & 1) as u8)
         } else if word & 1 << 23 != 0 {
             let n = (word >> 24 & 15) as u8;
+            let shown = word >> 4 & MEMORY_KEY_MASK;
             match word >> 2 & 3 {
                 0 => TouchControl::Memory(n),
-                1 => TouchControl::MemoryStore,
-                2 => TouchControl::MemoryDelete(n),
-                _ => TouchControl::MemoryReset,
+                1 => TouchControl::MemoryStore { shown },
+                2 => TouchControl::MemoryDelete { row: n, shown },
+                _ => TouchControl::MemoryReset { shown },
             }
         } else if word & 1 << 21 != 0 {
             if word & 1 << 22 != 0 {
@@ -1682,6 +1718,7 @@ pub(crate) fn publish_track(deck: usize, mut track: Box<LoadedTrack>) -> u32 {
     let memory = view.as_ref().map_or(&[][..], |view| view.memory_cues());
     GRIDS[deck].put(Box::new(Grid {
         index: track.index,
+        serial,
         beats: beats.into(),
         memory: memory
             .iter()
@@ -1750,6 +1787,9 @@ impl ShownTrack {
 pub(crate) struct Grid {
     /// Catalog index; `u32::MAX` for no track.
     pub(crate) index: u32,
+    /// The serial of the track's view, which the engine's loaded track has: a catalog
+    /// index alone may name another stick's track.
+    pub(crate) serial: u32,
     /// Empty when the track has no analysis.
     pub(crate) beats: Box<[Beat]>,
     /// Rekordbox's memory cues in export order: each start, and a memory loop's end.
@@ -1764,6 +1804,9 @@ static GRIDS: [Mailbox<Grid>; 2] = [Mailbox::new(), Mailbox::new()];
 pub(crate) struct MemoryList {
     /// The serial of the track's view, which the screen's track must have.
     pub(crate) serial: u32,
+    /// The engine's revision of the list, for [`memory_key`].
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) revision: u8,
     /// `None` while the export's memory cues stand.
     pub(crate) own: Option<ruzina_hot_cues::memory::MemoryCueBank>,
 }
