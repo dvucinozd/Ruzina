@@ -174,6 +174,20 @@ fn save(window: &MinimalSoftwareWindow, path: &std::path::Path) {
     std::fs::write(path, ppm).expect("writes the page");
 }
 
+/// A finger down and up at (`x`, `y`).
+fn tap(window: &MinimalSoftwareWindow, x: f32, y: f32) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let position = slint::LogicalPosition::new(x, y);
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+}
+
 fn main() {
     let out = std::path::PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "screens".into()));
     std::fs::create_dir_all(&out).expect("output folder");
@@ -197,6 +211,21 @@ fn main() {
         ui.set_active_tab(tab);
         save(&window, &out.join(format!("{name}.ppm")));
     }
+    // The Hot Cues page's MEMORY lists: deck 1's own list (RESET lit), deck 2's with
+    // DELETE lit. A tap on MEMORY, and on DELETE, opens them as on the board; the same
+    // taps close them again.
+    ui.set_active_tab(2);
+    ui.set_memory_own_1(true);
+    ui.set_memory_2(ui.get_memory_1());
+    let taps = [(350.0, 23.0), (826.0, 23.0), (938.0, 23.0)];
+    for &(x, y) in &taps {
+        tap(&window, x, y);
+    }
+    save(&window, &out.join("cues-memory.ppm"));
+    for &(x, y) in taps.iter().rev() {
+        tap(&window, x, y);
+    }
+    ui.set_memory_own_1(false);
     // Both decks as at boot, before a track is loaded (`slint_ui::texts` with no track).
     ui.set_active_tab(0);
     for deck in [1, 2] {

@@ -66,9 +66,50 @@ pub(crate) struct LoadResult {
     pub(crate) source_cues: ruzina_hot_cues::HotCueBank,
     /// The track's bank in the flash journal.
     pub(crate) persisted_cues: Option<ruzina_hot_cues::HotCueBank>,
+    /// The track's own memory cues in the flash journal, which replace the export's.
+    pub(crate) persisted_memory: Option<ruzina_hot_cues::memory::MemoryCueBank>,
 }
+/// What the flash journal keeps of a track: its Hot Cues, its own memory cues, or the
+/// removal of those, after which the export's memory cues stand again.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CueSave {
+    Hot(ruzina_hot_cues::HotCueBank),
+    #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
+    Memory(ruzina_hot_cues::memory::MemoryCueBank),
+    #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
+    MemoryReset(ruzina_core::MediaTrackId),
+}
+
+impl CueSave {
+    pub(crate) fn track_id(&self) -> ruzina_core::MediaTrackId {
+        match self {
+            Self::Hot(bank) => bank.track_id(),
+            Self::Memory(bank) => bank.track_id(),
+            Self::MemoryReset(id) => *id,
+        }
+    }
+
+    /// Whether `other` is newer word on the same thing: the same track's Hot Cues, or
+    /// its memory cues.
+    pub(crate) fn replaced_by(&self, other: &Self) -> bool {
+        self.track_id() == other.track_id()
+            && matches!(self, Self::Hot(_)) == matches!(other, Self::Hot(_))
+    }
+}
+
+#[cfg(test)]
+impl CueSave {
+    /// The Hot Cue bank this is; a test's mistake otherwise.
+    pub(crate) fn hot(self) -> ruzina_hot_cues::HotCueBank {
+        match self {
+            Self::Hot(bank) => bank,
+            other => panic!("not Hot Cues: {other:?}"),
+        }
+    }
+}
+
 /// The next bank for the flash journal, for the SD owner.
-pub(crate) static HOT_CUE_SAVES: Slot<ruzina_hot_cues::HotCueBank> = Slot::new();
+pub(crate) static HOT_CUE_SAVES: Slot<CueSave> = Slot::new();
 /// The SD owner's word on the banks it finished with: their count times two, plus 1 when
 /// the last one reached flash. The engine keeps a bank until flash holds it.
 static HOT_CUE_SAVES_DONE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);

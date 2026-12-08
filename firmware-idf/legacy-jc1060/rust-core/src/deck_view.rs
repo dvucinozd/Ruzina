@@ -369,6 +369,13 @@ pub(crate) enum TouchControl {
     /// A memory cue on the Hot Cues page tapped (0 to 15): the deck calls it, as the
     /// SAMPLER pads do.
     Memory(u8),
+    /// The MEMORY list's STORE: the deck's cue point, or its running loop, becomes a
+    /// memory cue of its track.
+    MemoryStore,
+    /// The MEMORY list's DELETE lit and memory cue 0 to 15 tapped: the track loses it.
+    MemoryDelete(u8),
+    /// The MEMORY list's RESET: the track's own memory cues go, the export's come back.
+    MemoryReset,
     /// The Library page's USB 1 (0) or USB 2 (1): that stick's tracks (`show_stick`).
     /// It belongs to no deck.
     LibraryStick(u8),
@@ -473,6 +480,9 @@ impl TouchQueue {
                 TouchControl::LibraryOpen => 1 << 21,
                 TouchControl::LibraryPlaylists => 1 << 21 | 1 << 22,
                 TouchControl::Memory(n) => 1 << 23 | u32::from(n & 15) << 24,
+                TouchControl::MemoryStore => 1 << 23 | 1 << 2,
+                TouchControl::MemoryDelete(n) => 1 << 23 | 2 << 2 | u32::from(n & 15) << 24,
+                TouchControl::MemoryReset => 1 << 23 | 3 << 2,
                 TouchControl::LibraryStick(stick) => 1 << 28 | u32::from(stick & 1) << 29,
                 TouchControl::Seek { fraction, serial } => {
                     1 << 30 | u32::from(fraction) << 1 | (u32::from(serial) & TAP_SERIAL_MASK) << 17
@@ -511,7 +521,13 @@ impl TouchQueue {
         } else if word & 1 << 28 != 0 {
             TouchControl::LibraryStick((word >> 29 & 1) as u8)
         } else if word & 1 << 23 != 0 {
-            TouchControl::Memory((word >> 24 & 15) as u8)
+            let n = (word >> 24 & 15) as u8;
+            match word >> 2 & 3 {
+                0 => TouchControl::Memory(n),
+                1 => TouchControl::MemoryStore,
+                2 => TouchControl::MemoryDelete(n),
+                _ => TouchControl::MemoryReset,
+            }
         } else if word & 1 << 21 != 0 {
             if word & 1 << 22 != 0 {
                 TouchControl::LibraryPlaylists
@@ -1715,6 +1731,30 @@ pub(crate) struct Grid {
 }
 
 static GRIDS: [Mailbox<Grid>; 2] = [Mailbox::new(), Mailbox::new()];
+
+/// A deck's own memory cues for its loaded track, from the engine: the screen lists and
+/// marks them in place of the export's.
+#[cfg_attr(not(feature = "slint-ui"), allow(dead_code))]
+pub(crate) struct MemoryList {
+    /// The track's catalog index and stick, which the screen's track must match.
+    pub(crate) index: u32,
+    pub(crate) stick: usize,
+    /// `None` while the export's memory cues stand.
+    pub(crate) own: Option<ruzina_hot_cues::memory::MemoryCueBank>,
+}
+
+static MEMORY_LISTS: [Mailbox<MemoryList>; 2] = [Mailbox::new(), Mailbox::new()];
+
+/// The engine, after a load or an edit: deck `deck`'s memory cues for the screen.
+pub(crate) fn publish_memory(deck: usize, list: MemoryList) {
+    MEMORY_LISTS[deck].put(Box::new(list));
+}
+
+/// Deck `deck`'s memory cues, if the engine published new ones since the last call.
+#[cfg_attr(not(feature = "slint-ui"), allow(dead_code))]
+pub(crate) fn take_memory(deck: usize) -> Option<Box<MemoryList>> {
+    MEMORY_LISTS[deck].take()
+}
 
 /// Deck `deck`'s beat grid, if a new track arrived since the last call.
 pub(crate) fn take_grid(deck: usize) -> Option<Box<Grid>> {

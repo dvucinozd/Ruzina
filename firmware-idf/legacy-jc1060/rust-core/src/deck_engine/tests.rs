@@ -277,6 +277,7 @@ fn peer_source_changes_preserve_playing_pcm_at_partial_boundaries() {
                 .put(LoadResult {
                     source_cues: NO_CUES,
                     persisted_cues: None,
+                    persisted_memory: None,
                     request,
                     ready: true,
                     track_id: [i as u8 + 1; 16],
@@ -335,6 +336,7 @@ fn peer_source_changes_preserve_playing_pcm_at_partial_boundaries() {
                 .put(LoadResult {
                     source_cues: NO_CUES,
                     persisted_cues: None,
+                    persisted_memory: None,
                     request,
                     ready: action == 5,
                     track_id: [9; 16],
@@ -425,6 +427,16 @@ fn post_load_with_cues(
     source_cues: HotCueBank,
     persisted_cues: Option<HotCueBank>,
 ) {
+    post_load_with_memory(mix, fixture, source_cues, persisted_cues, None);
+}
+
+fn post_load_with_memory(
+    mix: &mut Mix,
+    fixture: LoadFixture,
+    source_cues: HotCueBank,
+    persisted_cues: Option<HotCueBank>,
+    persisted_memory: Option<ruzina_hot_cues::memory::MemoryCueBank>,
+) {
     use ruzina_media_session::{ConnectResult, MediaSession, MediaSourceId};
     if mix.engine().leases[0].is_none() {
         let mut session = MediaSession::new();
@@ -442,6 +454,7 @@ fn post_load_with_cues(
         .put(LoadResult {
             source_cues,
             persisted_cues,
+            persisted_memory,
             request,
             ready: fixture.ready,
             bpm_x100: fixture.bpm_x100,
@@ -484,6 +497,7 @@ fn load_permit_protects_real_producer_and_rejects_late_results() {
             .put(LoadResult {
                 source_cues: NO_CUES,
                 persisted_cues: None,
+                persisted_memory: None,
                 request: first,
                 ready: true,
                 track_id: [1; 16],
@@ -511,6 +525,7 @@ fn load_permit_protects_real_producer_and_rejects_late_results() {
             .put(LoadResult {
                 source_cues: NO_CUES,
                 persisted_cues: None,
+                persisted_memory: None,
                 request: canceled,
                 ready: false,
                 track_id: [2; 16],
@@ -538,6 +553,7 @@ fn load_permit_protects_real_producer_and_rejects_late_results() {
             .put(LoadResult {
                 source_cues: NO_CUES,
                 persisted_cues: None,
+                persisted_memory: None,
                 request: replacing,
                 ready: false,
                 track_id: [2; 16],
@@ -604,6 +620,7 @@ fn seek_receipts_finish_eof_failure_and_ignore_superseded_work() {
             .put(LoadResult {
                 source_cues: NO_CUES,
                 persisted_cues: None,
+                persisted_memory: None,
                 request: source,
                 ready: true,
                 track_id: [3; 16],
@@ -719,6 +736,7 @@ fn media_revocation_discards_cached_audio_and_late_receipts() {
         .put(LoadResult {
             source_cues: NO_CUES,
             persisted_cues: None,
+            persisted_memory: None,
             request: old,
             ready: true,
             track_id: [5; 16],
@@ -776,6 +794,7 @@ fn a_stick_gone_stops_only_the_deck_reading_it() {
             .put(LoadResult {
                 source_cues: NO_CUES,
                 persisted_cues: None,
+                persisted_memory: None,
                 request,
                 ready: true,
                 track_id: [i as u8 + 1; 16],
@@ -854,6 +873,7 @@ fn deck_1_plays_from(from: usize) -> (Engine, [ruzina_media_session::MediaLease;
         .put(LoadResult {
             source_cues: NO_CUES,
             persisted_cues: None,
+            persisted_memory: None,
             request,
             ready: true,
             track_id: [3; 16],
@@ -923,6 +943,7 @@ fn a_new_session_seen_before_the_old_one_ended_frees_the_deck_for_the_next_load(
         .put(LoadResult {
             source_cues: NO_CUES,
             persisted_cues: None,
+            persisted_memory: None,
             request,
             ready: false,
             track_id: [0; 16],
@@ -1353,6 +1374,7 @@ fn finish_load(mix: &mut Mix, track: u8) {
         .put(LoadResult {
             source_cues: NO_CUES,
             persisted_cues: None,
+            persisted_memory: None,
             request,
             ready: true,
             bpm_x100: 12_000,
@@ -1832,6 +1854,147 @@ fn the_sampler_pads_call_the_tracks_memory_cues() {
     assert_eq!(mix.engine().sampler_modes(), [false, false]);
 }
 
+#[test]
+fn the_memory_list_stores_deletes_and_resets_the_tracks_own_memory_cues() {
+    use crate::deck_transport::CueSave;
+    use ruzina_hot_cues::memory::{MemoryCue, MemoryCueBank};
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    SEEK_REQUESTS[0].take();
+    SEEK_RESULTS[0].take();
+    serve(0);
+    let id = MediaTrackId([12; 16]);
+    let fixture = || LoadFixture {
+        ready: true,
+        index: 12,
+        bpm_x100: 12_000,
+        track_id: [12; 16],
+    };
+    let starts = |mix: &mut Mix| -> std::vec::Vec<(u32, Option<u32>)> {
+        (0..16)
+            .map_while(|n| mix.engine().memory_cue(0, n))
+            .collect()
+    };
+    let memory_saves = |mix: &mut Mix| -> std::vec::Vec<CueSave> {
+        mix.engine()
+            .hot_cue_saves
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|save| !matches!(save, CueSave::Hot(_)))
+            .collect()
+    };
+    // No track: nothing to store.
+    assert!(!mix.engine().memory_store(DeckId::One));
+    post_load(&mut mix, fixture());
+    run(&mut mix, 3);
+    let export = [(1_000, None), (3_000, Some(4_000))];
+    mix.engine().grids[0] = Some(Box::new(Grid {
+        index: 12,
+        beats: Box::new([]),
+        memory: export.into(),
+    }));
+    let list = crate::deck_view::take_memory(0).expect("published at the load");
+    assert_eq!((list.index, list.stick, list.own), (12, 0, None));
+    assert_eq!(starts(&mut mix), export);
+    assert!(
+        !mix.engine().memory_reset(DeckId::One),
+        "nothing of its own yet"
+    );
+
+    // STORE: where CUE returns to joins the export's cues, in time order.
+    assert_eq!(mix.engine().seek_to(DeckId::One, 7_000), Ok(()));
+    assert_eq!(take_seek(), Some(7_000));
+    acknowledge_seek(&mut mix);
+    press(&mut mix, SemanticControl::Cue, true);
+    press(&mut mix, SemanticControl::Cue, false);
+    assert_eq!(deck(&mut mix).cue_point_ms, 7_000);
+    assert!(mix.engine().memory_store(DeckId::One));
+    assert_eq!(
+        starts(&mut mix),
+        [(1_000, None), (3_000, Some(4_000)), (7_000, None)]
+    );
+    assert_eq!(deck(&mut mix).position_ms, 7_000, "the deck does not move");
+    let list = crate::deck_view::take_memory(0).expect("published");
+    assert_eq!(list.own.map(|bank| bank.cues().len()), Some(3));
+    // A running loop is stored whole.
+    mix.engine().loop_ms[0] = Some((5_000, 5_500));
+    assert!(mix.engine().memory_store(DeckId::One));
+    mix.engine().loop_ms[0] = None;
+    assert_eq!(starts(&mut mix)[2], (5_000, Some(5_500)));
+
+    // DELETE: memory cue 1 goes; flash gets only the newest list.
+    assert!(mix.engine().memory_delete(DeckId::One, 0));
+    assert!(!mix.engine().memory_delete(DeckId::One, 9));
+    assert_eq!(
+        starts(&mut mix),
+        [(3_000, Some(4_000)), (5_000, Some(5_500)), (7_000, None)]
+    );
+    assert_eq!(mix.engine().memory_masks(), [0b111, 0]);
+    let saves = memory_saves(&mut mix);
+    assert_eq!(saves.len(), 1);
+    let CueSave::Memory(bank) = saves[0] else {
+        panic!("{saves:?}")
+    };
+    assert_eq!((bank.track_id(), bank.cues().len()), (id, 3));
+    // The pads call the track's own list.
+    mix.engine().call_memory(DeckId::One, 2);
+    assert_eq!(take_seek(), Some(7_000));
+    acknowledge_seek(&mut mix);
+
+    // RESET: the export's cues are back, and flash drops the track's own.
+    assert!(mix.engine().memory_reset(DeckId::One));
+    assert_eq!(starts(&mut mix), export);
+    assert_eq!(memory_saves(&mut mix), [CueSave::MemoryReset(id)]);
+    assert_eq!(
+        crate::deck_view::take_memory(0).map(|list| list.own),
+        Some(None)
+    );
+
+    // A reload while the reset still waits for flash keeps the export's cues, not what
+    // flash held before.
+    let mut held = MemoryCueBank::empty(id);
+    held.put(MemoryCue {
+        start_ms: 500,
+        end_ms: None,
+    })
+    .unwrap();
+    post_load_with_memory(&mut mix, fixture(), NO_CUES, None, Some(held));
+    run(&mut mix, 3);
+    assert_eq!(starts(&mut mix), export);
+    // Once flash took it, a reload reads the track's own list from flash.
+    mix.engine().hot_cue_saves = [None; HOT_CUE_SAVES_QUEUED];
+    post_load_with_memory(&mut mix, fixture(), NO_CUES, None, Some(held));
+    run(&mut mix, 3);
+    assert_eq!(starts(&mut mix), [(500, None)]);
+    let list = crate::deck_view::take_memory(0).expect("published at the load");
+    assert_eq!(list.own, Some(held));
+    // Another track's list on flash is not this one's.
+    let other = MemoryCueBank::empty(MediaTrackId([13; 16]));
+    post_load_with_memory(&mut mix, fixture(), NO_CUES, None, Some(other));
+    run(&mut mix, 3);
+    assert_eq!(starts(&mut mix), export);
+
+    // Sixteen of its own: STORE has no room for a seventeenth.
+    let mut full = MemoryCueBank::empty(id);
+    for n in 0..16 {
+        full.put(MemoryCue {
+            start_ms: 10_000 + n * 1_000,
+            end_ms: None,
+        })
+        .unwrap();
+    }
+    post_load_with_memory(&mut mix, fixture(), NO_CUES, None, Some(full));
+    run(&mut mix, 3);
+    assert!(!mix.engine().memory_store(DeckId::One));
+    assert!(mix.engine().memory_delete(DeckId::One, 15));
+    assert!(mix.engine().memory_store(DeckId::One));
+    mix.engine().hot_cue_saves = [None; HOT_CUE_SAVES_QUEUED];
+    crate::deck_view::take_memory(0);
+}
+
 /// Gives the mix's render graph its effect memory.
 fn attach_fx(mix: &mut Mix) {
     use ruzina_audio_runtime::fx::FX_TOTAL_STORAGE_SAMPLES;
@@ -2211,7 +2374,7 @@ fn a_new_cue_waits_for_the_flash_owner_and_a_reload_keeps_it() {
     mix.control(&hot_cue_pad(3, true));
     mix.control(&hot_cue_pad(3, false));
     mix.engine().flush_hot_cues();
-    let bank = saves.take().expect("offered");
+    let bank = saves.take().expect("offered").hot();
     assert_eq!(bank.track_id(), id);
     assert_eq!(bank.exists_mask(), 0b1001);
     mix.engine().flush_hot_cues();
@@ -2243,9 +2406,14 @@ fn a_new_cue_waits_for_the_flash_owner_and_a_reload_keeps_it() {
         assert!(bank.set_single(0, u32::from(track)));
         bank
     };
-    assert!(saves.put(waiting(200)).is_ok());
+    assert!(
+        saves
+            .put(crate::deck_transport::CueSave::Hot(waiting(200)))
+            .is_ok()
+    );
     for track in 0..17 {
-        mix.engine().queue_hot_cues(waiting(track));
+        mix.engine()
+            .queue_hot_cues(crate::deck_transport::CueSave::Hot(waiting(track)));
     }
     assert_eq!(mix.engine().hot_cues_lost, 1, "track 0, dropped");
     mix.engine().flush_hot_cues();
@@ -2291,7 +2459,7 @@ fn a_bank_flash_did_not_take_stays_for_a_reload_and_goes_in_the_next_session() {
     mix.control(&hot_cue_pad(0, true));
     mix.control(&hot_cue_pad(0, false));
     mix.engine().flush_hot_cues();
-    assert_eq!(saves.take().expect("offered").exists_mask(), 1);
+    assert_eq!(saves.take().expect("offered").hot().exists_mask(), 1);
     save_failed();
 
     // The engine keeps it, offers nothing while the journal is down, and says so.
@@ -2315,7 +2483,10 @@ fn a_bank_flash_did_not_take_stays_for_a_reload_and_goes_in_the_next_session() {
     // let go only once flash holds it.
     crate::deck_transport::HOT_CUE_STORE_UP.store(true, core::sync::atomic::Ordering::Release);
     mix.engine().flush_hot_cues();
-    assert_eq!(saves.take().expect("offered again").exists_mask(), 0b101);
+    assert_eq!(
+        saves.take().expect("offered again").hot().exists_mask(),
+        0b101
+    );
     save_done();
     mix.engine().flush_hot_cues();
     assert!(mix.engine().hot_cue_in_flight.is_none());
@@ -2332,7 +2503,7 @@ fn a_failed_bank_gives_way_to_a_newer_one_of_its_track() {
     mix.control(&hot_cue_pad(0, true));
     mix.control(&hot_cue_pad(0, false));
     mix.engine().flush_hot_cues();
-    assert_eq!(saves.take().expect("offered").exists_mask(), 1);
+    assert_eq!(saves.take().expect("offered").hot().exists_mask(), 1);
     // A newer bank of the track waits while the older one is with the owner.
     mix.control(&hot_cue_pad(1, true));
     mix.control(&hot_cue_pad(1, false));
@@ -2340,7 +2511,10 @@ fn a_failed_bank_gives_way_to_a_newer_one_of_its_track() {
     mix.engine().flush_hot_cues();
     crate::deck_transport::HOT_CUE_STORE_UP.store(true, core::sync::atomic::Ordering::Release);
     mix.engine().flush_hot_cues();
-    assert_eq!(saves.take().expect("the newer bank").exists_mask(), 0b11);
+    assert_eq!(
+        saves.take().expect("the newer bank").hot().exists_mask(),
+        0b11
+    );
     save_done();
     mix.engine().flush_hot_cues();
     assert!(
@@ -2645,6 +2819,7 @@ fn load_with_grid(mix: &mut Mix, deck: DeckId, index: u32) {
         .put(LoadResult {
             source_cues: NO_CUES,
             persisted_cues: None,
+            persisted_memory: None,
             request,
             ready: true,
             bpm_x100: 12_000,
@@ -2956,7 +3131,7 @@ fn quantize_puts_loops_and_new_cues_on_the_grid_and_beat_jump_keeps_the_offset()
     // A new Hot Cue lands on it too.
     mix.control(&hot_cue_pad(0, true));
     mix.control(&hot_cue_pad(0, false));
-    let bank = mix.engine().hot_cue_saves[0].expect("a new cue");
+    let bank = mix.engine().hot_cue_saves[0].expect("a new cue").hot();
     assert_eq!(bank.slot(0).unwrap().pos_ms, 500);
     // Beat Jump moves by a beat from where the deck is, not to a beat.
     let at = deck(&mut mix).position_ms;

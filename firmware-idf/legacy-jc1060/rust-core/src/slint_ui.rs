@@ -925,7 +925,13 @@ fn band_mix(rgb565: u16) -> u16 {
 
 /// The lane's view of `track` with `marks` and the playhead at `position_ms`, showing
 /// `window_ms` of it.
-fn wave(track: Option<&LoadedTrack>, window_ms: u32, marks: Marks, position_ms: u32) -> Wave<'_> {
+fn wave<'a>(
+    track: Option<&'a LoadedTrack>,
+    memory: &'a [AnalysisMemoryCue],
+    window_ms: u32,
+    marks: Marks,
+    position_ms: u32,
+) -> Wave<'a> {
     let window_ms = i64::from(window_ms);
     let Some(view) = track
         .and_then(|track| track.analysis.as_ref())
@@ -938,7 +944,7 @@ fn wave(track: Option<&LoadedTrack>, window_ms: u32, marks: Marks, position_ms: 
             window_ms,
             marks,
             position_ms,
-            memory: &[],
+            memory,
         };
     };
     Wave {
@@ -948,8 +954,20 @@ fn wave(track: Option<&LoadedTrack>, window_ms: u32, marks: Marks, position_ms: 
         window_ms,
         marks,
         position_ms,
-        memory: view.memory_cues(),
+        memory,
     }
+}
+
+/// A deck's memory cues: its track's own (`own`), or else the export's.
+fn memory_of<'a>(
+    track: Option<&'a LoadedTrack>,
+    own: Option<&'a [AnalysisMemoryCue]>,
+) -> &'a [AnalysisMemoryCue] {
+    own.unwrap_or_else(|| {
+        track
+            .and_then(|track| track.analysis.as_ref())
+            .map_or(&[], |analysis| analysis.view().memory_cues())
+    })
 }
 
 /// Columns of a lane's strip in internal RAM (`draw_strips`): 25 KiB.
@@ -2223,34 +2241,34 @@ fn show_cues(ui: &Overview, state: CueState) {
 }
 
 /// Lists a deck's memory cues on the Hot Cues page: each number, its time, and whether it
-/// is a loop.
-fn show_memory(ui: &Overview, deck: usize, track: Option<&LoadedTrack>) {
-    let lines: alloc::vec::Vec<MemoryLine> = track
-        .and_then(|track| track.analysis.as_ref())
-        .map(|analysis| {
-            analysis
-                .view()
-                .memory_cues()
-                .iter()
-                .enumerate()
-                .map(|(n, cue)| MemoryLine {
-                    number: alloc::format!("{}", n + 1).into(),
-                    time: alloc::format!(
-                        "{}.{}",
-                        deck_view::clock(cue.start_ms),
-                        cue.start_ms / 100 % 10
-                    )
-                    .into(),
-                    looped: cue.end_ms.is_some(),
-                })
-                .collect()
+/// is a loop. `own` is the track's own list, which RESET can take back.
+fn show_memory(
+    ui: &Overview,
+    deck: usize,
+    track: Option<&LoadedTrack>,
+    own: Option<&[AnalysisMemoryCue]>,
+) {
+    let lines: alloc::vec::Vec<MemoryLine> = memory_of(track, own)
+        .iter()
+        .enumerate()
+        .map(|(n, cue)| MemoryLine {
+            number: alloc::format!("{}", n + 1).into(),
+            time: alloc::format!(
+                "{}.{}",
+                deck_view::clock(cue.start_ms),
+                cue.start_ms / 100 % 10
+            )
+            .into(),
+            looped: cue.end_ms.is_some(),
         })
-        .unwrap_or_default();
+        .collect();
     let lines = slint::ModelRc::new(slint::VecModel::from(lines));
     if deck == 0 {
         ui.set_memory_1(lines);
+        ui.set_memory_own_1(own.is_some());
     } else {
         ui.set_memory_2(lines);
+        ui.set_memory_own_2(own.is_some());
     }
 }
 
@@ -2369,6 +2387,16 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         let control = deck_view::TouchControl::Memory((n & 15) as u8);
         deck_view::TOUCH.push(deck as usize & 1, control);
     });
+    ui.on_memory_store(|deck| {
+        deck_view::TOUCH.push(deck as usize & 1, deck_view::TouchControl::MemoryStore);
+    });
+    ui.on_memory_delete(|deck, n| {
+        let control = deck_view::TouchControl::MemoryDelete((n & 15) as u8);
+        deck_view::TOUCH.push(deck as usize & 1, control);
+    });
+    ui.on_memory_reset(|deck| {
+        deck_view::TOUCH.push(deck as usize & 1, deck_view::TouchControl::MemoryReset);
+    });
     // A setting tapped: in force at once (the USB client task applies it on its next
     // turn, the brightness here), saved by the load task once it has been quiet.
     let weak = ui.as_weak();
@@ -2461,6 +2489,9 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     let frame = unsafe { core::slice::from_raw_parts_mut(shown, WIDTH * HEIGHT) };
     let mut tracks: [Option<Box<LoadedTrack>>; 2] = [None, None];
     let mut shown_tracks = [deck_view::ShownTrack::default(); 2];
+    // Per deck: its track's own memory cues, from the engine; `None` while the export's
+    // stand.
+    let mut own_memory: [Option<alloc::vec::Vec<AnalysisMemoryCue>>; 2] = [None, None];
     // A cover decoded after its track came, waiting for that track (`PendingCover`).
     let mut pending_covers: [deck_view::PendingCover; 2] = Default::default();
     let mut shown_texts: [Option<DeckTexts>; 2] = [None, None];
@@ -2616,7 +2647,8 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         for deck in 0..2 {
             if let Some(track) = deck_view::take_track(deck) {
                 show_cover(&ui, deck, track.cover.as_deref());
-                show_memory(&ui, deck, Some(&track));
+                own_memory[deck] = None;
+                show_memory(&ui, deck, Some(&track), None);
                 deck_view::show_track(deck, Some(track.serial));
                 tracks[deck] = Some(track);
                 shown_tracks[deck].arrived();
@@ -2627,10 +2659,32 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 && tracks[deck].is_some()
             {
                 show_cover(&ui, deck, None);
-                show_memory(&ui, deck, None);
+                own_memory[deck] = None;
+                show_memory(&ui, deck, None, None);
                 tracks[deck] = None;
                 deck_view::show_track(deck, None);
                 lane_at[deck] = None;
+            }
+            // The track's own memory cues, after a load or an edit; a list for a track
+            // the screen no longer shows is dropped.
+            if let Some(list) = deck_view::take_memory(deck) {
+                let track = tracks[deck].as_deref();
+                if track.is_some_and(|track| {
+                    track.index == list.index && usize::from(track.stick) == list.stick
+                }) {
+                    own_memory[deck] = list.own.map(|bank| {
+                        bank.cues()
+                            .iter()
+                            .map(|cue| AnalysisMemoryCue {
+                                start_ms: cue.start_ms,
+                                end_ms: cue.end_ms,
+                            })
+                            .collect()
+                    });
+                    show_memory(&ui, deck, track, own_memory[deck].as_deref());
+                    lane_at[deck] = None;
+                    mini_at[deck] = None;
+                }
             }
             // Its cover, decoded after it came.
             if let Some(cover) = pending_covers[deck].for_track(
@@ -2975,6 +3029,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
             let (revision, marks) = deck_view::MARKS[deck].load();
             let wave = wave(
                 track,
+                memory_of(track, own_memory[deck].as_deref()),
                 deck_view::window_ms(decks[deck].bpm_x100),
                 marks,
                 decks[deck].position_ms,
@@ -3048,7 +3103,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                     .and_then(|track| track.analysis.as_ref())
                     .map(|analysis| analysis.view());
                 let preview = view.as_ref().map_or(&[][..], |view| view.preview());
-                let memory = view.as_ref().map_or(&[][..], |view| view.memory_cues());
+                let memory = memory_of(track, own_memory[deck].as_deref());
                 let minis = if covered { &MINIS_COVERED } else { &MINIS };
                 let mini_marks = MiniMarks {
                     memory,

@@ -261,7 +261,9 @@ export struct MemoryLine {
 // One deck's eight Hot Cues, laid out as its pads: A to D above, E to H below. A tap is
 // the pad pressed; with DELETE lit it clears the cue, as Shift and the pad do. MEMORY
 // lists the track's memory cues instead, two columns of eight: a tap calls one, as the
-// SAMPLER pads do.
+// SAMPLER pads do, and with DELETE lit deletes it. STORE keeps where CUE returns to (or
+// the running loop) as a memory cue; RESET brings back the export's list once the track
+// has its own.
 component CueDeck inherits Rectangle {
     in property <int> number;
     in property <color> accent;
@@ -269,10 +271,16 @@ component CueDeck inherits Rectangle {
     in property <bool> loaded;
     in property <[CueTile]> tiles;
     in property <[MemoryLine]> memory;
+    // The track's memory cues are its own, not the export's.
+    in property <bool> own;
     // Pad 0 to 7 down or up, and whether it deletes.
     callback pad(int, bool, bool);
     // Memory cue 0 to 15 tapped.
     callback call(int);
+    // STORE, memory cue 0 to 15 deleted, RESET.
+    callback store();
+    callback forget(int);
+    callback reset();
     property <bool> deleting: false;
     property <bool> listing: false;
     width: 476px;
@@ -293,7 +301,7 @@ component CueDeck inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    Text {
+    if !root.listing: Text {
         x: 76px;
         y: 6px;
         width: 166px;
@@ -328,7 +336,59 @@ component CueDeck inherits Rectangle {
             }
         }
     }
-    if !root.listing: Rectangle {
+    if root.listing: Rectangle {
+        x: 76px;
+        y: 6px;
+        width: 80px;
+        height: 34px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: #f5f0ed;
+        background: #000000;
+        opacity: !store-touch.enabled ? 0.4 : store-touch.pressed ? 0.6 : 1.0;
+        Text {
+            height: parent.height;
+            text: "STORE";
+            color: #f5f0ed;
+            font-size: 14px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        store-touch := TouchArea {
+            enabled: root.loaded && root.memory.length < 16;
+            clicked => {
+                root.deleting = false;
+                root.store();
+            }
+        }
+    }
+    if root.listing: Rectangle {
+        x: 164px;
+        y: 6px;
+        width: 80px;
+        height: 34px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: #f5f0ed;
+        background: #000000;
+        opacity: !reset-touch.enabled ? 0.4 : reset-touch.pressed ? 0.6 : 1.0;
+        Text {
+            height: parent.height;
+            text: "RESET";
+            color: #f5f0ed;
+            font-size: 14px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        reset-touch := TouchArea {
+            enabled: root.loaded && root.own;
+            clicked => {
+                root.deleting = false;
+                root.reset();
+            }
+        }
+    }
+    Rectangle {
         x: 362px;
         y: 6px;
         width: 104px;
@@ -368,8 +428,8 @@ component CueDeck inherits Rectangle {
         width: 224px;
         height: 40px;
         border-radius: 4px;
-        border-width: 1px;
-        border-color: #f5f0ed;
+        border-width: root.deleting ? 3px : 1px;
+        border-color: root.deleting ? #ff2e63 : #f5f0ed;
         background: #000000;
         opacity: memory-touch.pressed ? 0.6 : 1.0;
         Text {
@@ -400,7 +460,14 @@ component CueDeck inherits Rectangle {
             vertical-alignment: center;
         }
         memory-touch := TouchArea {
-            clicked => { root.call(i); }
+            clicked => {
+                if (root.deleting) {
+                    root.deleting = false;
+                    root.forget(i);
+                } else {
+                    root.call(i);
+                }
+            }
         }
     }
     for tile[i] in root.tiles: Rectangle {
@@ -1183,6 +1250,9 @@ export component Overview inherits Window {
     in property <[CueTile]> cues-2;
     in property <[MemoryLine]> memory-1;
     in property <[MemoryLine]> memory-2;
+    // A deck's track has memory cues of its own (RESET brings back the export's).
+    in property <bool> memory-own-1;
+    in property <bool> memory-own-2;
     in property <bool> loaded-1;
     in property <bool> loaded-2;
     in property <[SettingLine]> settings-left;
@@ -1222,6 +1292,10 @@ export component Overview inherits Window {
     callback hot-cue(int, int, bool, bool);
     // The Hot Cues page's MEMORY list: deck 0 or 1, its memory cue 0 to 15 tapped.
     callback memory-cue(int, int);
+    // The MEMORY list on deck 0 or 1: STORE, memory cue 0 to 15 deleted, RESET.
+    callback memory-store(int);
+    callback memory-delete(int, int);
+    callback memory-reset(int);
     // The FX page: what changed (0 effect, 1 beat, 2 channel, 3 depth, 4 FX ON) and to.
     callback fx(int, float);
     // MT tapped on deck 0 or 1.
@@ -1385,8 +1459,12 @@ export component Overview inherits Window {
             loaded: root.loaded-1;
             tiles: root.cues-1;
             memory: root.memory-1;
+            own: root.memory-own-1;
             pad(pad, down, delete) => { root.hot-cue(0, pad, down, delete); }
             call(n) => { root.memory-cue(0, n); }
+            store => { root.memory-store(0); }
+            forget(n) => { root.memory-delete(0, n); }
+            reset => { root.memory-reset(0); }
         }
         Rectangle { x: 475px; y: 8px; width: 2px; height: 458px; background: #38251e; }
         CueDeck {
@@ -1397,8 +1475,12 @@ export component Overview inherits Window {
             loaded: root.loaded-2;
             tiles: root.cues-2;
             memory: root.memory-2;
+            own: root.memory-own-2;
             pad(pad, down, delete) => { root.hot-cue(1, pad, down, delete); }
             call(n) => { root.memory-cue(1, n); }
+            store => { root.memory-store(1); }
+            forget(n) => { root.memory-delete(1, n); }
+            reset => { root.memory-reset(1); }
         }
     }
 

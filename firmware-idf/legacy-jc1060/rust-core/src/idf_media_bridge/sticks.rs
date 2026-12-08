@@ -729,8 +729,17 @@ pub(super) fn run() -> i32 {
         if !playing.into_iter().any(|p| p)
             && let Some(bank) = crate::deck_transport::HOT_CUE_SAVES.take()
         {
+            use crate::deck_transport::CueSave;
             use ruzina_hot_cues::HotCueStore;
-            let saved = hot_cues.as_mut().map(|store| store.save(&bank).is_ok());
+            use ruzina_hot_cues::memory::MemoryCueStore;
+            let saved = hot_cues.as_mut().map(|store| {
+                match bank {
+                    CueSave::Hot(bank) => store.save(&bank),
+                    CueSave::Memory(bank) => store.save_memory(&bank),
+                    CueSave::MemoryReset(id) => store.clear_memory(id),
+                }
+                .is_ok()
+            });
             let took = now_us().saturating_sub(now);
             // A rotation may have left a spare with data.
             spares_left = true;
@@ -949,21 +958,27 @@ pub(super) fn run() -> i32 {
                     .and_then(|stick| stick.track(request.index))
                     .unwrap_or(([0; 16], 0));
                 let id = ruzina_core::MediaTrackId(track_id);
-                let persisted_cues = if ready {
+                let (persisted_cues, persisted_memory) = if ready {
                     use ruzina_hot_cues::HotCueStore;
-                    match hot_cues.as_mut().map(|store| store.load(id)) {
-                        Some(Ok(bank)) => bank,
+                    use ruzina_hot_cues::memory::MemoryCueStore;
+                    // The track's Hot Cues and its own memory cues, one journal read each.
+                    match hot_cues.as_mut().map(|store| {
+                        store
+                            .load(id)
+                            .and_then(|cues| Ok((cues, store.load_memory(id)?)))
+                    }) {
+                        Some(Ok(banks)) => banks,
                         Some(Err(_)) => {
                             hot_cues = None;
                             journal_retry.failed(now);
                             crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
                             report(load_event::HOT_CUES_FAILED, 1);
-                            None
+                            (None, None)
                         }
-                        None => None,
+                        None => (None, None),
                     }
                 } else {
-                    None
+                    (None, None)
                 };
                 pending_results[deck] = Some(LoadResult {
                     request,
@@ -972,6 +987,7 @@ pub(super) fn run() -> i32 {
                     bpm_x100,
                     source_cues: load.cues.unwrap_or(HotCueBank::empty(id)),
                     persisted_cues,
+                    persisted_memory,
                 });
                 let serial = crate::deck_view::publish_track(
                     deck,
@@ -1062,6 +1078,7 @@ fn failed_load(request: LoadRequest) -> LoadResult {
         bpm_x100: 0,
         source_cues: HotCueBank::empty(ruzina_core::MediaTrackId([0; 16])),
         persisted_cues: None,
+        persisted_memory: None,
     }
 }
 

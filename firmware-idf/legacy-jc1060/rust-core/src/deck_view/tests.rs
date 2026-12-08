@@ -143,6 +143,16 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
     assert!(queue.push(0, TouchControl::Memory(15)));
     assert_eq!(queue.pop(), Some((1, TouchControl::Memory(0))));
     assert_eq!(queue.pop(), Some((0, TouchControl::Memory(15))));
+    // The MEMORY list's edits ride the same bit, with their kind beside it.
+    for control in [
+        TouchControl::MemoryStore,
+        TouchControl::MemoryDelete(0),
+        TouchControl::MemoryDelete(15),
+        TouchControl::MemoryReset,
+    ] {
+        assert!(queue.push(1, control));
+        assert_eq!(queue.pop(), Some((1, control)));
+    }
     assert!(queue.push(0, TouchControl::LibraryStick(1)));
     assert!(queue.push(0, TouchControl::LibraryStick(0)));
     assert_eq!(queue.pop(), Some((0, TouchControl::LibraryStick(1))));

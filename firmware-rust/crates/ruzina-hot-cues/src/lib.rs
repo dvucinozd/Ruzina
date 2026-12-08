@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod journal;
+pub mod memory;
 
 use ruzina_core::MediaTrackId;
 use ruzina_media_identity::PersistentMediaId;
@@ -438,9 +439,15 @@ pub struct HotCueStorageKey([u8; HOT_CUE_STORAGE_KEY_LEN]);
 
 impl HotCueStorageKey {
     pub fn from_track_id(track_id: MediaTrackId) -> Self {
+        Self::with_prefix(b'h', track_id)
+    }
+
+    /// The key of `track_id`'s record of the kind `prefix` names: `h` Hot Cues, `m`
+    /// memory cues.
+    pub(crate) fn with_prefix(prefix: u8, track_id: MediaTrackId) -> Self {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut key = [0u8; HOT_CUE_STORAGE_KEY_LEN];
-        key[0] = b'h';
+        key[0] = prefix;
         for (index, byte) in track_id.0[..7].iter().copied().enumerate() {
             key[1 + index * 2] = HEX[(byte >> 4) as usize];
             key[2 + index * 2] = HEX[(byte & 0x0f) as usize];
