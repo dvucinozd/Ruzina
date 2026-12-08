@@ -6,7 +6,7 @@ use crate::{
     mp3_index::{Mp3FrameHeader, Mp3SeekIndex, Mp3TagKind},
     pcm_stream::{PCM_STREAM_BLOCK_FRAMES, PcmStreamBlock, frame_from_ms},
     timeline::{FrameLoop, PcmTimeline},
-    wav::WavPcm16SourceDescriptor,
+    wav::{HALF_BAND_SETTLE_FRAMES, HalfBand, WavPcm16SourceDescriptor},
     wav_stream::WavStreamDecoder,
 };
 use nanoaudio_core::codec::{Decoder, Seek};
@@ -18,6 +18,12 @@ pub const ENCODED_BUFFER_BYTES: usize = 98_304;
 pub const SOURCE_READ_BYTES: usize = 512;
 pub const CODEC_PCM_SAMPLES: usize = 2304;
 pub const FLAC_MAX_BLOCK_FRAMES: usize = 9216;
+/// FLAC above this rate (88.2 and 96 kHz) is halved through the half-band filter, as WAV
+/// and AIFF are, so the deck sees 44.1 or 48 kHz without aliasing.
+const FLAC_HALVE_ABOVE_HZ: u32 = 64_000;
+/// The highest rate halved; 176.4 and 192 kHz play as before, by the resampler alone.
+/// Rekordbox exports none of them.
+const FLAC_HALVE_UP_TO_HZ: u32 = 128_000;
 pub const MP3_CHECKPOINTS: usize = 3; // loop origin + two recent exact seek points
 const MP3_CHECKPOINT_INPUT: usize = 8192;
 /// Prefer an indexed resume over a checkpoint further back than one index
@@ -115,6 +121,8 @@ pub struct DecoderStorage {
     flac: FlacDecoder<i16, FLAC_MAX_BLOCK_FRAMES, 2>,
     pcm: [i16; CODEC_PCM_SAMPLES],
     mp3_index: Mp3SeekIndex,
+    /// The half-band filter of an 88.2 or 96 kHz FLAC source.
+    half: HalfBand,
 }
 #[derive(Clone)]
 pub struct Mp3CheckpointStorage {
@@ -139,6 +147,7 @@ impl DecoderStorage {
             flac: FlacDecoder::new(),
             pcm: [0; CODEC_PCM_SAMPLES],
             mp3_index: Mp3SeekIndex::new(),
+            half: HalfBand::SILENT,
         }
     }
     /// The frame walk of the current MP3 source.
@@ -148,7 +157,10 @@ impl DecoderStorage {
     fn reset(&mut self, codec: AudioCodec) {
         match codec {
             AudioCodec::Mp3 => self.mp3.reset(),
-            AudioCodec::Flac => self.flac.reset(),
+            AudioCodec::Flac => {
+                self.flac.reset();
+                self.half = HalfBand::SILENT;
+            }
             AudioCodec::WavPcm16 => {}
         }
     }
@@ -246,6 +258,13 @@ pub struct SourceDecoder {
     /// Silent walked frames counted so far while learning `mp3_pcm_lead`;
     /// `None` once learned, or when the start did not decode frame by frame.
     mp3_lead_learning: Option<u64>,
+    /// An 88.2 or 96 kHz FLAC source halved through `DecoderStorage::half`: the
+    /// descriptor, positions and seeks count halved frames, file frame `2n` for frame `n`.
+    halved: bool,
+    /// Frames in a row inside the loop region, across its wraps. A halved short loop is
+    /// cached only past the filter's span, so the cache never holds the pass that still
+    /// carried audio from before the loop.
+    loop_run: u32,
 }
 impl SourceDecoder {
     pub fn compressed(
@@ -294,6 +313,8 @@ impl SourceDecoder {
             mp3_resync: None,
             mp3_pcm_lead: None,
             mp3_lead_learning: Some(0),
+            halved: false,
+            loop_run: 0,
         }
     }
     pub fn wav(
@@ -468,6 +489,7 @@ impl SourceDecoder {
         self.requested = 0;
         self.short_filled = 0;
         self.short_valid.fill(false);
+        self.loop_run = 0;
         true
     }
     fn restart(
@@ -516,7 +538,10 @@ impl SourceDecoder {
             return true;
         }
         if self.codec == AudioCodec::Flac && self.descriptor.is_some() {
-            let Ok(request) = storage.flac.seek(self.media_frame) else {
+            let Ok(request) = storage
+                .flac
+                .seek(self.media_frame << u32::from(self.halved))
+            else {
                 return false;
             };
             if request.byte_offset > self.file_bytes {
@@ -524,6 +549,7 @@ impl SourceDecoder {
             }
             self.offset = request.byte_offset;
             self.decoded_frame = self.media_frame;
+            storage.half.realign();
         } else {
             storage.reset(self.codec);
             self.offset = 0;
@@ -809,8 +835,15 @@ impl SourceDecoder {
                 };
                 if let Some(region) = self.timeline.loop_region() {
                     let frame = self.media_frame + i as u64;
+                    let inside = frame >= region.start();
+                    self.loop_run = if inside {
+                        self.loop_run.saturating_add(1)
+                    } else {
+                        0
+                    };
                     if region.end() - region.start() <= PCM_STREAM_BLOCK_FRAMES as u64
-                        && frame >= region.start()
+                        && inside
+                        && (!self.halved || self.loop_run >= HALF_BAND_SETTLE_FRAMES)
                     {
                         let index = (frame - region.start()) as usize;
                         self.short_loop[index] = *out;
@@ -955,9 +988,13 @@ impl SourceDecoder {
                 self.failed = true;
                 return DecodeAction::Block(self.fault_block());
             }
-            if self.descriptor.is_some_and(|d| {
-                d.channels() != c.channels as usize || d.sample_rate_hz() != c.sample_rate
-            }) {
+            let halved = self.codec == AudioCodec::Flac
+                && (FLAC_HALVE_ABOVE_HZ + 1..=FLAC_HALVE_UP_TO_HZ).contains(&c.sample_rate);
+            let rate = c.sample_rate >> u32::from(halved);
+            if self
+                .descriptor
+                .is_some_and(|d| d.channels() != c.channels as usize || d.sample_rate_hz() != rate)
+            {
                 self.failed = true;
                 return DecodeAction::Block(self.fault_block());
             }
@@ -966,12 +1003,14 @@ impl SourceDecoder {
                 AudioCodec::Flac => storage
                     .flac
                     .stream_information()
-                    .and_then(|i| (i.total_samples != 0).then_some(i.total_samples)),
+                    .and_then(|i| (i.total_samples != 0).then_some(i.total_samples))
+                    .map(|samples| samples >> u32::from(halved)),
                 _ => unreachable!(),
             };
+            self.halved = halved;
             self.descriptor = Some(SourceDescriptor::Compressed {
                 codec: self.codec,
-                sample_rate_hz: c.sample_rate,
+                sample_rate_hz: rate,
                 channels: c.channels,
                 frames,
             });
@@ -990,6 +1029,13 @@ impl SourceDecoder {
         self.input_len -= progress.consumed;
         self.pcm_position = 0;
         self.pcm_len = progress.produced;
+        if self.halved && progress.produced > 0 {
+            let channels = self.descriptor.map_or(2, SourceDescriptor::channels);
+            self.pcm_len =
+                storage
+                    .half
+                    .halve_in_place(&mut storage.pcm, progress.produced, channels);
+        }
         if learning && progress.consumed > 0 {
             let silent = self.mp3_lead_learning.unwrap_or(0);
             self.mp3_lead_learning = if progress.produced > 0 {

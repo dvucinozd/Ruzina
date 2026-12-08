@@ -820,6 +820,25 @@ fn a_96_khz_track_is_halved_to_48_khz() {
 }
 
 #[test]
+fn a_96_khz_flac_track_is_halved_to_48_khz() {
+    let (ring, commands) = (ring(), Commands::new());
+    let mut files = Memory::new(&[fixture!("deep.flac")]);
+    let mut producer = Producer::new();
+    let mut reader = Reader::new();
+    commands.load(0);
+    let events = run(&mut producer, &mut files, ring, &commands);
+    assert_eq!(
+        events[0],
+        Event::Ready {
+            index: 0,
+            codec: 3,
+            rate: 48_000
+        }
+    );
+    assert_eq!(drain(&mut reader, ring).len(), wav_pcm().len());
+}
+
+#[test]
 fn riff_metadata_walk_yields_between_chunks() {
     let mut wav = std::vec::Vec::from(&WAV[..12]);
     for _ in 0..300 {

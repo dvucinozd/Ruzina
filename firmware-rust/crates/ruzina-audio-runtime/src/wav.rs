@@ -400,20 +400,53 @@ const HALF_BAND_ODD: [f32; 16] = [
 const HALF_BAND_HISTORY: usize = 64;
 /// The centre tap is this many frames behind the newest.
 const HALF_BAND_MIDDLE: usize = 2 * HALF_BAND_ODD.len() - 1;
+/// Decoded (halved) frames the filter's 63 taps span.
+pub(crate) const HALF_BAND_SETTLE_FRAMES: u32 = HALF_BAND_ODD.len() as u32 * 2;
 
 #[derive(Clone, Copy)]
-struct HalfBand {
+pub(crate) struct HalfBand {
     history: [[f32; 2]; HALF_BAND_HISTORY],
     newest: usize,
     odd: bool,
 }
 
 impl HalfBand {
-    const SILENT: Self = Self {
+    pub(crate) const SILENT: Self = Self {
         history: [[0.0; 2]; HALF_BAND_HISTORY],
         newest: 0,
         odd: false,
     };
+
+    /// The next frame pushed is the first of a pair, as at the start of a stream: after a
+    /// seek the pairs line up with even file frames again. The history stays, so the
+    /// join is filtered like any other frame.
+    pub(crate) fn realign(&mut self) {
+        self.odd = false;
+    }
+
+    /// Halves `produced` interleaved 16-bit samples of `channels` (1 or 2) in place,
+    /// from the start of `pcm`; returns the samples now there. A frame left over at the
+    /// end waits in the filter for its pair.
+    pub(crate) fn halve_in_place(
+        &mut self,
+        pcm: &mut [i16],
+        produced: usize,
+        channels: usize,
+    ) -> usize {
+        let mut written = 0;
+        for at in (0..produced).step_by(channels) {
+            let left = f32::from(pcm[at]);
+            let right = f32::from(pcm[at + channels - 1]);
+            if let Some([left, right]) = self.push([left, right]) {
+                pcm[written] = to_i16(left);
+                if channels == 2 {
+                    pcm[written + 1] = to_i16(right);
+                }
+                written += channels;
+            }
+        }
+        written
+    }
 
     /// Takes one frame; gives one back for every second.
     fn push(&mut self, frame: [f32; 2]) -> Option<[f32; 2]> {

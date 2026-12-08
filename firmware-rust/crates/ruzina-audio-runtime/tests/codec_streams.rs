@@ -17,6 +17,8 @@ const MONO: &[u8] = include_bytes!("fixtures/codecs/mono.mp3");
 const FLAC: &[u8] = include_bytes!("fixtures/codecs/stereo.flac");
 const FLAC_MONO: &[u8] = include_bytes!("fixtures/codecs/mono.flac");
 const DEEP: &[u8] = include_bytes!("fixtures/codecs/deep.flac");
+/// 96 kHz, 16-bit: 1 kHz left, 30 kHz right.
+const HIRES: &[u8] = include_bytes!("fixtures/codecs/hires.flac");
 
 struct Driver<'a> {
     file: &'a [u8],
@@ -130,15 +132,21 @@ fn pcm(bytes: &[u8]) -> Vec<PcmFrame> {
         })
         .collect()
 }
-fn compressed() -> [(&'static [u8], AudioCodec); 6] {
+/// Streams whose seeks and loops match a straight decode sample for sample; the 96 kHz
+/// FLAC is halved, and its filter carries the frames before a seek for a while.
+fn compressed() -> [(&'static [u8], AudioCodec); 5] {
     [
         (CBR, AudioCodec::Mp3),
         (VBR, AudioCodec::Mp3),
         (MONO, AudioCodec::Mp3),
         (FLAC, AudioCodec::Flac),
         (FLAC_MONO, AudioCodec::Flac),
-        (DEEP, AudioCodec::Flac),
     ]
+}
+fn every_compressed() -> impl Iterator<Item = (&'static [u8], AudioCodec)> {
+    compressed()
+        .into_iter()
+        .chain([(DEEP, AudioCodec::Flac), (HIRES, AudioCodec::Flac)])
 }
 
 #[test]
@@ -200,20 +208,108 @@ fn mp3_cbr_vbr_and_mono_match_independent_ffmpeg_length_and_signal() {
     }
 }
 #[test]
-fn deep_flac_96khz_has_correct_frame_count_and_rounded_pcm16_conversion() {
-    let actual = Driver::new(DEEP, AudioCodec::Flac).all();
-    let expected = pcm(include_bytes!("fixtures/codecs/deep-reference.pcm"));
-    assert_eq!(actual.len(), 24000);
-    assert_eq!(actual.len(), expected.len());
-    assert!(
-        actual
-            .iter()
-            .zip(&expected)
-            .all(|(a, e)| (i32::from(a.left) - i32::from(e.left)).abs() <= 1
-                && (i32::from(a.right) - i32::from(e.right)).abs() <= 1)
-    );
+fn deep_flac_96khz_is_halved_to_48khz_and_matches_its_source() {
+    let mut d = Driver::new(DEEP, AudioCodec::Flac);
+    let actual = d.all();
+    let descriptor = d.stream.descriptor().unwrap();
+    assert_eq!(descriptor.sample_rate_hz(), 48_000);
+    assert_eq!(descriptor.frames(), Some(12_000));
+    assert_eq!(actual.len(), 12_000);
+    // The fixture is the 48 kHz chirp upsampled by FFmpeg; halved, it comes back
+    // `HALF_BAND_DELAY` frames late, as the filter's centre tap lags.
+    const HALF_BAND_DELAY: usize = 15;
+    let source = pcm(&WAV[44..]);
+    let mut maximum = 0;
+    for (a, e) in actual[64..].iter().zip(&source[64 - HALF_BAND_DELAY..]) {
+        maximum = maximum
+            .max((i32::from(a.left) - i32::from(e.left)).abs())
+            .max((i32::from(a.right) - i32::from(e.right)).abs());
+    }
+    eprintln!("deep maximum error {maximum}");
+    assert!(maximum <= 64, "maximum sample error={maximum}");
 }
-
+#[test]
+fn hires_flac_keeps_1khz_and_filters_30khz_before_halving() {
+    let mut d = Driver::new(HIRES, AudioCodec::Flac);
+    let actual = d.all();
+    let descriptor = d.stream.descriptor().unwrap();
+    assert_eq!(descriptor.sample_rate_hz(), 48_000);
+    assert_eq!(descriptor.frames(), Some(2_400));
+    assert_eq!(actual.len(), 2_400);
+    let peak = |channel: fn(&PcmFrame) -> i16| {
+        actual[100..]
+            .iter()
+            .map(|frame| i32::from(channel(frame)).abs())
+            .max()
+            .unwrap()
+    };
+    let pass = peak(|frame| frame.left);
+    let stop = peak(|frame| frame.right);
+    eprintln!("hires pass {pass} stop {stop}");
+    assert!((15_900..=16_100).contains(&pass), "{pass}");
+    assert!(stop <= 2, "{stop}");
+}
+#[test]
+fn halved_flac_seeks_land_on_even_file_frames_and_settle_onto_a_straight_decode() {
+    // The filter's 63 taps span this many halved frames; after them nothing from before
+    // the seek is left in its output.
+    const SETTLE: usize = 31;
+    for file in [DEEP, HIRES] {
+        let mut d = Driver::new(file, AudioCodec::Flac);
+        d.block();
+        let baseline = Driver::new(file, AudioCodec::Flac).all();
+        for (i, ms) in [41, 5, 23, 0, 30].into_iter().enumerate() {
+            d.change(i as u32 + 2, StreamChange::SeekMilliseconds(ms));
+            let offset = (u64::from(ms) * 48_000 / 1000) as usize;
+            let decoded = d.all();
+            assert_eq!(decoded.len(), baseline.len() - offset, "ms={ms}");
+            assert_eq!(decoded[SETTLE..], baseline[offset + SETTLE..], "ms={ms}");
+        }
+    }
+}
+#[test]
+fn halved_short_flac_loop_is_cached_once_the_filter_has_settled() {
+    // 30–31 ms is 48 halved frames: one 1 kHz period and six 30 kHz periods, so the loop
+    // repeats the file seamlessly and every settled frame equals a straight decode.
+    let baseline = Driver::new(HIRES, AudioCodec::Flac).all();
+    let mut d = Driver::new(HIRES, AudioCodec::Flac);
+    d.block();
+    // Somewhere out of step with both tones, so the jump back to the loop is heard.
+    d.change(
+        2,
+        StreamChange::Loop {
+            position_frame: 1_801,
+            region_ms: None,
+        },
+    );
+    d.block();
+    d.change(
+        3,
+        StreamChange::Loop {
+            position_frame: 1_440,
+            region_ms: Some((30, 31)),
+        },
+    );
+    let first = d.block();
+    assert_eq!(first.len, 48);
+    // The first pass still carries the frames before the jump and is not cached; the
+    // second completes the cache.
+    assert_ne!(first.frames()[..31], baseline[1_440..1_471]);
+    assert_eq!(first.frames()[31..], baseline[1_471..1_488]);
+    let mut reads = d.reads;
+    for pass in 0..23 {
+        let b = d.block();
+        assert!(!b.eof && !b.faulted);
+        for (i, sample) in b.frames().iter().enumerate() {
+            let at = b.timeline.media_frame(b.first_frame + i as u64).unwrap();
+            assert_eq!(*sample, baseline[at as usize], "pass={pass} at={at}");
+        }
+        if pass == 2 {
+            reads = d.reads;
+        }
+    }
+    assert_eq!(d.reads, reads);
+}
 #[test]
 fn full_scale_32bit_flac_preserves_polarity_and_saturates_pcm16_boundaries() {
     let file = include_bytes!("fixtures/codecs/wide32.flac");
@@ -279,10 +375,7 @@ fn replacing_mp3_flac_and_wav_reuses_dirty_context_without_old_audio_or_metadata
 }
 #[test]
 fn every_codec_is_invariant_under_single_byte_and_odd_short_reads() {
-    for (file, codec) in compressed()
-        .into_iter()
-        .chain([(WAV, AudioCodec::WavPcm16)])
-    {
+    for (file, codec) in every_compressed().chain([(WAV, AudioCodec::WavPcm16)]) {
         let baseline = Driver::new(file, codec).all();
         for chunk in [1, 3, 127, 511] {
             let mut d = Driver::new(file, codec);
@@ -465,7 +558,7 @@ fn io_failure_is_generation_bound_and_waiting_for_input_never_advances_pcm() {
 }
 #[test]
 fn exact_end_seek_reports_eof_and_unknown_metadata_does_not_fake_a_length() {
-    for (file, codec) in compressed() {
+    for (file, codec) in every_compressed() {
         let mut d = Driver::new(file, codec);
         assert!(d.stream.descriptor().is_none());
         d.block();
