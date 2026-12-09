@@ -354,8 +354,14 @@ pub(crate) enum TouchControl {
     /// LOAD on the Library page: the selected track onto this deck.
     Load,
     /// A pad on the Hot Cues page went down (`true`) or up. With `delete` it clears its
-    /// cue, as Shift and the pad do.
-    HotCue { pad: u8, delete: bool, down: bool },
+    /// cue, as Shift and the pad do. `serial` names the track the screen showed, by its
+    /// serial's low bits: a press for a track the deck has since replaced does nothing.
+    HotCue {
+        pad: u8,
+        delete: bool,
+        down: bool,
+        serial: u16,
+    },
     /// A Beat FX setting on the FX page; it belongs to no deck.
     Fx(FxTouch),
     /// MT tapped: Master Tempo on or off.
@@ -367,8 +373,8 @@ pub(crate) enum TouchControl {
     /// track list (`playlists`). It belongs to no deck.
     LibraryPlaylists,
     /// A memory cue on the Hot Cues page tapped (0 to 15): the deck calls it, as the
-    /// SAMPLER pads do.
-    Memory(u8),
+    /// SAMPLER pads do, if it still has the track `serial` names (as `HotCue`'s).
+    Memory { n: u8, serial: u16 },
     /// The MEMORY list's STORE: the deck's cue point, or its running loop, becomes a
     /// memory cue of its track. `shown` is the list the screen showed ([`memory_key`]).
     MemoryStore { shown: u32 },
@@ -399,12 +405,20 @@ pub(crate) const MEMORY_KEY_MASK: u32 = (1 << 19) - 1;
 /// engine's revision of the list. An edit carries it, so one tapped on a list since
 /// replaced (another track, or the same track's list edited) does nothing.
 pub(crate) const fn memory_key(serial: u32, revision: u8) -> u32 {
-    (serial & MEMORY_KEY_TRACK) | (revision as u32 & 63) << 13
+    // Revision 63 is never one: [`NO_MEMORY_LIST`] has it.
+    (serial & MEMORY_KEY_TRACK) | (revision as u32 % 63) << 13
 }
+
+/// No list: the screen shows a track whose list has not come yet, or none. Every edit
+/// tapped then does nothing; [`memory_key`] never makes it.
+pub(crate) const NO_MEMORY_LIST: u32 = MEMORY_KEY_MASK;
 
 /// Each deck's memory cue list on the screen ([`memory_key`]); the UI task's.
 #[cfg_attr(any(test, not(feature = "slint-ui")), allow(dead_code))]
-static SHOWN_MEMORY: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+static SHOWN_MEMORY: [AtomicU32; 2] = [
+    AtomicU32::new(NO_MEMORY_LIST),
+    AtomicU32::new(NO_MEMORY_LIST),
+];
 
 /// The UI task: deck `deck` now shows the list `key` names.
 #[cfg_attr(any(test, not(feature = "slint-ui")), allow(dead_code))]
@@ -492,8 +506,17 @@ impl TouchQueue {
                 TouchControl::Play => 0,
                 TouchControl::Cue(down) => 2 | u32::from(down) << 2,
                 TouchControl::Load => 8,
-                TouchControl::HotCue { pad, delete, down } => {
-                    16 | u32::from(down) << 2 | u32::from(pad & 7) << 5 | u32::from(delete) << 8
+                TouchControl::HotCue {
+                    pad,
+                    delete,
+                    down,
+                    serial,
+                } => {
+                    1 << 31
+                        | u32::from(down) << 2
+                        | u32::from(pad & 7) << 5
+                        | u32::from(delete) << 8
+                        | (u32::from(serial) & TAP_SERIAL_MASK) << 9
                 }
                 TouchControl::Fx(fx) => {
                     let (kind, value) = match fx {
@@ -508,7 +531,9 @@ impl TouchQueue {
                 TouchControl::MasterTempo => 1 << 20,
                 TouchControl::LibraryOpen => 1 << 21,
                 TouchControl::LibraryPlaylists => 1 << 21 | 1 << 22,
-                TouchControl::Memory(n) => 1 << 23 | u32::from(n & 15) << 24,
+                TouchControl::Memory { n, serial } => {
+                    1 << 23 | (u32::from(serial) & TAP_SERIAL_MASK) << 4 | u32::from(n & 15) << 24
+                }
                 TouchControl::MemoryStore { shown } => {
                     1 << 23 | 1 << 2 | (shown & MEMORY_KEY_MASK) << 4
                 }
@@ -548,7 +573,14 @@ impl TouchQueue {
         }
         let word = self.slots[(tail % TOUCH_SLOTS) as usize].load(Ordering::Relaxed);
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
-        let control = if word & 1 << 30 != 0 {
+        let control = if word & 1 << 31 != 0 {
+            TouchControl::HotCue {
+                pad: (word >> 5 & 7) as u8,
+                delete: word & 256 != 0,
+                down: word & 4 != 0,
+                serial: (word >> 9 & TAP_SERIAL_MASK) as u16,
+            }
+        } else if word & 1 << 30 != 0 {
             TouchControl::Seek {
                 fraction: (word >> 1 & 0xffff) as u16,
                 serial: (word >> 17 & TAP_SERIAL_MASK) as u16,
@@ -559,7 +591,10 @@ impl TouchQueue {
             let n = (word >> 24 & 15) as u8;
             let shown = word >> 4 & MEMORY_KEY_MASK;
             match word >> 2 & 3 {
-                0 => TouchControl::Memory(n),
+                0 => TouchControl::Memory {
+                    n,
+                    serial: (shown & TAP_SERIAL_MASK) as u16,
+                },
                 1 => TouchControl::MemoryStore { shown },
                 2 => TouchControl::MemoryDelete { row: n, shown },
                 _ => TouchControl::MemoryReset { shown },
@@ -581,12 +616,6 @@ impl TouchQueue {
                 3 => FxTouch::Depth(value),
                 _ => FxTouch::On,
             })
-        } else if word & 16 != 0 {
-            TouchControl::HotCue {
-                pad: (word >> 5 & 7) as u8,
-                delete: word & 256 != 0,
-                down: word & 4 != 0,
-            }
         } else if word & 8 != 0 {
             TouchControl::Load
         } else if word & 2 == 0 {
@@ -1672,6 +1701,14 @@ static SHOWN: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 /// side.
 pub(crate) fn show_track(deck: usize, serial: Option<u32>) {
     SHOWN[deck & 1].store(serial.unwrap_or(0), Ordering::Relaxed);
+    // The list shown so far was the old track's: an edit waits for the new one's.
+    show_memory_key(deck, NO_MEMORY_LIST);
+}
+
+/// The track deck `deck` shows, by its serial's low bits, for a pad tapped on it.
+#[cfg_attr(any(test, not(feature = "slint-ui")), allow(dead_code))]
+pub(crate) fn shown_serial(deck: usize) -> u16 {
+    (SHOWN[deck & 1].load(Ordering::Relaxed) & TAP_SERIAL_MASK) as u16
 }
 
 /// What a tap `across` deck `deck`'s overview (0 its start, 1 its end) asks: the share

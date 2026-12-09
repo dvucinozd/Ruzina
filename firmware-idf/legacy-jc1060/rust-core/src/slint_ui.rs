@@ -2389,12 +2389,22 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     });
     ui.on_hot_cue(|deck, pad, down, delete| {
         let pad = (pad & 7) as u8;
-        let control = deck_view::TouchControl::HotCue { pad, delete, down };
-        deck_view::TOUCH.push(deck as usize & 1, control);
+        let deck = deck as usize & 1;
+        let control = deck_view::TouchControl::HotCue {
+            pad,
+            delete,
+            down,
+            serial: deck_view::shown_serial(deck),
+        };
+        deck_view::TOUCH.push(deck, control);
     });
     ui.on_memory_cue(|deck, n| {
-        let control = deck_view::TouchControl::Memory((n & 15) as u8);
-        deck_view::TOUCH.push(deck as usize & 1, control);
+        let deck = deck as usize & 1;
+        let control = deck_view::TouchControl::Memory {
+            n: (n & 15) as u8,
+            serial: deck_view::shown_serial(deck),
+        };
+        deck_view::TOUCH.push(deck, control);
     });
     // An edit names the list it was tapped on, so a list replaced before the USB task
     // takes it (another track, or the list edited) is left alone.

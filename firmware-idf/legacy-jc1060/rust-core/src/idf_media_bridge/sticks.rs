@@ -910,6 +910,24 @@ pub(super) fn run() -> i32 {
             }
         }
 
+        // Finished loads and seeks go to the engine first: a cover read can take tens
+        // of milliseconds, and the deck would wait for it. A deck handed one is not
+        // polled this turn, as before.
+        let mut handed = [false; DECKS];
+        for deck in 0..DECKS {
+            if let Some(result) = pending_results[deck].take() {
+                if let Err(result) = crate::deck_transport::LOAD_RESULTS[deck].put(result) {
+                    pending_results[deck] = Some(result);
+                }
+                handed[deck] = true;
+            } else if let Some(result) = pending_seeks[deck].take() {
+                if let Err(result) = crate::deck_transport::SEEK_RESULTS[deck].put(result) {
+                    pending_seeks[deck] = Some(result);
+                }
+                handed[deck] = true;
+            }
+        }
+
         // One cover file a turn, in a turn of its own after its track's load.
         #[cfg(feature = "idf-slint-ui")]
         if let Some((deck, (request, serial))) =
@@ -932,16 +950,7 @@ pub(super) fn run() -> i32 {
             deck_two_first,
         );
         for deck in order.into_iter().filter(|&deck| deck < DECKS) {
-            if let Some(result) = pending_results[deck].take() {
-                if let Err(result) = crate::deck_transport::LOAD_RESULTS[deck].put(result) {
-                    pending_results[deck] = Some(result);
-                }
-                continue;
-            }
-            if let Some(result) = pending_seeks[deck].take() {
-                if let Err(result) = crate::deck_transport::SEEK_RESULTS[deck].put(result) {
-                    pending_seeks[deck] = Some(result);
-                }
+            if handed[deck] {
                 continue;
             }
             let idle = loading[deck].is_none() && active_seeks[deck].is_none();

@@ -3439,7 +3439,12 @@ fn the_hot_cues_page_sets_and_deletes_cues_as_the_pads_do() {
     // A tap is the pad going down and then up.
     let tap = |mix: &mut Mix, pad, delete| {
         for down in [true, false] {
-            let control = TouchControl::HotCue { pad, delete, down };
+            let control = TouchControl::HotCue {
+                pad,
+                delete,
+                down,
+                serial: 36,
+            };
             let fx = mix.engine().fx_view();
             for event in touch_events(0, control, fx).into_iter().flatten() {
                 mix.control(&event);
@@ -4249,4 +4254,137 @@ fn an_edit_where_flash_could_not_be_read_wins_over_a_later_read_on_the_other_dec
     assert_eq!(mix.engine().unread_edited[1], UNREAD_HOT);
     // Memory cues: deck 1 did not edit them, so this read fills them in on both.
     assert_eq!(mix.engine().cues_unread, [UNREAD_HOT, UNREAD_HOT]);
+}
+
+#[test]
+fn another_loads_grid_cannot_supply_sync_or_quantize() {
+    // From the review of main f68993c: the grid left from an older load of the same
+    // catalogue index is not this load's.
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    load_with_grid(&mut mix, DeckId::One, 31);
+    run_fed(&mut mix, 3);
+    assert!(mix.engine().grid(0).is_some());
+    let foreign = mix.engine().grids[0].as_mut().unwrap();
+    foreign.serial = 32;
+    assert!(!foreign.beats.is_empty());
+    assert!(mix.engine().exported_memory(0).is_none());
+    assert!(mix.engine().grid(0).is_none());
+}
+
+#[cfg(feature = "slint-ui")]
+#[test]
+fn a_new_track_on_the_screen_edits_no_memory_cue_until_its_list_comes() {
+    // From the review of main f68993c: the screen drew the new track before its list
+    // came, and a DELETE tapped then carried the old track's key.
+    use crate::deck_view as view;
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    load_with_grid(&mut mix, DeckId::One, 31);
+    mix.engine().grids[0].as_mut().unwrap().memory = [(1_000, None)].into();
+    run_fed(&mut mix, 3);
+    mix.engine().loop_ms[0] = Some((2_000, 2_500));
+    assert!(store(&mut mix, DeckId::One));
+    view::show_memory_key(0, shown(&mut mix, DeckId::One));
+    load_with_grid(&mut mix, DeckId::One, 32);
+    let next = LOAD_RESULTS[0].take().unwrap();
+    // The new track's view comes; its list and its load result have not.
+    view::show_track(0, Some(next.serial));
+    let tagged = view::shown_memory_key(0);
+    assert_eq!(tagged, view::NO_MEMORY_LIST);
+    assert!(!mix.engine().memory_delete(DeckId::One, 0, tagged));
+    assert!(!mix.engine().memory_store(DeckId::One, tagged));
+    assert!(!mix.engine().memory_reset(DeckId::One, tagged));
+    assert_eq!(mix.engine().memory_count(0), 2, "the old track keeps both");
+    LOAD_RESULTS[0].put(next).unwrap();
+    run_fed(&mut mix, 3);
+}
+
+#[test]
+fn no_list_key_is_never_a_lists() {
+    use crate::deck_view::{NO_MEMORY_LIST, memory_key};
+    for serial in [0, 1, 0x1fff, 0x2000, u32::MAX] {
+        for revision in 0..=u8::MAX {
+            assert_ne!(memory_key(serial, revision), NO_MEMORY_LIST);
+        }
+    }
+    // A revision and the next always differ, across the wrap too.
+    for revision in 0..=u8::MAX {
+        assert_ne!(
+            memory_key(1, revision),
+            memory_key(1, revision.wrapping_add(1))
+        );
+    }
+}
+
+#[cfg(feature = "slint-ui")]
+#[test]
+fn a_late_touch_cannot_delete_a_hot_cue_or_call_a_memory_cue_on_the_next_track() {
+    // From the review of main f68993c: a Shift-pad tap queued for track A, taken after
+    // track B's load.
+    use crate::controller_midi::touch_events;
+    use crate::deck_view::{TouchControl, TouchQueue};
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let bank = |track: u8| {
+        let mut b = HotCueBank::empty(MediaTrackId([track; 16]));
+        assert!(b.set_single(3, 5_000));
+        b
+    };
+    let mut mix = mix_with_cues(35, NO_CUES, Some(bank(35)));
+    let touches = TouchQueue::new();
+    for down in [true, false] {
+        assert!(touches.push(
+            0,
+            TouchControl::HotCue {
+                pad: 3,
+                delete: true,
+                down,
+                serial: 35,
+            }
+        ));
+    }
+    assert!(touches.push(0, TouchControl::Memory { n: 0, serial: 35 }));
+    post_load_with_cues(
+        &mut mix,
+        LoadFixture {
+            ready: true,
+            index: 36,
+            bpm_x100: 12_000,
+            track_id: [36; 16],
+        },
+        NO_CUES,
+        Some(bank(36)),
+    );
+    run(&mut mix, 3);
+    SEEK_REQUESTS[0].take();
+    let mut taken = 0;
+    while let Some((deck, control)) = touches.pop() {
+        if !mix.engine().takes_touch(deck, control) {
+            continue;
+        }
+        taken += 1;
+        let fx = mix.engine().fx_view();
+        for event in touch_events(deck, control, fx).into_iter().flatten() {
+            mix.control(&event);
+        }
+    }
+    assert_eq!(taken, 1, "only the pad's release");
+    assert_eq!(
+        mix.engine().hot_cue_masks()[0],
+        0b1000,
+        "track B keeps pad D"
+    );
+    assert!(SEEK_REQUESTS[0].take().is_none(), "no memory cue called");
+    // A tap for the track the deck has goes.
+    let now = TouchControl::HotCue {
+        pad: 3,
+        delete: true,
+        down: true,
+        serial: 36,
+    };
+    assert!(mix.engine().takes_touch(0, now));
 }
