@@ -43,7 +43,11 @@ impl DeckSnapshot {
     }
 }
 
+/// A deck's snapshot and when it was stored. One writer, the engine's task; a reader
+/// retries while a store is under way (odd `revision`), so it never takes the
+/// position of one store with the time or flags of another.
 pub(crate) struct Live {
+    revision: AtomicU32,
     position_ms: AtomicU32,
     flags: AtomicU32,
     pitch_centipercent: AtomicI32,
@@ -55,6 +59,7 @@ pub(crate) struct Live {
 impl Live {
     const fn new() -> Self {
         Self {
+            revision: AtomicU32::new(0),
             position_ms: AtomicU32::new(0),
             flags: AtomicU32::new(0),
             pitch_centipercent: AtomicI32::new(0),
@@ -63,29 +68,39 @@ impl Live {
         }
     }
 
+    /// Publishes `deck`, stamped with [`clock_us`]. The engine's task only.
     pub(crate) fn store(&self, deck: DeckSnapshot) {
+        self.revision.fetch_add(1, Ordering::AcqRel);
         self.position_ms.store(deck.position_ms, Ordering::Relaxed);
         self.flags.store(deck.flags, Ordering::Relaxed);
         self.pitch_centipercent
             .store(deck.pitch_centipercent, Ordering::Relaxed);
         self.bpm_x100.store(deck.bpm_x100, Ordering::Relaxed);
         self.at_us.store(clock_us(), Ordering::Relaxed);
+        self.revision.fetch_add(1, Ordering::Release);
     }
 
-    /// When the snapshot [`load`](Self::load) gives was stored, as [`clock_us`] counts.
-    /// The screen's; host tests build without it.
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) fn stored_us(&self) -> u32 {
-        self.at_us.load(Ordering::Relaxed)
+    /// The snapshot and when it was stored, as [`clock_us`] counts, from one store.
+    pub(crate) fn load_stamped(&self) -> (DeckSnapshot, u32) {
+        loop {
+            let before = self.revision.load(Ordering::Acquire);
+            let deck = DeckSnapshot {
+                position_ms: self.position_ms.load(Ordering::Relaxed),
+                flags: self.flags.load(Ordering::Relaxed),
+                pitch_centipercent: self.pitch_centipercent.load(Ordering::Relaxed),
+                bpm_x100: self.bpm_x100.load(Ordering::Relaxed),
+            };
+            let at_us = self.at_us.load(Ordering::Relaxed);
+            core::sync::atomic::fence(Ordering::Acquire);
+            if before & 1 == 0 && self.revision.load(Ordering::Relaxed) == before {
+                return (deck, at_us);
+            }
+            core::hint::spin_loop();
+        }
     }
 
     pub(crate) fn load(&self) -> DeckSnapshot {
-        DeckSnapshot {
-            position_ms: self.position_ms.load(Ordering::Relaxed),
-            flags: self.flags.load(Ordering::Relaxed),
-            pitch_centipercent: self.pitch_centipercent.load(Ordering::Relaxed),
-            bpm_x100: self.bpm_x100.load(Ordering::Relaxed),
-        }
+        self.load_stamped().0
     }
 }
 
