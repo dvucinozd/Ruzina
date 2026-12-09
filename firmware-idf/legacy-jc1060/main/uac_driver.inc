@@ -28,7 +28,7 @@ extern void ruzina_legacy_mix_stats(uint32_t *out);
 /* Rust (deck_engine.rs, deck_mix.rs): position ms and flags per deck;
  * unexecuted effects and refused loads. */
 extern void ruzina_legacy_engine_status(uint32_t *out);
-extern void ruzina_legacy_engine_counters(uint32_t *out);
+extern uint32_t ruzina_legacy_engine_refused_loads(void);
 /* Rust (deck_mix.rs): Censor per deck: blocks held, starts, backward frames, history
  * edges, forced ends. */
 extern void ruzina_legacy_censor_stats(uint32_t *out);
@@ -60,7 +60,7 @@ static int uac_step = UAC_OFF;
  * (0: none), feedback refresh exponent (UAC1) or interval (UAC2), UAC2 clock source and
  * its AudioControl interface */
 static uint32_t uac_info[12];
-/* 1: UAC1, 2: UAC2 (clock negotiated over EP0 first; it does not stream yet). */
+/* 1: UAC1, 2: UAC2 (its clock is negotiated over EP0 before it streams). */
 static int32_t uac_kind;
 /* The UAC2 clock request to send, and when, while the clock settles after SET CUR. */
 static uint8_t uac_clock_setup[12];
@@ -330,7 +330,7 @@ typedef struct {
     bool profile_seen, over_seen, headroom_seen, cal_passed, irq_cal_passed;
 #endif
 #if CONFIG_RUZINA_DECK_ENGINE
-    uint32_t engine[4], counters[2], censor[10], usb_stack_free;
+    uint32_t engine[4], refused_loads, censor[10], usb_stack_free;
 #endif
 #elif CONFIG_RUZINA_DECK_PLAY
     uint32_t play[4];
@@ -502,8 +502,8 @@ static void uac_log_task(void *unused)
 #if CONFIG_RUZINA_DECK_ENGINE
         uac_log_resources(&sample);
         printf("deck_engine_stats d1_ms=%" PRIu32 " d1_flags=%" PRIu32 " d2_ms=%" PRIu32 " d2_flags=%" PRIu32
-               " unsupported=%" PRIu32 " refused_loads=%" PRIu32 "\n",
-               sample.engine[0],sample.engine[1],sample.engine[2],sample.engine[3],sample.counters[0],sample.counters[1]);
+               " refused_loads=%" PRIu32 "\n",
+               sample.engine[0],sample.engine[1],sample.engine[2],sample.engine[3],sample.refused_loads);
         if(sample.censor[0] || sample.censor[5]) {
             printf("deck_censor_stats d1=%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32
                    " d2=%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "\n",
@@ -558,7 +558,7 @@ static void uac_report(void)
     /* This is the client loop, not uac_iso_done/refill. The watermark belongs
      * to the USB client; the logger's own watermark is reported separately. */
     sample.usb_stack_free=(uint32_t)uxTaskGetStackHighWaterMark(NULL);
-    ruzina_legacy_engine_status(sample.engine);ruzina_legacy_engine_counters(sample.counters);
+    ruzina_legacy_engine_status(sample.engine);sample.refused_loads=ruzina_legacy_engine_refused_loads();
     ruzina_legacy_censor_stats(sample.censor);
 #endif
 #elif CONFIG_RUZINA_DECK_PLAY

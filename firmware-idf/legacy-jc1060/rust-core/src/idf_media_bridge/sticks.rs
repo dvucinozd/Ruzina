@@ -961,6 +961,11 @@ pub(super) fn run() -> i32 {
             };
             let producer = &mut producers[deck];
             let (worked, event) = if let Some(request) = request {
+                // A PLAY or a touch that took the deck while the load waited here leaves
+                // it nothing to do: its cues and view are not read for a load that is gone.
+                if !crate::deck_transport::GATES[deck].is_reserved(request.permit) {
+                    continue;
+                }
                 // The stick the track is on, and the other one.
                 let [usb_1, usb_2] = &mut sticks;
                 let (target, other) = match request.source {
@@ -1191,7 +1196,9 @@ pub(super) fn run() -> i32 {
             last_profile_publish = now;
         }
         if turns.is_multiple_of(1024) {
+            // The longest stop of these 1,024 turns: one at boot does not hide the rest.
             report(13, maximum_gap_us.min(u64::from(u32::MAX)) as u32);
+            maximum_gap_us = 0;
         }
         if !busy {
             // SAFETY: dedicated task only; one tick while the rings are full or no

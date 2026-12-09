@@ -784,20 +784,11 @@ pub unsafe extern "C" fn ruzina_legacy_mix_stats(out: *mut u32) {
     unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
 }
 
-/// Writes the deck engine's unexecuted effects and refused loads to
-/// `out[0..2]`.
-///
-/// # Safety
-/// `out` must be valid for two `u32` writes. USB client task only.
+/// The deck engine's refused loads since boot. USB client task only.
 #[cfg(feature = "idf-deck-engine")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ruzina_legacy_engine_counters(out: *mut u32) {
-    if out.is_null() {
-        return;
-    }
-    let values = with(|mix| mix.engine().counters());
-    // SAFETY: the caller provides two writable u32 slots.
-    unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
+pub extern "C" fn ruzina_legacy_engine_refused_loads() -> u32 {
+    with(|mix| mix.engine().refused_loads())
 }
 
 /// Writes Censor's telemetry to `out[0..10]`, five values a deck: render blocks with

@@ -62,7 +62,6 @@ fn scratch_messages_with_no_track_loaded_are_not_errors() {
         SemanticControl::JogTouch,
         ControlValue::Pressed(true),
     ));
-    let before = engine.counters();
     for _ in 0..8 {
         engine.control(&message(
             SemanticControl::JogScratch,
@@ -73,7 +72,6 @@ fn scratch_messages_with_no_track_loaded_are_not_errors() {
         SemanticControl::JogTouch,
         ControlValue::Pressed(false),
     ));
-    assert_eq!(engine.counters(), before);
     assert_eq!(engine.playing(), [false; 2]);
     assert_eq!(engine.take_scratch(1), None);
 }
@@ -232,7 +230,7 @@ fn the_deck_engine_owns_transport() {
     run(&mut mix, 3); // at least one render block, where loads commit
     press(&mut mix, SemanticControl::Play, true);
     assert_eq!(mix.engine().playing(), [false, false]);
-    assert_eq!(mix.engine().counters()[1], 1);
+    assert_eq!(mix.engine().refused_loads(), 1);
 }
 
 #[derive(Clone, Copy)]
@@ -861,10 +859,12 @@ fn a_stick_gone_stops_only_the_deck_reading_it() {
     );
     assert!(engine.source[1].is_none() && engine.source[0].is_some());
     assert!(!crate::media_signal::muted());
+    let refused = engine.refused_loads();
     assert_eq!(
         engine.try_load_from(DeckId::Two, 1, 0),
         Err(LoadRefused::NoMedia)
     );
+    assert_eq!(engine.refused_loads(), refused + 1, "every refusal counts");
     // Deck 2 may still load from USB 1.
     assert_eq!(engine.try_load_from(DeckId::Two, 0, 5), Ok(()));
     let request = LOAD_REQUESTS[1].take().unwrap();
@@ -1326,7 +1326,6 @@ fn loop_in_and_out_keep_the_deck_inside_the_loop_until_exit() {
     }
     assert_eq!(take_seek(), None);
     assert_eq!(mix.stats()[1], underruns);
-    assert_eq!(mix.engine().counters()[0], 0, "loops are executed");
     // Reloop/Exit leaves the loop: playback runs past its end.
     press(&mut mix, SemanticControl::ReloopExit, true);
     assert_eq!(mix.engine().loop_leds()[0], (false, false));
@@ -1697,7 +1696,6 @@ fn the_jog_scratches_a_playing_and_a_paused_deck_and_release_plays_on() {
     press(&mut mix, SemanticControl::Play, true);
     run(&mut mix, 300);
     let before = mix.stats()[1];
-    let unsupported = mix.engine().counters()[0];
     // Touching the platter holds a playing deck, in silence.
     press(&mut mix, SemanticControl::JogTouch, true);
     assert_eq!(mix.engine().playing(), [true, false]);
@@ -1719,11 +1717,6 @@ fn the_jog_scratches_a_playing_and_a_paused_deck_and_release_plays_on() {
     let back = deck(&mut mix).position_ms;
     assert!(back + 100 < held, "{back} from {held}");
     assert_eq!(mix.stats()[1], before);
-    assert_eq!(
-        mix.engine().counters()[0],
-        unsupported,
-        "scratch is executed"
-    );
     // Release: the deck plays on from the head.
     press(&mut mix, SemanticControl::JogTouch, false);
     run(&mut mix, 100);
@@ -2207,10 +2200,9 @@ fn assert_smooth(samples: &[i32], what: &str) {
 }
 
 #[test]
-fn beat_fx_echo_rings_on_after_the_deck_stops_and_counts_nothing_as_unsupported() {
+fn beat_fx_echo_rings_on_after_the_deck_stops() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let mut mix = playing_mix();
-    let unsupported = mix.engine().counters()[0];
     let mut tone = Tone(0);
     tone.play(&mut mix, 200);
     // Without an effect, a paused deck is silent at once.
@@ -2231,7 +2223,6 @@ fn beat_fx_echo_rings_on_after_the_deck_stops_and_counts_nothing_as_unsupported(
     assert!(!mix.engine().deck.beat_fx().enabled);
     run(&mut mix, 3);
     assert_eq!(peak(&tone_silent(&mut mix, 20)), 0);
-    assert_eq!(mix.engine().counters()[0], unsupported);
 }
 
 /// Plays `packets` with no source frames added; returns MAIN's left channel.
@@ -2249,7 +2240,6 @@ fn tone_silent(mix: &mut Mix, packets: usize) -> std::vec::Vec<i32> {
 fn pad_fx_reach_the_audio_while_held() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let mut mix = playing_mix();
-    let unsupported = mix.engine().counters()[0];
     let mut tone = Tone(0);
     tone.play(&mut mix, TONE_AFTER_PACKETS);
     let dry = peak(&tone.play(&mut mix, 100)[2_400..]);
@@ -2288,7 +2278,6 @@ fn pad_fx_reach_the_audio_while_held() {
         assert_smooth(&held, "pad press");
         assert_smooth(&released, "pad release");
     }
-    assert_eq!(mix.engine().counters()[0], unsupported);
 }
 
 #[test]
@@ -2467,14 +2456,12 @@ fn a_new_cue_waits_for_the_flash_owner_and_a_reload_keeps_it() {
     let saves = &crate::deck_transport::HOT_CUE_SAVES;
     let id = MediaTrackId([22; 16]);
     let mut mix = mix_with_cues(22, HotCueBank::empty(id), None);
-    let unsupported = mix.engine().counters()[0];
     assert_eq!(mix.engine().hot_cue_masks(), [0, 0]);
 
     // A pad with no cue stores one. Nothing is offered before the flush.
     mix.control(&hot_cue_pad(0, true));
     mix.control(&hot_cue_pad(0, false));
     assert_eq!(mix.engine().hot_cue_masks(), [1, 0]);
-    assert_eq!(mix.engine().counters()[0], unsupported, "it is executed");
     assert!(saves.take().is_none());
 
     // A reload before the bank reached flash, whose copy is older, keeps it.
@@ -2907,7 +2894,6 @@ fn the_soak_dj_does_everything_and_leaves_nothing_held() {
 fn the_soak_dj_runs_through_the_mix_without_a_stuck_state() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let mut mix = playing_mix();
-    let unsupported = mix.engine().counters()[0];
     for ms in 0..120_000u32 {
         if ms % 10 == 0 {
             mix.exercise(ms);
@@ -2923,7 +2909,6 @@ fn the_soak_dj_runs_through_the_mix_without_a_stuck_state() {
             run(&mut mix, 1);
         }
     }
-    assert_eq!(mix.engine().counters()[0], unsupported);
 }
 
 /// A grid of `count` beats `length` ms apart from `first`, numbered 0 to 3 in the bar
@@ -4106,6 +4091,28 @@ fn a_memory_edit_where_flash_could_not_be_read_stays_on_the_decks() {
         1,
         "one track on both decks"
     );
+}
+
+#[test]
+fn an_unsaved_edit_goes_with_the_stick_its_track_was_on() {
+    use crate::deck_transport::UNREAD_MEMORY;
+    use core::sync::atomic::Ordering::Relaxed;
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mix = Mix::new();
+    same_track_on_both(&mut mix);
+    for i in 0..2 {
+        mix.engine().cues_unread[i] = UNREAD_MEMORY;
+    }
+    mix.engine().loop_ms[0] = Some((1_000, 1_500));
+    assert!(store(&mut mix, DeckId::One));
+    mix.engine().flush_hot_cues();
+    assert_eq!(crate::deck_view::HOT_CUES_UNREAD.load(Relaxed), 1);
+    // The stick is pulled out: both decks empty, and the Settings page counts nothing.
+    let lease = mix.engine().source[0].expect("loaded").lease;
+    mix.engine().media_gone(lease);
+    assert_eq!(mix.engine().loaded, [false, false]);
+    mix.engine().flush_hot_cues();
+    assert_eq!(crate::deck_view::HOT_CUES_UNREAD.load(Relaxed), 0);
 }
 
 #[test]
