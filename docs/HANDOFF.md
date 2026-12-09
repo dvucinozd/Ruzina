@@ -611,6 +611,10 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   taps carry the shown track's serial; SYNC and Quantize take only this load's grid;
   load and seek results go before a cover read. On s291 the owner tapped cues right after
   a new load: "sve radi". The load time was not measured.
+- **Playlist trees freed (2026-12-09):** [every tree taken down is freed](reviews/2026-12-09-shelf-retire.md),
+  branch `ogranak/shelf-retire`, finding 6 of the review of main `f68993c` (finding 8 of
+  `2993aac`). Trees taken down go onto one list, freed together once no read is in;
+  `publish_shelf` no longer spins. Host-tested; not yet on the board.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

@@ -637,17 +637,11 @@ fn a_tree_taken_down_is_freed_once_no_read_holds_it() {
         // The stick comes out while the screen reads its tree.
         publish_shelf(0, None);
         reclaim_shelves();
-        assert!(
-            !RETIRED[0].load(Ordering::Acquire).is_null(),
-            "kept for the read"
-        );
+        assert_eq!(retired_shelves(), 1, "kept for the read");
         assert_eq!(old.map(|shelf| shelf.nodes.len()), Some(3));
     });
     reclaim_shelves();
-    assert!(
-        RETIRED[0].load(Ordering::Acquire).is_null(),
-        "freed after it"
-    );
+    assert_eq!(retired_shelves(), 0, "freed after it");
     // A stick put back again and again leaves no tree behind.
     let before = shelf_generation();
     for _ in 0..100 {
@@ -655,11 +649,28 @@ fn a_tree_taken_down_is_freed_once_no_read_holds_it() {
         reclaim_shelves();
     }
     assert_eq!(shelf_generation(), before.wrapping_add(100));
-    assert!(
-        RETIRED
-            .iter()
-            .all(|old| old.load(Ordering::Acquire).is_null())
-    );
+    assert_eq!(retired_shelves(), 0);
+    clear_shelf();
+}
+
+#[test]
+fn every_tree_taken_down_during_one_read_is_kept_and_then_freed() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    clear_shelf();
+    publish_shelf(0, Some(shelf_fixture()));
+    publish_shelf(1, Some(shelf_fixture()));
+    with_shelf(|old| {
+        // Two new catalogs of USB 1 and one of USB 2 while the screen reads: each tree
+        // taken down is kept, none overwrites another, and nothing waits for the read.
+        publish_shelf(0, Some(shelf_fixture()));
+        publish_shelf(0, None);
+        publish_shelf(1, None);
+        reclaim_shelves();
+        assert_eq!(retired_shelves(), 3, "kept for the read");
+        assert_eq!(old.map(|shelf| shelf.nodes.len()), Some(3));
+    });
+    reclaim_shelves();
+    assert_eq!(retired_shelves(), 0, "all freed after it");
     clear_shelf();
 }
 
