@@ -587,6 +587,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   it. Memory edits wait for the track's export and name the list they were tapped on; a
   late one does nothing. On s289 the owner edited one track's cues on both decks and
   reloaded it: "sve radi", 0/0 underruns.
+- **AIFF and EXTENSIBLE (2026-12-09):** [padding, chunk order, the whole GUID](reviews/2026-12-09-pcm-formats.md),
+  branch `ogranak/pcm-formats`, findings 5–7 of the review of main `2993aac`. AIFF
+  sound stops at the frames `COMM` declares, `SSND` may come before `COMM`, and
+  WAVE_FORMAT_EXTENSIBLE needs PCM's or float's whole GUID. Host-tested; not yet on the
+  board.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

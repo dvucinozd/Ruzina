@@ -27,8 +27,8 @@ use ruzina_audio_runtime::pcm_stream::{PCM_STREAM_BLOCK_FRAMES, PcmStreamBlock};
 use ruzina_audio_runtime::wav::{
     AIFC_COMM_BYTES, AIFF_COMM_BYTES, AIFF_SSND_HEADER_BYTES, CHUNK_HEADER_BYTES, PCM_FORMAT_BYTES,
     RIFF_HEADER_BYTES, WAVE_FORMAT_BYTES, WavPcm16Format, WavPcm16SourceDescriptor,
-    parse_aiff_chunk_header, parse_aiff_common, parse_aiff_header, parse_chunk_header,
-    parse_pcm16_format, parse_riff_header,
+    parse_aiff_chunk_header, parse_aiff_common, parse_aiff_frames, parse_aiff_header,
+    parse_chunk_header, parse_pcm16_format, parse_riff_header,
 };
 use ruzina_audio_scratch::{ScratchConfig, ScratchState};
 
@@ -994,14 +994,36 @@ enum OpenPhase {
         container: Container,
         position: u64,
         end: u64,
-        format: Option<WavPcm16Format>,
+        format: Option<PcmFormat>,
+        /// The sound data's offset and length, when it came before the format: AIFF
+        /// lets its chunks come in any order.
+        sound: Option<(u64, u64)>,
     },
     Format {
         container: Container,
         position: u64,
         next: u64,
         end: u64,
+        sound: Option<(u64, u64)>,
     },
+}
+
+/// A PCM file's format, and for AIFF the frames `COMM` declares.
+#[derive(Clone, Copy)]
+struct PcmFormat {
+    format: WavPcm16Format,
+    frames: Option<u32>,
+}
+
+impl PcmFormat {
+    /// The source over the sound data at `offset`, `len` bytes long. An AIFF `SSND` may
+    /// run past its declared frames (padded to a block size): that is not sound.
+    fn source(self, offset: u64, len: u64) -> Option<WavPcm16SourceDescriptor> {
+        let len = self.frames.map_or(len, |frames| {
+            len.min(u64::from(frames) * u64::from(self.format.block_align))
+        });
+        WavPcm16SourceDescriptor::new(self.format, offset, len).ok()
+    }
 }
 
 /// The PCM file's container: its chunks are walked the same way.
@@ -1283,6 +1305,7 @@ impl<File> Producer<File> {
                             position: RIFF_HEADER_BYTES as u64,
                             end,
                             format: None,
+                            sound: None,
                         };
                     } else {
                         let codec = if magic == b"fLaC" {
@@ -1310,6 +1333,7 @@ impl<File> Producer<File> {
                     position,
                     end,
                     format,
+                    sound: found,
                 } => {
                     if position + CHUNK_HEADER_BYTES as u64 > end {
                         return None;
@@ -1362,19 +1386,25 @@ impl<File> Producer<File> {
                             position: data,
                             next,
                             end,
+                            sound: found,
                         };
-                    } else if let Some((offset, len)) = sound {
-                        let desc = WavPcm16SourceDescriptor::new(format?, offset, len).ok()?;
+                    } else if let (Some((offset, len)), Some(format)) = (sound, format) {
                         stream = Some((
-                            SourceDecoder::wav(desc, opening.len, self.generation)?,
+                            SourceDecoder::wav(
+                                format.source(offset, len)?,
+                                opening.len,
+                                self.generation,
+                            )?,
                             AudioCodec::WavPcm16,
                         ));
                     } else {
+                        // Sound before the format waits for it; the first sound counts.
                         opening.phase = OpenPhase::Chunk {
                             container,
                             position: next,
                             end,
                             format,
+                            sound: found.or(sound),
                         };
                     }
                 }
@@ -1383,25 +1413,45 @@ impl<File> Producer<File> {
                     position,
                     next,
                     end,
+                    sound,
                 } => {
                     // Only the chunk's own bytes: WAVE_FORMAT_EXTENSIBLE needs
                     // more than the plain 16.
                     let len = bytes.min((next - position) as usize);
                     let format = match container {
-                        Container::Wave => {
-                            parse_pcm16_format(self.read.get(..WAVE_FORMAT_BYTES.min(len))?)
-                        }
+                        Container::Wave => PcmFormat {
+                            format: parse_pcm16_format(
+                                self.read.get(..WAVE_FORMAT_BYTES.min(len))?,
+                            )
+                            .ok()?,
+                            frames: None,
+                        },
                         Container::Aiff { aifc } => {
-                            parse_aiff_common(self.read.get(..AIFC_COMM_BYTES.min(len))?, aifc)
+                            let common = self.read.get(..AIFC_COMM_BYTES.min(len))?;
+                            PcmFormat {
+                                format: parse_aiff_common(common, aifc).ok()?,
+                                frames: Some(parse_aiff_frames(common).ok()?),
+                            }
                         }
-                    }
-                    .ok()?;
-                    opening.phase = OpenPhase::Chunk {
-                        container,
-                        position: next,
-                        end,
-                        format: Some(format),
                     };
+                    if let Some((offset, len)) = sound {
+                        stream = Some((
+                            SourceDecoder::wav(
+                                format.source(offset, len)?,
+                                opening.len,
+                                self.generation,
+                            )?,
+                            AudioCodec::WavPcm16,
+                        ));
+                    } else {
+                        opening.phase = OpenPhase::Chunk {
+                            container,
+                            position: next,
+                            end,
+                            format: Some(format),
+                            sound: None,
+                        };
+                    }
                 }
             }
             Some(())
