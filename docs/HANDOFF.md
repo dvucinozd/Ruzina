@@ -597,6 +597,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   sound stops at the frames `COMM` declares, `SSND` may come before `COMM`, and
   WAVE_FORMAT_EXTENSIBLE needs PCM's or float's whole GUID. Host-tested; not yet on the
   board.
+- **Cue durability (2026-12-09):** [cues flash could not read are never overwritten](reviews/2026-12-09-cue-durability.md),
+  branch `ogranak/cue-durability`, findings 1 and 2 of the review of main `f68993c`. A
+  kind of a track's cues that flash could not read at its load is unknown, not none:
+  its edits stay on the decks and Settings counts them "not saved". A track loaded on
+  both decks takes the other deck's cues. Host-tested; not yet on the board.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

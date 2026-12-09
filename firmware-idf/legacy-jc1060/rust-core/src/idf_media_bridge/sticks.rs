@@ -667,31 +667,44 @@ fn readable<T, E>(
     }
 }
 
-/// A track's persisted cues: its Hot Cues, its own memory cues, and whether a record
-/// could not be read.
-type PersistedCues = (
-    Option<HotCueBank>,
-    Option<ruzina_hot_cues::memory::MemoryCueBank>,
-    bool,
-);
+/// A track's persisted cues, as a load reads them.
+#[derive(Debug, Eq, PartialEq)]
+struct PersistedCues {
+    cues: Option<HotCueBank>,
+    memory: Option<ruzina_hot_cues::memory::MemoryCueBank>,
+    /// The kinds the flash failed on (`deck_transport::UNREAD_HOT`, `UNREAD_MEMORY`):
+    /// unknown, which is not none.
+    unread: u8,
+    /// A record that could not be read for its bucket or key: none, and flash will
+    /// refuse a save of it too.
+    unreadable: bool,
+}
 
 /// A track's Hot Cues and its own memory cues, read apart: one that cannot be read does
-/// not cost the other. `Err` only when the flash failed.
+/// not cost the other.
 fn load_cues<B>(
     store: &mut ruzina_hot_cues::RecordBackedHotCueStore<B>,
     id: ruzina_core::MediaTrackId,
-) -> Result<PersistedCues, ()>
+) -> PersistedCues
 where
     B: ruzina_hot_cues::HotCueRecordBackend<
             Error = ruzina_hot_cues::journal::HotCueJournalError<()>,
         >,
 {
+    use crate::deck_transport::{UNREAD_HOT, UNREAD_MEMORY};
     use ruzina_hot_cues::HotCueStore;
     use ruzina_hot_cues::memory::MemoryCueStore;
     let mut unreadable = false;
-    let cues = readable(store.load(id), &mut unreadable)?;
-    let memory = readable(store.load_memory(id), &mut unreadable)?;
-    Ok((cues, memory, unreadable))
+    let cues = readable(store.load(id), &mut unreadable);
+    let memory = readable(store.load_memory(id), &mut unreadable);
+    let unread = if cues.is_err() { UNREAD_HOT } else { 0 }
+        | if memory.is_err() { UNREAD_MEMORY } else { 0 };
+    PersistedCues {
+        cues: cues.unwrap_or(None),
+        memory: memory.unwrap_or(None),
+        unread,
+        unreadable,
+    }
 }
 
 /// A finished load the engine has not taken yet, and the screen's view of it.
@@ -1059,26 +1072,38 @@ pub(super) fn run() -> i32 {
                     .and_then(|stick| stick.track(request.index))
                     .unwrap_or(([0; 16], 0));
                 let id = ruzina_core::MediaTrackId(track_id);
-                let (persisted_cues, persisted_memory) = if ready {
+                use crate::deck_transport::{UNREAD_HOT, UNREAD_MEMORY};
+                // With the journal down, what flash holds is unknown: the engine then
+                // keeps the track's edits off flash, which still holds the older ones.
+                let unknown = PersistedCues {
+                    cues: None,
+                    memory: None,
+                    unread: UNREAD_HOT | UNREAD_MEMORY,
+                    unreadable: false,
+                };
+                let persisted = if ready {
                     // The track's Hot Cues and its own memory cues, one journal read each.
                     match hot_cues.as_mut().map(|store| load_cues(store, id)) {
-                        Some(Ok((cues, memory, unreadable))) => {
-                            if unreadable {
+                        Some(persisted) => {
+                            if persisted.unreadable {
                                 report(load_event::HOT_CUES_FAILED, 5);
                             }
-                            (cues, memory)
+                            if persisted.unread != 0 {
+                                hot_cues = None;
+                                journal_retry.failed(now);
+                                crate::deck_transport::HOT_CUE_STORE_UP
+                                    .store(false, Ordering::Release);
+                                report(load_event::HOT_CUES_FAILED, 1);
+                            }
+                            persisted
                         }
-                        Some(Err(())) => {
-                            hot_cues = None;
-                            journal_retry.failed(now);
-                            crate::deck_transport::HOT_CUE_STORE_UP.store(false, Ordering::Release);
-                            report(load_event::HOT_CUES_FAILED, 1);
-                            (None, None)
-                        }
-                        None => (None, None),
+                        None => unknown,
                     }
                 } else {
-                    (None, None)
+                    PersistedCues {
+                        unread: 0,
+                        ..unknown
+                    }
                 };
                 let source_cues = load.cues.unwrap_or(HotCueBank::empty(id));
                 let serial = crate::deck_view::publish_track(
@@ -1095,8 +1120,9 @@ pub(super) fn run() -> i32 {
                     track_id,
                     bpm_x100,
                     source_cues,
-                    persisted_cues,
-                    persisted_memory,
+                    persisted_cues: persisted.cues,
+                    persisted_memory: persisted.memory,
+                    unread: persisted.unread,
                     serial,
                 });
                 #[cfg(feature = "idf-slint-ui")]
@@ -1181,6 +1207,7 @@ fn failed_load(request: LoadRequest) -> LoadResult {
         source_cues: HotCueBank::empty(ruzina_core::MediaTrackId([0; 16])),
         persisted_cues: None,
         persisted_memory: None,
+        unread: 0,
         serial: 0,
     }
 }
@@ -1189,17 +1216,21 @@ fn failed_load(request: LoadRequest) -> LoadResult {
 mod tests {
     use super::*;
 
-    /// The journal's partition in RAM, as NOR flash behaves; `broken` fails every read.
+    /// The journal's partition in RAM, as NOR flash behaves; `broken` fails every read,
+    /// and reads past `reads_left` fail too.
     struct Flash {
         bytes: std::vec::Vec<u8>,
         broken: bool,
+        reads_left: u32,
+        reads: u32,
     }
 
     impl ruzina_hot_cues::journal::HotCueJournalFlash for Flash {
         type Error = ();
 
         fn read(&mut self, offset: u32, output: &mut [u8]) -> Result<(), ()> {
-            if self.broken {
+            self.reads += 1;
+            if self.broken || self.reads > self.reads_left {
                 return Err(());
             }
             let start = offset as usize;
@@ -1232,6 +1263,8 @@ mod tests {
             ruzina_hot_cues::journal::HotCueJournalBackend::new(Flash {
                 bytes: std::vec![0xff; size],
                 broken: false,
+                reads_left: u32::MAX,
+                reads: 0,
             }),
         )
     }
@@ -1299,13 +1332,51 @@ mod tests {
         assert_eq!(store.save(&hot), Ok(()));
         // `a`'s Hot Cues cannot be read, and its memory cues still come; the other way
         // round for `b`.
-        assert_eq!(load_cues(&mut store, a), Ok((None, Some(memory), true)));
+        let read = |cues, memory, unread, unreadable| PersistedCues {
+            cues,
+            memory,
+            unread,
+            unreadable,
+        };
+        assert_eq!(load_cues(&mut store, a), read(None, Some(memory), 0, true));
         assert_eq!(
             load_cues(&mut store, ruzina_core::MediaTrackId(b)),
-            Ok((Some(hot), None, true))
+            read(Some(hot), None, 0, true)
         );
+        // A broken flash leaves both unknown, which is not none.
         store.backend_mut().flash_mut().broken = true;
-        assert_eq!(load_cues(&mut store, a), Err(()));
+        use crate::deck_transport::{UNREAD_HOT, UNREAD_MEMORY};
+        assert_eq!(
+            load_cues(&mut store, a),
+            read(None, None, UNREAD_HOT | UNREAD_MEMORY, false)
+        );
+    }
+
+    #[test]
+    fn a_flash_fault_on_the_second_read_keeps_the_first() {
+        use crate::deck_transport::UNREAD_MEMORY;
+        use ruzina_hot_cues::HotCueStore;
+        let mut store = journal();
+        let id = ruzina_core::MediaTrackId([7; 16]);
+        let mut hot = HotCueBank::empty(id);
+        assert!(hot.set_single(1, 750));
+        assert_eq!(store.save(&hot), Ok(()));
+        // As many reads as the Hot Cues take, and the memory cues' read fails.
+        let flash = store.backend_mut().flash_mut();
+        flash.reads = 0;
+        assert_eq!(store.load(id), Ok(Some(hot)));
+        let flash = store.backend_mut().flash_mut();
+        flash.reads_left = flash.reads;
+        flash.reads = 0;
+        assert_eq!(
+            load_cues(&mut store, id),
+            PersistedCues {
+                cues: Some(hot),
+                memory: None,
+                unread: UNREAD_MEMORY,
+                unreadable: false,
+            }
+        );
     }
 
     #[test]

@@ -235,6 +235,7 @@ fn the_deck_engine_owns_transport() {
     assert_eq!(mix.engine().counters()[1], 1);
 }
 
+#[derive(Clone, Copy)]
 struct LoadFixture {
     ready: bool,
     index: u32,
@@ -278,6 +279,7 @@ fn peer_source_changes_preserve_playing_pcm_at_partial_boundaries() {
                     source_cues: NO_CUES,
                     persisted_cues: None,
                     persisted_memory: None,
+                    unread: 0,
                     serial: 0,
                     request,
                     ready: true,
@@ -338,6 +340,7 @@ fn peer_source_changes_preserve_playing_pcm_at_partial_boundaries() {
                     source_cues: NO_CUES,
                     persisted_cues: None,
                     persisted_memory: None,
+                    unread: 0,
                     serial: 0,
                     request,
                     ready: action == 5,
@@ -439,6 +442,25 @@ fn post_load_with_memory(
     persisted_cues: Option<HotCueBank>,
     persisted_memory: Option<ruzina_hot_cues::memory::MemoryCueBank>,
 ) {
+    post_load_read(
+        mix,
+        fixture,
+        source_cues,
+        persisted_cues,
+        persisted_memory,
+        0,
+    );
+}
+
+/// A load whose flash read left `unread` kinds unknown.
+fn post_load_read(
+    mix: &mut Mix,
+    fixture: LoadFixture,
+    source_cues: HotCueBank,
+    persisted_cues: Option<HotCueBank>,
+    persisted_memory: Option<ruzina_hot_cues::memory::MemoryCueBank>,
+    unread: u8,
+) {
     use ruzina_media_session::{ConnectResult, MediaSession, MediaSourceId};
     if mix.engine().leases[0].is_none() {
         let mut session = MediaSession::new();
@@ -457,6 +479,7 @@ fn post_load_with_memory(
             source_cues,
             persisted_cues,
             persisted_memory,
+            unread,
             serial: fixture.index,
             request,
             ready: fixture.ready,
@@ -501,6 +524,7 @@ fn load_permit_protects_real_producer_and_rejects_late_results() {
                 source_cues: NO_CUES,
                 persisted_cues: None,
                 persisted_memory: None,
+                unread: 0,
                 serial: 0,
                 request: first,
                 ready: true,
@@ -530,6 +554,7 @@ fn load_permit_protects_real_producer_and_rejects_late_results() {
                 source_cues: NO_CUES,
                 persisted_cues: None,
                 persisted_memory: None,
+                unread: 0,
                 serial: 0,
                 request: canceled,
                 ready: false,
@@ -559,6 +584,7 @@ fn load_permit_protects_real_producer_and_rejects_late_results() {
                 source_cues: NO_CUES,
                 persisted_cues: None,
                 persisted_memory: None,
+                unread: 0,
                 serial: 0,
                 request: replacing,
                 ready: false,
@@ -627,6 +653,7 @@ fn seek_receipts_finish_eof_failure_and_ignore_superseded_work() {
                 source_cues: NO_CUES,
                 persisted_cues: None,
                 persisted_memory: None,
+                unread: 0,
                 serial: 0,
                 request: source,
                 ready: true,
@@ -744,6 +771,7 @@ fn media_revocation_discards_cached_audio_and_late_receipts() {
             source_cues: NO_CUES,
             persisted_cues: None,
             persisted_memory: None,
+            unread: 0,
             serial: 0,
             request: old,
             ready: true,
@@ -803,6 +831,7 @@ fn a_stick_gone_stops_only_the_deck_reading_it() {
                 source_cues: NO_CUES,
                 persisted_cues: None,
                 persisted_memory: None,
+                unread: 0,
                 serial: 0,
                 request,
                 ready: true,
@@ -883,6 +912,7 @@ fn deck_1_plays_from(from: usize) -> (Engine, [ruzina_media_session::MediaLease;
             source_cues: NO_CUES,
             persisted_cues: None,
             persisted_memory: None,
+            unread: 0,
             serial: 0,
             request,
             ready: true,
@@ -954,6 +984,7 @@ fn a_new_session_seen_before_the_old_one_ended_frees_the_deck_for_the_next_load(
             source_cues: NO_CUES,
             persisted_cues: None,
             persisted_memory: None,
+            unread: 0,
             serial: 0,
             request,
             ready: false,
@@ -1386,6 +1417,7 @@ fn finish_load(mix: &mut Mix, track: u8) {
             source_cues: NO_CUES,
             persisted_cues: None,
             persisted_memory: None,
+            unread: 0,
             serial: 0,
             request,
             ready: true,
@@ -3017,6 +3049,7 @@ fn load_with_grid(mix: &mut Mix, deck: DeckId, index: u32) {
             source_cues: NO_CUES,
             persisted_cues: None,
             persisted_memory: None,
+            unread: 0,
             // The screen's serial of the view: one per track here.
             serial: index,
             request,
@@ -3984,4 +4017,236 @@ fn reset(mix: &mut Mix, deck: DeckId) -> bool {
 fn delete(mix: &mut Mix, deck: DeckId, row: usize) -> bool {
     let shown = shown(mix, deck);
     mix.engine().memory_delete(deck, row, shown)
+}
+
+#[test]
+fn an_edit_where_flash_could_not_be_read_stays_off_flash_and_flash_keeps_its_cues() {
+    // From the review of main f68993c: flash held pad A, the load could not read it,
+    // and pad D was set; flash must still hold A once it works again.
+    use crate::deck_transport::{HOT_CUE_SAVES, HOT_CUE_STORE_UP, UNREAD_HOT, UNREAD_MEMORY};
+    use core::sync::atomic::Ordering::Relaxed;
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = MediaTrackId([33; 16]);
+    let mut original = HotCueBank::empty(id);
+    assert!(original.set_single(0, 1_000));
+    let mut mix = mix_with_cues(33, HotCueBank::empty(id), None);
+    let fixture = LoadFixture {
+        ready: true,
+        index: 33,
+        bpm_x100: 12_000,
+        track_id: [33; 16],
+    };
+    // The journal is down: the load's read leaves both kinds unknown.
+    HOT_CUE_STORE_UP.store(false, core::sync::atomic::Ordering::Release);
+    post_load_read(
+        &mut mix,
+        fixture,
+        HotCueBank::empty(id),
+        None,
+        None,
+        UNREAD_HOT | UNREAD_MEMORY,
+    );
+    run(&mut mix, 3);
+    mix.control(&hot_cue_pad(3, true));
+    mix.control(&hot_cue_pad(3, false));
+    assert_eq!(mix.engine().hot_cue_masks()[0], 0b1000, "the deck has it");
+    // The journal opens again: the edit is not offered, and the screen says so.
+    HOT_CUE_STORE_UP.store(true, core::sync::atomic::Ordering::Release);
+    mix.engine().flush_hot_cues();
+    assert!(HOT_CUE_SAVES.take().is_none(), "a bank without pad A");
+    assert_eq!(crate::deck_view::HOT_CUES_UNREAD.load(Relaxed), 1);
+    assert_eq!(crate::deck_view::HOT_CUES_UNSAVED.load(Relaxed), 0);
+    // Loaded again with flash read: flash's pad A, and nothing left unsaved.
+    post_load_read(
+        &mut mix,
+        fixture,
+        HotCueBank::empty(id),
+        Some(original),
+        None,
+        0,
+    );
+    run(&mut mix, 3);
+    mix.engine().flush_hot_cues();
+    assert_eq!(mix.engine().hot_cue_masks()[0], 1);
+    assert_eq!(crate::deck_view::HOT_CUES_UNREAD.load(Relaxed), 0);
+    // An edit now goes to flash.
+    mix.control(&hot_cue_pad(3, true));
+    mix.control(&hot_cue_pad(3, false));
+    mix.engine().flush_hot_cues();
+    assert_eq!(
+        HOT_CUE_SAVES.take().expect("offered").hot().exists_mask(),
+        0b1001
+    );
+    save_done();
+    mix.engine().flush_hot_cues();
+}
+
+#[test]
+fn a_memory_edit_where_flash_could_not_be_read_stays_on_the_decks() {
+    use crate::deck_transport::UNREAD_MEMORY;
+    use core::sync::atomic::Ordering::Relaxed;
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mix = Mix::new();
+    same_track_on_both(&mut mix);
+    for i in 0..2 {
+        mix.engine().cues_unread[i] = UNREAD_MEMORY;
+    }
+    mix.engine().loop_ms[0] = Some((1_000, 1_500));
+    assert!(store(&mut mix, DeckId::One));
+    assert!(reset(&mut mix, DeckId::Two));
+    assert_eq!(mix.engine().unsaved().count(), 0, "nothing goes to flash");
+    mix.engine().flush_hot_cues();
+    assert_eq!(
+        crate::deck_view::HOT_CUES_UNREAD.load(Relaxed),
+        1,
+        "one track on both decks"
+    );
+}
+
+#[test]
+fn a_late_load_of_a_track_on_the_other_deck_takes_that_decks_cues() {
+    // From the review of main f68993c: deck 2's load read flash before deck 1's pad A
+    // was saved, and came to the engine after.
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = MediaTrackId([31; 16]);
+    let mut mix = mix_with_cues(31, HotCueBank::empty(id), None);
+    load_with_grid(&mut mix, DeckId::Two, 31);
+    let pending = LOAD_RESULTS[1].take().unwrap();
+    mix.control(&hot_cue_pad(0, true));
+    mix.control(&hot_cue_pad(0, false));
+    mix.engine().flush_hot_cues();
+    assert_eq!(
+        crate::deck_transport::HOT_CUE_SAVES
+            .take()
+            .unwrap()
+            .hot()
+            .exists_mask(),
+        1
+    );
+    save_done();
+    mix.engine().flush_hot_cues();
+    LOAD_RESULTS[1].put(pending).unwrap();
+    run_fed(&mut mix, 3);
+    assert_eq!(mix.engine().hot_cue_masks(), [1, 1], "deck 2 has pad A");
+    for pressed in [true, false] {
+        let mut action = hot_cue_pad(3, pressed);
+        action.deck = Some(DeckId::Two);
+        mix.control(&action);
+    }
+    assert_eq!(
+        mix.engine().unsaved_hot_cues(id).unwrap().exists_mask(),
+        0b1001
+    );
+}
+
+#[test]
+fn a_track_flash_could_not_read_takes_a_later_read_on_the_other_deck() {
+    // From Codex on #236: deck 1 loaded the track with the journal down and edited
+    // nothing; deck 2's load, with flash read, gives both decks flash's cues.
+    use crate::deck_transport::{HOT_CUE_SAVES, UNREAD_HOT, UNREAD_MEMORY};
+    use core::sync::atomic::Ordering::Relaxed;
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = MediaTrackId([31; 16]);
+    let mut stored = HotCueBank::empty(id);
+    assert!(stored.set_single(0, 1_000));
+    let mut memory = MemoryCueBank::empty(id);
+    memory
+        .put(MemoryCue {
+            start_ms: 2_000,
+            end_ms: None,
+        })
+        .unwrap();
+    let mut mix = Mix::new();
+    same_track_on_both(&mut mix);
+    // Deck 2 leaves the track; deck 1 loads it again with the journal down.
+    load_with_grid(&mut mix, DeckId::Two, 32);
+    run_fed(&mut mix, 3);
+    attach_ring(0);
+    post_load_read(
+        &mut mix,
+        LoadFixture {
+            ready: true,
+            index: 31,
+            bpm_x100: 12_000,
+            track_id: [31; 16],
+        },
+        HotCueBank::empty(id),
+        None,
+        None,
+        UNREAD_HOT | UNREAD_MEMORY,
+    );
+    run_fed(&mut mix, 3);
+    // Deck 2 loads the track again, with flash read.
+    assert_eq!(mix.engine().cues_unread, [UNREAD_HOT | UNREAD_MEMORY, 0]);
+    assert!(mix.engine().request_load(DeckId::Two, 31));
+    let request = LOAD_REQUESTS[1].take().unwrap();
+    GATES[1].begin_replacement(request.permit).unwrap();
+    LOAD_RESULTS[1]
+        .put(LoadResult {
+            source_cues: NO_CUES,
+            persisted_cues: Some(stored),
+            persisted_memory: Some(memory),
+            unread: 0,
+            serial: 31,
+            request,
+            ready: true,
+            bpm_x100: 12_000,
+            track_id: [31; 16],
+        })
+        .unwrap();
+    run_fed(&mut mix, 3);
+    assert_eq!(mix.engine().hot_cue_masks(), [1, 1]);
+    assert_eq!(mix.engine().cues_unread, [0, 0]);
+    assert_eq!(mix.engine().memory_count(0), 1);
+    // Deck 1's edit now goes to flash with pad A.
+    mix.control(&hot_cue_pad(3, true));
+    mix.control(&hot_cue_pad(3, false));
+    mix.engine().flush_hot_cues();
+    assert_eq!(
+        HOT_CUE_SAVES.take().expect("offered").hot().exists_mask(),
+        0b1001
+    );
+    save_done();
+    mix.engine().flush_hot_cues();
+    assert_eq!(crate::deck_view::HOT_CUES_UNREAD.load(Relaxed), 0);
+}
+
+#[test]
+fn an_edit_where_flash_could_not_be_read_wins_over_a_later_read_on_the_other_deck() {
+    use crate::deck_transport::{UNREAD_HOT, UNREAD_MEMORY};
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = MediaTrackId([31; 16]);
+    let mut stored = HotCueBank::empty(id);
+    assert!(stored.set_single(0, 1_000));
+    let mut mix = Mix::new();
+    same_track_on_both(&mut mix);
+    for i in 0..2 {
+        mix.engine().cues_unread[i] = UNREAD_HOT | UNREAD_MEMORY;
+    }
+    // Deck 1 sets pad D while flash is unknown.
+    mix.control(&hot_cue_pad(3, true));
+    mix.control(&hot_cue_pad(3, false));
+    // Deck 2 loads the track again with flash read: it keeps deck 1's edit.
+    assert!(mix.engine().request_load(DeckId::Two, 31));
+    let request = LOAD_REQUESTS[1].take().unwrap();
+    GATES[1].begin_replacement(request.permit).unwrap();
+    LOAD_RESULTS[1]
+        .put(LoadResult {
+            source_cues: NO_CUES,
+            persisted_cues: Some(stored),
+            persisted_memory: None,
+            unread: 0,
+            serial: 31,
+            request,
+            ready: true,
+            bpm_x100: 12_000,
+            track_id: [31; 16],
+        })
+        .unwrap();
+    run_fed(&mut mix, 3);
+    assert_eq!(mix.engine().hot_cue_masks(), [0b1000, 0b1000]);
+    assert_eq!(mix.engine().cues_unread[1] & UNREAD_HOT, UNREAD_HOT);
+    assert_eq!(mix.engine().unread_edited[1], UNREAD_HOT);
+    // Memory cues: deck 1 did not edit them, so this read fills them in on both.
+    assert_eq!(mix.engine().cues_unread, [UNREAD_HOT, UNREAD_HOT]);
 }
