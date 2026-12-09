@@ -2021,10 +2021,21 @@ fn show_texts(ui: &Overview, deck: usize, texts: &DeckTexts) {
     }
 }
 
-/// The Library page as shown: the list's version, the playlist tree, the level, the
-/// first row, the selection and each deck's track.
-/// The catalog version, the shelf, the level, the first row, the selection, each deck's
-/// track, and whether the media are gone (their tracks can no longer load).
+/// What the Library says of the stick shown, beside its rows.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StickNote {
+    /// Read, or not read yet: its rows load.
+    None,
+    /// It was read and went away: its rows stay, and none of them loads.
+    Removed,
+    /// It is in its slot but could not be read: it is read again once pulled out and put
+    /// back.
+    Failed,
+}
+
+/// The Library page as shown: the catalog version, the shelf, the level, the first row,
+/// the selection, each deck's track, and the stick's note (while it is gone or failed,
+/// its tracks cannot load).
 type LibraryState = (
     u32,
     // The playlist tree's generation (`deck_view::shelf_generation`).
@@ -2033,7 +2044,7 @@ type LibraryState = (
     u32,
     Option<u32>,
     [u32; 2],
-    bool,
+    StickNote,
     // The view's version (sort and filter), and the reference deck's key for the colours.
     u32,
     Option<Camelot>,
@@ -2060,7 +2071,7 @@ fn show_library(
 ) -> (bool, Option<slint::SharedString>) {
     use deck_view::{Level, Row};
     use slint::Model;
-    let (_, _, level, first, selected, decks, gone, _, reference_key, stick, sticks_in) = state;
+    let (_, _, level, first, selected, decks, note, _, reference_key, stick, sticks_in) = state;
     ui.set_library_stick(stick as i32);
     ui.set_library_usb_1(sticks_in[0]);
     ui.set_library_usb_2(sticks_in[1]);
@@ -2141,20 +2152,28 @@ fn show_library(
         }
         changed
     });
-    // The media went away: the rows stay as they were read, but none of them loads. A USB
-    // stick put back is read again from the start; an SD card needs an app restart.
-    if gone {
-        // SAFETY: reads a build constant.
-        let again = unsafe { ruzina_media_reinsertable() };
-        ui.set_library_count(
-            if again {
-                "PUT IT BACK"
-            } else {
-                "RESTART NEEDED"
-            }
-            .into(),
-        );
-        ui.set_library_heading("MEDIA REMOVED".into());
+    // The media went away, or the stick in the slot cannot be read: the rows stay as they
+    // were read, but none of them loads. A USB stick put back is read again from the
+    // start; an SD card needs an app restart.
+    let message = match note {
+        StickNote::None => None,
+        StickNote::Removed => {
+            // SAFETY: reads a build constant.
+            let again = unsafe { ruzina_media_reinsertable() };
+            Some((
+                "MEDIA REMOVED",
+                if again {
+                    "PUT IT BACK"
+                } else {
+                    "RESTART NEEDED"
+                },
+            ))
+        }
+        StickNote::Failed => Some(("STICK FAILED", "PULL IT OUT")),
+    };
+    if let Some((heading, count)) = message {
+        ui.set_library_count(count.into());
+        ui.set_library_heading(heading.into());
         ui.set_library_has_playlists(deck_view::level_len(Level::Top) != 0);
         ui.set_library_in_playlists(level != Level::All);
         return (changed, None);
@@ -2928,7 +2947,13 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                     .filter(|track| usize::from(track.stick) == stick)
                     .map_or(u32::MAX, |track| track.index)
             });
-            let gone = crate::media_signal::gone(stick);
+            let note = if crate::media_signal::failed(stick) {
+                StickNote::Failed
+            } else if crate::media_signal::gone(stick) {
+                StickNote::Removed
+            } else {
+                StickNote::None
+            };
             let sticks_in = core::array::from_fn(crate::media_signal::present);
             let state = (
                 library_version,
@@ -2937,7 +2962,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 first,
                 selected,
                 decks,
-                gone,
+                note,
                 view_version,
                 reference_key,
                 stick,
@@ -2947,9 +2972,9 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
             if shown_library != Some(state) {
                 let (changed, count) = show_library(&ui, &library_model, &library.rows, state);
                 rows_changed = changed;
-                // A newer state replaces any count still waiting. With the media gone,
-                // `show_library` has shown its message itself (no count), and a count
-                // left from before must not overwrite it.
+                // A newer state replaces any count still waiting. With the media gone or
+                // failed, `show_library` has shown its message itself (no count), and a
+                // count left from before must not overwrite it.
                 pending_count = count;
                 shown_library = Some(state);
             }
