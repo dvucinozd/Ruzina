@@ -12,8 +12,13 @@ pub const RIFF_HEADER_BYTES: usize = 12;
 pub const CHUNK_HEADER_BYTES: usize = 8;
 /// The shortest `fmt ` chunk; WAVE_FORMAT_EXTENSIBLE needs `WAVE_FORMAT_BYTES`.
 pub const PCM_FORMAT_BYTES: usize = 16;
-/// Enough of a `fmt ` chunk for the sub-format of WAVE_FORMAT_EXTENSIBLE.
-pub const WAVE_FORMAT_BYTES: usize = 26;
+/// A whole WAVE_FORMAT_EXTENSIBLE `fmt ` chunk, its sub-format GUID included.
+pub const WAVE_FORMAT_BYTES: usize = 40;
+/// The sub-format GUIDs of WAVE_FORMAT_EXTENSIBLE after their first two bytes (the
+/// format tag): the same for PCM and IEEE float.
+const SUBFORMAT_GUID_TAIL: [u8; 14] = [
+    0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71,
+];
 /// AIFF `COMM`: 18 bytes, AIFC adds the 4-byte compression type.
 pub const AIFF_COMM_BYTES: usize = 18;
 pub const AIFC_COMM_BYTES: usize = 22;
@@ -276,7 +281,7 @@ pub fn parse_aiff_chunk_header(input: &[u8]) -> Result<WavChunkHeader, WavError>
 }
 
 /// A WAVE `fmt ` chunk: `PCM_FORMAT_BYTES` at least, `WAVE_FORMAT_BYTES` for
-/// WAVE_FORMAT_EXTENSIBLE.
+/// WAVE_FORMAT_EXTENSIBLE, whose whole sub-format GUID must be PCM's or IEEE float's.
 pub fn parse_pcm16_format(input: &[u8]) -> Result<WavPcm16Format, WavError> {
     if input.len() < PCM_FORMAT_BYTES {
         return Err(WavError::TruncatedFormat);
@@ -284,8 +289,17 @@ pub fn parse_pcm16_format(input: &[u8]) -> Result<WavPcm16Format, WavError> {
 
     let mut audio_format = u16::from_le_bytes([input[0], input[1]]);
     if audio_format == 0xfffe {
-        let sub = input.get(24..26).ok_or(WavError::TruncatedFormat)?;
-        audio_format = u16::from_le_bytes([sub[0], sub[1]]);
+        let extensible = input
+            .get(..WAVE_FORMAT_BYTES)
+            .ok_or(WavError::TruncatedFormat)?;
+        // cbSize: the 22 bytes after it hold the valid bits, the channel mask and the GUID.
+        if u16::from_le_bytes([extensible[16], extensible[17]]) < 22 {
+            return Err(WavError::TruncatedFormat);
+        }
+        if extensible[26..] != SUBFORMAT_GUID_TAIL {
+            return Err(WavError::UnsupportedAudioFormat(0xfffe));
+        }
+        audio_format = u16::from_le_bytes([extensible[24], extensible[25]]);
     }
     let bits_per_sample = u16::from_le_bytes([input[14], input[15]]);
     let sample = match (audio_format, bits_per_sample) {
@@ -354,6 +368,15 @@ pub fn parse_aiff_common(input: &[u8], aifc: bool) -> Result<WavPcm16Format, Wav
     let format = WavPcm16Format::new(channels, rate, sample);
     format.validate()?;
     Ok(format)
+}
+
+/// The frames `COMM` declares (`numSampleFrames`): `SSND` may run past them, padded to
+/// a block size, and that padding is not sound.
+pub fn parse_aiff_frames(input: &[u8]) -> Result<u32, WavError> {
+    let frames = input.get(2..6).ok_or(WavError::TruncatedFormat)?;
+    Ok(u32::from_be_bytes([
+        frames[0], frames[1], frames[2], frames[3],
+    ]))
 }
 
 /// The 80-bit IEEE extended sample rate of `COMM`, whole hertz only.
@@ -710,6 +733,11 @@ mod tests {
         bytes[8..12].copy_from_slice(&(rate * u32::from(block_align)).to_le_bytes());
         bytes[12..14].copy_from_slice(&block_align.to_le_bytes());
         bytes[14..16].copy_from_slice(&bits.to_le_bytes());
+        if tag == 0xfffe {
+            bytes[16..18].copy_from_slice(&22u16.to_le_bytes());
+            bytes[18..20].copy_from_slice(&bits.to_le_bytes());
+            bytes[26..40].copy_from_slice(&SUBFORMAT_GUID_TAIL);
+        }
         bytes
     }
 
@@ -793,9 +821,40 @@ mod tests {
         let mut bytes = wave_format(0xfffe, 2, 48_000, 24);
         bytes[24..26].copy_from_slice(&1u16.to_le_bytes());
         assert_eq!(parse_pcm16_format(&bytes).unwrap().sample, PcmSample::S24Le);
+        let mut float = wave_format(0xfffe, 2, 48_000, 32);
+        float[24..26].copy_from_slice(&3u16.to_le_bytes());
+        assert_eq!(parse_pcm16_format(&float).unwrap().sample, PcmSample::F32Le);
+        for short in [PCM_FORMAT_BYTES, 26, WAVE_FORMAT_BYTES - 1] {
+            assert_eq!(
+                parse_pcm16_format(&bytes[..short]),
+                Err(WavError::TruncatedFormat),
+                "{short} bytes"
+            );
+        }
+        let mut small = bytes;
+        small[16..18].copy_from_slice(&0u16.to_le_bytes());
+        assert_eq!(parse_pcm16_format(&small), Err(WavError::TruncatedFormat));
+    }
+
+    #[test]
+    fn extensible_requires_the_whole_pcm_or_float_guid() {
+        // From the review of main 2993aac: a GUID that starts as PCM's and is not.
+        let mut bytes = wave_format(0xfffe, 2, 48_000, 24);
+        bytes[24..26].copy_from_slice(&1u16.to_le_bytes());
+        bytes[26..40].fill(0x55);
         assert_eq!(
-            parse_pcm16_format(&bytes[..PCM_FORMAT_BYTES]),
-            Err(WavError::TruncatedFormat)
+            parse_pcm16_format(&bytes),
+            Err(WavError::UnsupportedAudioFormat(0xfffe))
+        );
+        // Ambisonic B-format's PCM GUID differs from PCM's past its first bytes.
+        let mut ambisonic = wave_format(0xfffe, 2, 48_000, 24);
+        ambisonic[24..40].copy_from_slice(&[
+            0x01, 0x00, 0x00, 0x00, 0x21, 0x07, 0xd3, 0x11, 0x86, 0x44, 0xc8, 0xc1, 0xca, 0x00,
+            0x00, 0x00,
+        ]);
+        assert_eq!(
+            parse_pcm16_format(&ambisonic),
+            Err(WavError::UnsupportedAudioFormat(0xfffe))
         );
     }
 
@@ -841,6 +900,11 @@ mod tests {
             }]
         );
 
+        assert_eq!(
+            parse_aiff_frames(&comm(2, 24, AIFF_44100, b"????")),
+            Ok(1000)
+        );
+        assert_eq!(parse_aiff_frames(&[0; 5]), Err(WavError::TruncatedFormat));
         let sowt = parse_aiff_common(&comm(1, 16, AIFF_96000, b"sowt"), true).unwrap();
         assert_eq!((sowt.sample, sowt.rate_hz()), (PcmSample::S16Le, 48_000));
         assert_eq!(

@@ -592,6 +592,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   or unreadable bucket refuses its one bank, kept in RAM for reloads; the journal stays
   open for the rest, and a track's Hot Cues and memory cues are read apart. Event 17 times
   the journal alone. Host-tested; not yet on the board.
+- **AIFF and EXTENSIBLE (2026-12-09):** [padding, chunk order, the whole GUID](reviews/2026-12-09-pcm-formats.md),
+  branch `ogranak/pcm-formats`, findings 5–7 of the review of main `2993aac`. AIFF
+  sound stops at the frames `COMM` declares, `SSND` may come before `COMM`, and
+  WAVE_FORMAT_EXTENSIBLE needs PCM's or float's whole GUID. Host-tested; not yet on the
+  board.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

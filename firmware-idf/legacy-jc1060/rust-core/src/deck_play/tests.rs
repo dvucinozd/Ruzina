@@ -1687,3 +1687,100 @@ fn the_jog_and_a_new_source_end_censor() {
         "the fresh press starts inside the history"
     );
 }
+
+/// A 16-bit big-endian AIFF file of `pcm` at `rate`: `COMM` declares `declared` frames,
+/// `SSND` holds the frames after `offset` zero bytes, then `padding` bytes of 0x55, and
+/// comes first with `sound_first`.
+fn aiff_with(
+    pcm: &[PcmFrame],
+    rate: [u8; 10],
+    declared: u32,
+    offset: u32,
+    padding: usize,
+    sound_first: bool,
+) -> &'static [u8] {
+    let mut common = Vec::new();
+    common.extend_from_slice(b"COMM");
+    common.extend_from_slice(&18u32.to_be_bytes());
+    common.extend_from_slice(&2u16.to_be_bytes());
+    common.extend_from_slice(&declared.to_be_bytes());
+    common.extend_from_slice(&16u16.to_be_bytes());
+    common.extend_from_slice(&rate);
+    let mut sound = Vec::new();
+    let data = 8 + offset as usize + pcm.len() * 4 + padding;
+    sound.extend_from_slice(b"SSND");
+    sound.extend_from_slice(&(data as u32).to_be_bytes());
+    sound.extend_from_slice(&offset.to_be_bytes());
+    sound.extend_from_slice(&512u32.to_be_bytes());
+    sound.extend(std::iter::repeat_n(0, offset as usize));
+    for frame in pcm {
+        sound.extend_from_slice(&frame.left.to_be_bytes());
+        sound.extend_from_slice(&frame.right.to_be_bytes());
+    }
+    sound.extend(std::iter::repeat_n(0x55, padding));
+    if data % 2 == 1 {
+        sound.push(0);
+    }
+    let mut file = Vec::new();
+    file.extend_from_slice(b"FORM");
+    file.extend_from_slice(&((4 + common.len() + sound.len()) as u32).to_be_bytes());
+    file.extend_from_slice(b"AIFF");
+    if sound_first {
+        file.extend_from_slice(&sound);
+        file.extend_from_slice(&common);
+    } else {
+        file.extend_from_slice(&common);
+        file.extend_from_slice(&sound);
+    }
+    Box::leak(file.into_boxed_slice())
+}
+
+const AIFF_48K: [u8; 10] = [0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0];
+const AIFF_96K: [u8; 10] = [0x40, 0x0f, 0xbb, 0x80, 0, 0, 0, 0, 0, 0];
+
+/// Loads `file` and gives what reached the ring, once it reported ready.
+fn play_one(file: &'static [u8]) -> Vec<PcmFrame> {
+    let mut files = Memory::new(&[file]);
+    let (ring, commands) = (ring(), Commands::new());
+    commands.load(0);
+    let events = run(&mut Producer::new(), &mut files, ring, &commands);
+    assert!(matches!(events[0], Event::Ready { .. }), "{events:?}");
+    drain(&mut Reader::new(), ring)
+}
+
+#[test]
+fn aiff_padding_after_the_declared_frames_never_reaches_the_ring() {
+    // From the review of main 2993aac: the sound starts and ends on 512-byte blocks.
+    let pcm = wav_pcm();
+    let padding = (512 - (pcm.len() * 4) % 512) % 512;
+    assert!(padding > 0);
+    let file = aiff_with(&pcm, AIFF_48K, pcm.len() as u32, 512 - 54, padding, false);
+    assert_eq!(play_one(file), pcm);
+}
+
+#[test]
+fn an_aiff_with_its_sound_before_its_common_chunk_loads() {
+    // From the review of main 2993aac: AIFF lets its chunks come in any order.
+    let pcm = wav_pcm();
+    let file = aiff_with(&pcm, AIFF_48K, pcm.len() as u32, 0, 0, true);
+    assert_eq!(play_one(file), pcm);
+    // With padding too, the declared frames still bound it.
+    let file = aiff_with(&pcm, AIFF_48K, pcm.len() as u32, 16, 100, true);
+    assert_eq!(play_one(file), pcm);
+}
+
+#[test]
+fn a_short_aiff_sound_chunk_plays_the_frames_it_has() {
+    let pcm = wav_pcm();
+    let file = aiff_with(&pcm, AIFF_48K, pcm.len() as u32 + 100, 0, 0, false);
+    assert_eq!(play_one(file), pcm);
+}
+
+#[test]
+fn an_odd_96_khz_aiff_halves_to_its_whole_pairs_and_leaves_the_padding() {
+    let pcm: Vec<PcmFrame> = wav_pcm().iter().flat_map(|&frame| [frame; 2]).collect();
+    let mut odd = pcm.clone();
+    odd.push(pcm[0]);
+    let file = aiff_with(&odd, AIFF_96K, odd.len() as u32, 0, 512, false);
+    assert_eq!(play_one(file).len(), pcm.len() / 2);
+}
