@@ -80,7 +80,7 @@ impl Session {
         // No production trust/project/flash descriptor adapter is configured in
         // the demo Session. HTTP OTA composition is exercised with explicit test
         // trust and the A/B device model in ruzina-ota integration tests.
-        if matches!(kind, UploadKind::Ota) {
+        if matches!(kind, UploadKind::Ota { .. }) {
             return Err(H::ServiceUnavailable);
         }
         self.management.staging = Some((kind, len, Vec::with_capacity(len)));
@@ -169,7 +169,7 @@ impl Session {
                 self.management.registry.apply_rescan(&report.registry);
                 Ok(())
             }
-            UploadKind::Ota => Err(H::ServiceUnavailable),
+            UploadKind::Ota { .. } => Err(H::ServiceUnavailable),
         }
     }
 }

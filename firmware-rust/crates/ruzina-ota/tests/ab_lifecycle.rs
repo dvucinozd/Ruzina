@@ -57,7 +57,7 @@ impl ruzina_web::server::WebBackend for HttpOta {
         kind: ruzina_web::upload::UploadKind,
         len: usize,
     ) -> Result<(), ruzina_web::HttpStatus> {
-        if !matches!(kind, ruzina_web::upload::UploadKind::Ota) {
+        if !matches!(kind, ruzina_web::upload::UploadKind::Ota { .. }) {
             return Err(ruzina_web::HttpStatus::NotImplemented);
         }
         if self.push.is_some() {

@@ -303,11 +303,11 @@ fn touch(event: &ControlEvent) -> Option<(usize, Option<TouchControl>)> {
 /// The running firmware's version, build date and build time (the deck screen reads
 /// IDF's app description).
 #[cfg(not(test))]
-fn firmware_texts() -> (&'static str, &'static str, &'static str) {
+pub(crate) fn firmware_texts() -> (&'static str, &'static str, &'static str) {
     crate::slint_ui::firmware_texts()
 }
 #[cfg(test)]
-fn firmware_texts() -> (&'static str, &'static str, &'static str) {
+pub(crate) fn firmware_texts() -> (&'static str, &'static str, &'static str) {
     ("test", "", "")
 }
 
@@ -452,13 +452,13 @@ impl WebBackend for Backend<'_> {
         kind: ruzina_web::upload::UploadKind,
         length: usize,
     ) -> Result<(), HttpStatus> {
-        if !matches!(kind, ruzina_web::upload::UploadKind::Ota) {
+        let ruzina_web::upload::UploadKind::Ota { older } = kind else {
             return Err(HttpStatus::NotImplemented);
-        }
+        };
         if let Some(mut stale) = self.upload.take() {
             stale.cancel();
         }
-        *self.upload = Some(crate::deck_ota::Upload::new(length).map_err(push_status)?);
+        *self.upload = Some(crate::deck_ota::Upload::new(length, older).map_err(push_status)?);
         Ok(())
     }
 
@@ -977,6 +977,8 @@ fn push_status(error: crate::deck_ota::PushError) -> HttpStatus {
         PushError::Busy | PushError::Inactive => HttpStatus::Conflict,
         PushError::Flash => HttpStatus::InternalServerError,
         PushError::Length | PushError::Invalid => HttpStatus::BadRequest,
+        // Not newer than the firmware running, and the page did not ask for it.
+        PushError::Refused => HttpStatus::PreconditionFailed,
     }
 }
 

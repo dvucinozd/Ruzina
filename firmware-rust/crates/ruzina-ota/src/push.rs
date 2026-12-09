@@ -15,11 +15,15 @@ pub struct Push {
     hash: Sha256,
     stopped: bool,
     finished: bool,
+    admit: Option<fn(&str) -> bool>,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PushError {
     Length,
     Invalid,
+    /// Signed and whole, but its version is one the firmware's admission refused (an
+    /// older build, say): nothing was written.
+    Refused,
     Flash,
     Busy,
     Inactive,
@@ -42,7 +46,15 @@ impl Push {
             hash: Sha256::new(),
             stopped: false,
             finished: false,
+            admit: None,
         })
+    }
+
+    /// Takes only bundles whose signed version `admit` accepts, checked with the header,
+    /// before the decks stop or the slot is touched.
+    pub fn admitting(mut self, admit: fn(&str) -> bool) -> Self {
+        self.admit = Some(admit);
+        self
     }
     pub fn feed<F: SlotFlash, P: Playback>(
         &mut self,
@@ -87,6 +99,12 @@ impl Push {
             bundle::verify_signature(header, key).map_err(|_| PushError::Invalid)?;
             if self.total != HEADER_SIZE + manifest.image_size as usize {
                 return Err(PushError::Length);
+            }
+            if self
+                .admit
+                .is_some_and(|admit| !admit(manifest.version.as_str()))
+            {
+                return Err(PushError::Refused);
             }
             let image = &self.prefix[HEADER_SIZE..];
             if !bundle::image_header_valid(image, expected.chip_id) {

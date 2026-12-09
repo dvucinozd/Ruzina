@@ -227,16 +227,23 @@ test('the setup page shows the slot the firmware runs from',()=>{
   const h=harness(); h.context.testApi.renderSettings(deckSettings());
   assert.equal(h.document.querySelector('#info-slot').textContent,'ota_1');
 });
-test('a firmware bundle is checked, then sent whole with the control marker',()=>{
+// A bundle file whose signed header names `version`.
+const bundleFile=(version,size=3431308)=>({name:`${version}.ddjota`,size,
+  slice:(start,end)=>({arrayBuffer:async()=>{
+    const header=new Uint8Array(188); for(let i=0;i<version.length;i++) header[52+i]=version.charCodeAt(i);
+    return header.slice(start,end).buffer;}})});
+test('a firmware bundle is checked, then sent whole with the control marker',async()=>{
   const h=harness(); const api=h.context.testApi;
+  const settings=deckSettings(); settings.info.firmware='s209'; api.renderSettings(settings);
   assert.equal(api.firmwareProblem(undefined),'Choose a .ddjota bundle');
   assert.equal(api.firmwareProblem({name:'s210.bin',size:4000000}),'A firmware bundle ends in .ddjota');
   assert.equal(api.firmwareProblem({name:'s210.ddjota',size:100}),'That file is not a firmware bundle');
   assert.equal(api.firmwareProblem({name:'s210.ddjota',size:188+6*1024*1024+1}),'That file is not a firmware bundle');
-  assert.equal(api.installFirmware({name:'notes.txt',size:5000}),false);
+  assert.equal(await api.installFirmware({name:'notes.txt',size:5000}),false);
   assert.equal(h.uploads.length,0);
-  const file={name:'s210.ddjota',size:3431308};
-  assert.equal(api.installFirmware(file),true);
+  h.context.confirm=()=>{throw Error('a newer build asks nothing');};
+  const file=bundleFile('s210');
+  assert.equal(await api.installFirmware(file),true);
   const [sent]=h.uploads;
   assert.equal(sent.method,'POST');
   assert.equal(sent.url,'/api/ota/p4');
@@ -247,6 +254,19 @@ test('a firmware bundle is checked, then sent whole with the control marker',()=
   assert.equal(h.document.querySelector('#firmware-progress').value,50);
   sent.status=409; sent.responseText='Conflict'; sent.onload();
   assert.equal(h.document.querySelector('#firmware-progress').hidden,true);
+  // The same build, an older one, or one without a number: asked first, and sent with
+  // `older=1` only once the owner says yes.
+  for (const version of ['s209','s200p','test-sample']) {
+    const asked=[]; h.context.confirm=text=>{asked.push(text); return false;};
+    assert.equal(await api.installFirmware(bundleFile(version)),false);
+    assert.equal(asked.length,1); assert.ok(asked[0].includes('s209'),asked[0]);
+    assert.equal(h.uploads.length,1,'nothing sent');
+  }
+  h.context.confirm=()=>true;
+  assert.equal(await api.installFirmware(bundleFile('s208')),true);
+  assert.equal(h.uploads[1].url,'/api/ota/p4?older=1');
+  h.uploads[1].status=412; h.uploads[1].onload();
+  assert.equal(h.document.querySelector('#message').textContent,'Not newer than the firmware the deck runs');
 });
 
 test('the page sends its clock a second after loading, only when the deck has none or is off',async()=>{
