@@ -85,9 +85,11 @@ cargo run --example render_screens --features "idf-soak-autoplay idf-slint-ui" -
   the recipes above, call Python directly.
 - **CI:** the [legacy CI](../../.github/workflows/legacy-idf.yml) builds
   `--soak-autoplay --slint-ui --fill-iram` for pull requests and `main`: from the SD card
-  with and without `--uac-profile`, and once with `--usb-stick`. Those are build checks of the pushed
-  source. A CI image is not the image the board keeps, which the status page names by its
-  app hash.
+  with and without `--uac-profile`, and once with `--usb-stick`. It also builds the flags
+  of the image the board plays, `--slint-ui --fill-iram --usb-stick` without the soak DJ,
+  and runs the Rust core's tests and clippy for that image's `idf-web-remote`. Those are
+  build checks of the pushed source. A CI image is not the image the board keeps, which
+  the status page names by its app hash.
 
 ## Reproducible offline tools
 
