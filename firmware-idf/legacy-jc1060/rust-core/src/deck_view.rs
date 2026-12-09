@@ -99,6 +99,8 @@ impl Live {
         }
     }
 
+    /// The snapshot alone: the Web Remote's read.
+    #[cfg(any(test, feature = "web-remote"))]
     pub(crate) fn load(&self) -> DeckSnapshot {
         self.load_stamped().0
     }
