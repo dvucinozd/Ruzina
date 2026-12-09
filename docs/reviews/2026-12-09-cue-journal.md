@@ -67,3 +67,21 @@ Not changed: the journal's format, and how many tracks a bucket holds.
   - A reload gets the refused bank.
   - A newer bank of the track goes to flash in its place.
 - Rust checks for the board (fmt, clippy, all 21 test runs).
+
+## On the board
+
+s291 (app `1c8ceb50…`, version `s291`) is main `f823260`, with this change and the other
+review fixes of main `2993aac` and `f68993c`. It was sent from the Web Remote into ota_0
+and kept (`ota keep slot=ota_0 result=ESP_OK`); s290 stays in ota_1. The owner played
+the AIFF and WAV test tracks to their end, set Hot Cues and stored memory cues on both
+decks, loaded one track on both decks, tapped cues right after a new load, and reloaded:
+"sve radi".
+
+The log (`s291-review-f68993c/run-1.log`), from s291's boot on:
+
+- six cue banks reached flash (event 17);
+- 0/0 underruns;
+- the longest fill was 2788 µs;
+- no panic or abort.
+
+No bucket was full and no read failed, so a refusal itself has not been seen on the board.

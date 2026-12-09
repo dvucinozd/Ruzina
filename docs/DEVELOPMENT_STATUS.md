@@ -5,12 +5,19 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s289 (app `8aa97062…`, version `s289`), in slot ota_0: main
-  `c8a3093` with cue edits reaching both decks of one track (`1b173b0`). Sent from the
-  Web Remote and kept. The owner edited memory cues and Hot Cues of one track on both
-  decks and reloaded it: "sve radi", 0/0 underruns, longest fill 2819 µs
-  ([cue edits on one track](reviews/2026-12-09-cue-edit-safety.md)).
+- **On the board:** s291 (app `1c8ceb50…`, version `s291`), in slot ota_0: main
+  `f823260`, both rounds of review fixes (main `2993aac`: #233–#235; main `f68993c`:
+  #236 and #237). Sent from the Web Remote and kept. The owner played the AIFF and WAV
+  test tracks to their end, set Hot Cues and stored memory cues on both decks, loaded one
+  track on both decks and reloaded: "sve radi", 0/0 underruns, longest fill 2788 µs
+  ([cue durability](reviews/2026-12-09-cue-durability.md),
+  [view identity](reviews/2026-12-09-view-identity.md)).
 - **Before it:**
+  - s290 (`c86dcab1…`), main `f68993c`, in ota_1. Kept, never played.
+  - s289 (`8aa97062…`), main `c8a3093` with cue edits reaching both decks of one track
+    (`1b173b0`). The owner edited memory cues and Hot Cues of one track on both decks and
+    reloaded it: "sve radi", 0/0 underruns, longest fill 2819 µs
+    ([cue edits on one track](reviews/2026-12-09-cue-edit-safety.md)).
   - s288 (`01026b89…`), main `2993aac`, with split mono, the DDJ-SB3 profile and
     88.2/96 kHz FLAC through the half-band filter, in ota_1. The owner played a 24-bit
     96 kHz FLAC test track on both decks: "sve radi", sources at 48 kHz, 0/0 underruns,

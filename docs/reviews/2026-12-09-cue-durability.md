@@ -70,3 +70,21 @@ other deck to load, and the save to finish, while one result waits.
   - `an_edit_where_flash_could_not_be_read_wins_over_a_later_read_on_the_other_deck`:
     an edited unknown kind stays the other deck's; an unedited one is filled in.
 - Rust checks for the board (fmt, clippy, all test runs).
+
+## On the board
+
+s291 (app `1c8ceb50…`, version `s291`) is main `f823260`, with this change and the other
+review fixes of main `2993aac` and `f68993c`. It was sent from the Web Remote into ota_0
+and kept (`ota keep slot=ota_0 result=ESP_OK`); s290 stays in ota_1. The owner played
+the AIFF and WAV test tracks to their end, set Hot Cues and stored memory cues on both
+decks, loaded one track on both decks, tapped cues right after a new load, and reloaded:
+"sve radi".
+
+The log (`s291-review-f68993c/run-1.log`), from s291's boot on:
+
+- six cue banks reached flash (event 17);
+- 0/0 underruns;
+- the longest fill was 2788 µs;
+- no panic or abort.
+
+No flash read failed, so no kind was unknown and Settings showed none "not saved".
