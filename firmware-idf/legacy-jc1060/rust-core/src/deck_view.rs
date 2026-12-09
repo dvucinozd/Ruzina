@@ -728,11 +728,18 @@ static SHELF: [AtomicPtr<Shelf>; STICKS] = [
 ];
 /// Reads inside [`with_shelf`] now. A tree taken down is freed only at a moment with none.
 static SHELF_READERS: AtomicU32 = AtomicU32::new(0);
-/// Each stick's tree taken down, until no read can still hold it.
-static RETIRED: [AtomicPtr<Shelf>; STICKS] = [
-    AtomicPtr::new(core::ptr::null_mut()),
-    AtomicPtr::new(core::ptr::null_mut()),
-];
+/// The trees taken down, newest first, until no read can still hold them. Every one is
+/// kept, however many come down while reads go on. Only the client task pushes and
+/// frees: reads never look here.
+static RETIRED: AtomicPtr<Retired> = AtomicPtr::new(core::ptr::null_mut());
+
+/// A tree taken down, on the [`RETIRED`] list.
+struct Retired {
+    /// From `Box::into_raw` in [`publish_shelf`]. Held raw, not as a `Box`: a read that
+    /// began before it came down may still hold a reference into it.
+    shelf: *mut Shelf,
+    next: *mut Retired,
+}
 /// Each stick's trees published since boot, so the screen can tell a new tree from the
 /// one it drew.
 static SHELF_GENERATION: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
@@ -778,17 +785,10 @@ pub(crate) fn publish_shelf(stick: usize, shelf: Option<Shelf>) {
     if old.is_null() {
         return;
     }
-    // The tree taken down before waits for a moment with no read in. Reads take a few
-    // microseconds and catalogs come seconds apart, so it has long gone; if it has not,
-    // it is kept, as every tree was before.
-    for _ in 0..10_000 {
-        if RETIRED[stick].load(Ordering::Acquire).is_null() {
-            break;
-        }
-        reclaim_shelves();
-        core::hint::spin_loop();
-    }
-    let _ = RETIRED[stick].swap(old, Ordering::AcqRel);
+    // The tree taken down joins the list; no wait for the reads.
+    let next = RETIRED.load(Ordering::Acquire);
+    let retired = Box::into_raw(Box::new(Retired { shelf: old, next }));
+    RETIRED.store(retired, Ordering::Release);
     reclaim_shelves();
 }
 
@@ -801,14 +801,29 @@ pub(crate) fn reclaim_shelves() {
     if SHELF_READERS.load(Ordering::SeqCst) != 0 {
         return;
     }
-    for retired in &RETIRED {
-        let old = retired.swap(core::ptr::null_mut(), Ordering::AcqRel);
-        if !old.is_null() {
-            // SAFETY: published by `publish_shelf` from a `Box`, out of `SHELF`, with no
-            // read left that found it.
-            drop(unsafe { Box::from_raw(old) });
-        }
+    let mut next = RETIRED.swap(core::ptr::null_mut(), Ordering::AcqRel);
+    while !next.is_null() {
+        // SAFETY: each node came from `Box::into_raw` in `publish_shelf` and is on the
+        // list once; the list was taken whole, so nothing else frees it.
+        let retired = unsafe { Box::from_raw(next) };
+        next = retired.next;
+        // SAFETY: published by `publish_shelf` from a `Box`, out of `SHELF`, with no
+        // read left that found it.
+        drop(unsafe { Box::from_raw(retired.shelf) });
     }
+}
+
+/// The trees taken down and not yet freed.
+#[cfg(test)]
+pub(crate) fn retired_shelves() -> usize {
+    let mut count = 0;
+    let mut next = RETIRED.load(Ordering::Acquire);
+    while !next.is_null() {
+        count += 1;
+        // SAFETY: tests read the list on the thread that publishes, under `DECK_TESTS`.
+        next = unsafe { (*next).next };
+    }
+    count
 }
 
 /// Reads the shown stick's playlist tree, if its catalog has one. Nothing of the tree
