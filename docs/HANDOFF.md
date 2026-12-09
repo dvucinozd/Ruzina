@@ -587,6 +587,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   it. Memory edits wait for the track's export and name the list they were tapped on; a
   late one does nothing. On s289 the owner edited one track's cues on both decks and
   reloaded it: "sve radi", 0/0 underruns.
+- **Cue journal refusals (2026-12-09):** [a refused bank no longer stops the others](reviews/2026-12-09-cue-journal.md),
+  branch `ogranak/cue-journal`, findings 4 and 9 of the review of main `2993aac`. A full
+  or unreadable bucket refuses its one bank, kept in RAM for reloads; the journal stays
+  open for the rest, and a track's Hot Cues and memory cues are read apart. Event 17 times
+  the journal alone. Host-tested; not yet on the board.
 - **AIFF and EXTENSIBLE (2026-12-09):** [padding, chunk order, the whole GUID](reviews/2026-12-09-pcm-formats.md),
   branch `ogranak/pcm-formats`, findings 5–7 of the review of main `2993aac`. AIFF
   sound stops at the frames `COMM` declares, `SSND` may come before `COMM`, and
