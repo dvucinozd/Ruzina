@@ -221,9 +221,9 @@ pub(crate) struct Engine {
     /// on the decks and never goes to flash: a bank made without what flash holds would
     /// replace it there.
     cues_unread: [u8; 2],
-    /// Whether deck `i`'s track was edited where flash could not be read: those edits
-    /// last until the track is loaded again.
-    unread_edited: [bool; 2],
+    /// The kinds of deck `i`'s track edited where flash could not be read: those edits
+    /// last while a deck has the track.
+    unread_edited: [u8; 2],
     /// Banks the flash journal has not taken yet, one per track, oldest first.
     /// Flash waits until no deck plays, which a long mix can put off.
     hot_cue_saves: [Option<CueSave>; HOT_CUE_SAVES_QUEUED],
@@ -284,7 +284,7 @@ impl Engine {
             serial: [0; 2],
             memory_rev: [0; 2],
             cues_unread: [0; 2],
-            unread_edited: [false; 2],
+            unread_edited: [0; 2],
             hot_cue_saves: [None; HOT_CUE_SAVES_QUEUED],
             hot_cue_in_flight: None,
             hot_cues_refused: [None; HOT_CUES_REFUSED_KEPT],
@@ -701,7 +701,7 @@ impl Engine {
         let mut unknown = false;
         for i in decks {
             if self.cues_unread[i] & kind != 0 {
-                self.unread_edited[i] = true;
+                self.unread_edited[i] |= kind;
                 unknown = true;
             }
         }
@@ -1298,9 +1298,11 @@ impl Engine {
         // Tracks, not decks: one loaded on both counts once.
         let unread = (0..2)
             .filter(|&i| {
-                self.unread_edited[i]
+                self.unread_edited[i] != 0
                     && self.track_id[i].is_some()
-                    && !(i == 1 && self.unread_edited[0] && self.track_id[0] == self.track_id[1])
+                    && !(i == 1
+                        && self.unread_edited[0] != 0
+                        && self.track_id[0] == self.track_id[1])
             })
             .count();
         crate::deck_view::HOT_CUES_UNREAD.store(unread as u32, Ordering::Relaxed);
@@ -1594,15 +1596,18 @@ impl Engine {
             } else {
                 HotCueBank::empty(id)
             };
-            // The other deck with the track has its newest cues: its edits reach it, and it
-            // took any still waiting for flash at its own load. Else a bank still waiting
-            // for flash is newer than what flash holds.
+            use crate::deck_transport::{UNREAD_HOT, UNREAD_MEMORY};
+            // The other deck with the track has its newest cues of each kind it knows or
+            // edited: its edits reach it, and it took any still waiting for flash at its
+            // own load. A kind it could not read, and did not edit, this load's read
+            // fills in. Else a bank still waiting for flash is newer than what flash holds.
             let peer = (0..2)
                 .find(|&j| j != i && self.source[j].is_some() && self.track_id[j] == Some(id));
+            let from_peer = peer.map_or(0, |j| !self.cues_unread[j] | self.unread_edited[j]);
             let waiting = self.unsaved_hot_cues(id);
             let persisted = match peer {
-                Some(j) => self.deck.local_hot_cues(DECKS[j]),
-                None => waiting.or(result.persisted_cues.filter(|bank| bank.track_id() == id)),
+                Some(j) if from_peer & UNREAD_HOT != 0 => self.deck.local_hot_cues(DECKS[j]),
+                _ => waiting.or(result.persisted_cues.filter(|bank| bank.track_id() == id)),
             };
             let committed = result.ready
                 && self
@@ -1616,30 +1621,45 @@ impl Engine {
             self.track_id[i] = committed.then_some(id);
             self.serial[i] = result.serial;
             if committed {
-                use crate::deck_transport::{UNREAD_HOT, UNREAD_MEMORY};
+                let mut unread = result.unread;
+                // What waits for flash is whole: it does not need flash's copy.
+                if waiting.is_some() {
+                    unread &= !UNREAD_HOT;
+                }
                 match peer {
-                    Some(j) => {
+                    Some(j) if from_peer & UNREAD_MEMORY != 0 => {
                         self.memory_own[i] = self.memory_own[j];
-                        self.cues_unread[i] = self.cues_unread[j];
-                        self.unread_edited[i] = self.unread_edited[j];
                     }
-                    None => {
-                        let mut unread = result.unread;
-                        // What waits for flash is whole: it does not need flash's copy.
-                        if waiting.is_some() {
-                            unread &= !UNREAD_HOT;
-                        }
+                    _ => {
                         if self.take_own_memory(i, id, result.persisted_memory.as_ref()) {
                             unread &= !UNREAD_MEMORY;
                         }
-                        self.cues_unread[i] = unread;
-                        self.unread_edited[i] = false;
                     }
                 }
+                let mut edited = 0;
+                if let Some(j) = peer {
+                    // Kinds taken from the other deck are as known as they are there.
+                    unread = unread & !from_peer | self.cues_unread[j] & from_peer;
+                    edited = self.unread_edited[j] & from_peer;
+                    // Kinds it could not read, and this load could, it takes from here.
+                    let filled = self.cues_unread[j] & !from_peer & !unread;
+                    if filled & UNREAD_HOT != 0
+                        && let Some(bank) = self.deck.local_hot_cues(deck)
+                    {
+                        let _ = self.deck.update_local_hot_cues(DECKS[j], bank);
+                    }
+                    if filled & UNREAD_MEMORY != 0 {
+                        self.memory_own[j] = self.memory_own[i];
+                        self.memory_changed(j);
+                    }
+                    self.cues_unread[j] &= !filled;
+                }
+                self.cues_unread[i] = unread;
+                self.unread_edited[i] = edited;
             } else {
                 self.memory_own[i] = None;
                 self.cues_unread[i] = 0;
-                self.unread_edited[i] = false;
+                self.unread_edited[i] = 0;
             }
             self.loaded[i] = committed;
             self.faulted[i] = false;

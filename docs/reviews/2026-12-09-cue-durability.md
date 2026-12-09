@@ -37,8 +37,10 @@ All in `firmware-idf/legacy-jc1060/rust-core/src`.
     counting tracks, not decks.
   - Loading the track again, with flash read, gives flash's cues back.
 - **The other deck's cues win (`deck_engine.rs`, load commit).** When the other deck has
-  the same track loaded, the new deck takes its Hot Cues, its own memory cues and what is
-  unknown of them. Edits on either deck reach both, so its copy is the newest.
+  the same track loaded, the new deck takes, of each kind the other deck knows or has
+  edited, its Hot Cues or its own memory cues, and what is unknown of them. Edits on
+  either deck reach both, so its copy is the newest. A kind the other deck could not read
+  and did not edit comes from this load's read instead, and the other deck takes it too.
 
 Not changed: the journal, its format, and when it opens again. Merging an edit into
 flash's bank once it can be read is left out: it would need per-pad merging, and the
@@ -62,4 +64,9 @@ other deck to load, and the save to finish, while one result waits.
     an unknown list queue nothing; one track on both decks counts once.
   - `a_late_load_of_a_track_on_the_other_deck_takes_that_decks_cues`: the review's case.
     Deck 2's late load gets pad A, and its edit keeps it.
+  - `a_track_flash_could_not_read_takes_a_later_read_on_the_other_deck` (Codex on #236):
+    deck 1 has the track with flash unknown and no edit; deck 2's read gives both decks
+    flash's cues, and deck 1's next edit is saved with them.
+  - `an_edit_where_flash_could_not_be_read_wins_over_a_later_read_on_the_other_deck`:
+    an edited unknown kind stays the other deck's; an unedited one is filled in.
 - Rust checks for the board (fmt, clippy, all test runs).

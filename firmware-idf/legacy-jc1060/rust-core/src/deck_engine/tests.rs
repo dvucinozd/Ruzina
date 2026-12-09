@@ -4138,3 +4138,115 @@ fn a_late_load_of_a_track_on_the_other_deck_takes_that_decks_cues() {
         0b1001
     );
 }
+
+#[test]
+fn a_track_flash_could_not_read_takes_a_later_read_on_the_other_deck() {
+    // From Codex on #236: deck 1 loaded the track with the journal down and edited
+    // nothing; deck 2's load, with flash read, gives both decks flash's cues.
+    use crate::deck_transport::{HOT_CUE_SAVES, UNREAD_HOT, UNREAD_MEMORY};
+    use core::sync::atomic::Ordering::Relaxed;
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = MediaTrackId([31; 16]);
+    let mut stored = HotCueBank::empty(id);
+    assert!(stored.set_single(0, 1_000));
+    let mut memory = MemoryCueBank::empty(id);
+    memory
+        .put(MemoryCue {
+            start_ms: 2_000,
+            end_ms: None,
+        })
+        .unwrap();
+    let mut mix = Mix::new();
+    same_track_on_both(&mut mix);
+    // Deck 2 leaves the track; deck 1 loads it again with the journal down.
+    load_with_grid(&mut mix, DeckId::Two, 32);
+    run_fed(&mut mix, 3);
+    attach_ring(0);
+    post_load_read(
+        &mut mix,
+        LoadFixture {
+            ready: true,
+            index: 31,
+            bpm_x100: 12_000,
+            track_id: [31; 16],
+        },
+        HotCueBank::empty(id),
+        None,
+        None,
+        UNREAD_HOT | UNREAD_MEMORY,
+    );
+    run_fed(&mut mix, 3);
+    // Deck 2 loads the track again, with flash read.
+    assert_eq!(mix.engine().cues_unread, [UNREAD_HOT | UNREAD_MEMORY, 0]);
+    assert!(mix.engine().request_load(DeckId::Two, 31));
+    let request = LOAD_REQUESTS[1].take().unwrap();
+    GATES[1].begin_replacement(request.permit).unwrap();
+    LOAD_RESULTS[1]
+        .put(LoadResult {
+            source_cues: NO_CUES,
+            persisted_cues: Some(stored),
+            persisted_memory: Some(memory),
+            unread: 0,
+            serial: 31,
+            request,
+            ready: true,
+            bpm_x100: 12_000,
+            track_id: [31; 16],
+        })
+        .unwrap();
+    run_fed(&mut mix, 3);
+    assert_eq!(mix.engine().hot_cue_masks(), [1, 1]);
+    assert_eq!(mix.engine().cues_unread, [0, 0]);
+    assert_eq!(mix.engine().memory_count(0), 1);
+    // Deck 1's edit now goes to flash with pad A.
+    mix.control(&hot_cue_pad(3, true));
+    mix.control(&hot_cue_pad(3, false));
+    mix.engine().flush_hot_cues();
+    assert_eq!(
+        HOT_CUE_SAVES.take().expect("offered").hot().exists_mask(),
+        0b1001
+    );
+    save_done();
+    mix.engine().flush_hot_cues();
+    assert_eq!(crate::deck_view::HOT_CUES_UNREAD.load(Relaxed), 0);
+}
+
+#[test]
+fn an_edit_where_flash_could_not_be_read_wins_over_a_later_read_on_the_other_deck() {
+    use crate::deck_transport::{UNREAD_HOT, UNREAD_MEMORY};
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = MediaTrackId([31; 16]);
+    let mut stored = HotCueBank::empty(id);
+    assert!(stored.set_single(0, 1_000));
+    let mut mix = Mix::new();
+    same_track_on_both(&mut mix);
+    for i in 0..2 {
+        mix.engine().cues_unread[i] = UNREAD_HOT | UNREAD_MEMORY;
+    }
+    // Deck 1 sets pad D while flash is unknown.
+    mix.control(&hot_cue_pad(3, true));
+    mix.control(&hot_cue_pad(3, false));
+    // Deck 2 loads the track again with flash read: it keeps deck 1's edit.
+    assert!(mix.engine().request_load(DeckId::Two, 31));
+    let request = LOAD_REQUESTS[1].take().unwrap();
+    GATES[1].begin_replacement(request.permit).unwrap();
+    LOAD_RESULTS[1]
+        .put(LoadResult {
+            source_cues: NO_CUES,
+            persisted_cues: Some(stored),
+            persisted_memory: None,
+            unread: 0,
+            serial: 31,
+            request,
+            ready: true,
+            bpm_x100: 12_000,
+            track_id: [31; 16],
+        })
+        .unwrap();
+    run_fed(&mut mix, 3);
+    assert_eq!(mix.engine().hot_cue_masks(), [0b1000, 0b1000]);
+    assert_eq!(mix.engine().cues_unread[1] & UNREAD_HOT, UNREAD_HOT);
+    assert_eq!(mix.engine().unread_edited[1], UNREAD_HOT);
+    // Memory cues: deck 1 did not edit them, so this read fills them in on both.
+    assert_eq!(mix.engine().cues_unread, [UNREAD_HOT, UNREAD_HOT]);
+}
