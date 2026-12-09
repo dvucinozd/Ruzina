@@ -1447,6 +1447,9 @@ pub(crate) static HOT_CUES_LOST: AtomicU32 = AtomicU32::new(0);
 /// Tracks whose newest Hot Cues or memory cues the flash journal refused (its bucket full
 /// or unreadable): kept in memory for this session only.
 pub(crate) static HOT_CUES_REFUSED: AtomicU32 = AtomicU32::new(0);
+/// Tracks edited while flash could not be read: their edits stay on the decks, and flash
+/// keeps what it held.
+pub(crate) static HOT_CUES_UNREAD: AtomicU32 = AtomicU32::new(0);
 
 /// Whether the Library page is open.
 pub(crate) fn library_open() -> bool {

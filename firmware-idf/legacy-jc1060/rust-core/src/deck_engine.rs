@@ -216,6 +216,14 @@ pub(crate) struct Engine {
     /// Each deck's memory cue list revision: a load or an edit moves it, so an edit
     /// tapped on a list the screen showed before is told apart (`deck_view::memory_key`).
     memory_rev: [u8; 2],
+    /// What flash holds of each deck's track that could not be read at its load
+    /// (`deck_transport::UNREAD_HOT`, `UNREAD_MEMORY`). An edit of an unknown kind stays
+    /// on the decks and never goes to flash: a bank made without what flash holds would
+    /// replace it there.
+    cues_unread: [u8; 2],
+    /// Whether deck `i`'s track was edited where flash could not be read: those edits
+    /// last until the track is loaded again.
+    unread_edited: [bool; 2],
     /// Banks the flash journal has not taken yet, one per track, oldest first.
     /// Flash waits until no deck plays, which a long mix can put off.
     hot_cue_saves: [Option<CueSave>; HOT_CUE_SAVES_QUEUED],
@@ -275,6 +283,8 @@ impl Engine {
             memory_unsent: [false; 2],
             serial: [0; 2],
             memory_rev: [0; 2],
+            cues_unread: [0; 2],
+            unread_edited: [false; 2],
             hot_cue_saves: [None; HOT_CUE_SAVES_QUEUED],
             hot_cue_in_flight: None,
             hot_cues_refused: [None; HOT_CUES_REFUSED_KEPT],
@@ -676,7 +686,28 @@ impl Engine {
             self.memory_own[i] = Some(bank);
             self.memory_changed(i);
         }
-        self.queue_hot_cues(CueSave::Memory(bank));
+        self.persist(CueSave::Memory(bank));
+    }
+
+    /// Queues `save` for flash, unless flash's copy of that kind of its track could not
+    /// be read: the edit then stays on the decks with the track, and is counted.
+    fn persist(&mut self, save: CueSave) {
+        use crate::deck_transport::{UNREAD_HOT, UNREAD_MEMORY};
+        let kind = match save {
+            CueSave::Hot(_) => UNREAD_HOT,
+            CueSave::Memory(_) | CueSave::MemoryReset(_) => UNREAD_MEMORY,
+        };
+        let decks = self.decks_with(save.track_id());
+        let mut unknown = false;
+        for i in decks {
+            if self.cues_unread[i] & kind != 0 {
+                self.unread_edited[i] = true;
+                unknown = true;
+            }
+        }
+        if !unknown {
+            self.queue_hot_cues(save);
+        }
     }
 
     /// MEMORY on the Hot Cues page: stores where CUE returns to, or the running loop, as
@@ -743,7 +774,7 @@ impl Engine {
             self.memory_own[i] = None;
             self.memory_changed(i);
         }
-        self.queue_hot_cues(CueSave::MemoryReset(id));
+        self.persist(CueSave::MemoryReset(id));
         true
     }
 
@@ -1084,7 +1115,7 @@ impl Engine {
                             let _ = self.deck.update_local_hot_cues(DECKS[i], bank);
                         }
                     }
-                    self.queue_hot_cues(CueSave::Hot(bank));
+                    self.persist(CueSave::Hot(bank));
                 }
                 DeckEffect::ScratchJog { deck, ticks, epoch } => {
                     if epoch == self.deck.deck(deck).scratch_epoch {
@@ -1264,6 +1295,15 @@ impl Engine {
         crate::deck_view::HOT_CUES_UNSAVED.store(unsaved as u32, Ordering::Relaxed);
         let refused = self.hot_cues_refused.iter().flatten().count();
         crate::deck_view::HOT_CUES_REFUSED.store(refused as u32, Ordering::Relaxed);
+        // Tracks, not decks: one loaded on both counts once.
+        let unread = (0..2)
+            .filter(|&i| {
+                self.unread_edited[i]
+                    && self.track_id[i].is_some()
+                    && !(i == 1 && self.unread_edited[0] && self.track_id[0] == self.track_id[1])
+            })
+            .count();
+        crate::deck_view::HOT_CUES_UNREAD.store(unread as u32, Ordering::Relaxed);
         crate::deck_view::HOT_CUES_LOST.store(self.hot_cues_lost, Ordering::Relaxed);
     }
 
@@ -1293,24 +1333,34 @@ impl Engine {
 
     /// Deck `i`'s track `id` takes its own memory cues: the newest still waiting for
     /// flash, else `persisted` from flash, else none. Out of line, so the bank's copies
-    /// stay out of the load's frame in the audio fill.
+    /// stay out of the load's frame in the audio fill. True when it came from a list still
+    /// waiting for flash.
     #[inline(never)]
-    fn take_own_memory(&mut self, i: usize, id: MediaTrackId, persisted: Option<&MemoryCueBank>) {
+    fn take_own_memory(
+        &mut self,
+        i: usize,
+        id: MediaTrackId,
+        persisted: Option<&MemoryCueBank>,
+    ) -> bool {
         let mut own = persisted.filter(|bank| bank.track_id() == id);
+        let mut waiting = false;
         for save in self.unsaved() {
             match save {
                 CueSave::Memory(bank) if bank.track_id() == id => {
                     own = Some(bank);
+                    waiting = true;
                     break;
                 }
                 CueSave::MemoryReset(reset) if *reset == id => {
                     own = None;
+                    waiting = true;
                     break;
                 }
                 _ => {}
             }
         }
         self.memory_own[i] = own.copied();
+        waiting
     }
 
     /// Each deck's Hot Cue pads that hold a cue, as bits.
@@ -1544,10 +1594,16 @@ impl Engine {
             } else {
                 HotCueBank::empty(id)
             };
-            // A bank still waiting for flash is newer than what flash holds.
-            let persisted = self
-                .unsaved_hot_cues(id)
-                .or(result.persisted_cues.filter(|bank| bank.track_id() == id));
+            // The other deck with the track has its newest cues: its edits reach it, and it
+            // took any still waiting for flash at its own load. Else a bank still waiting
+            // for flash is newer than what flash holds.
+            let peer = (0..2)
+                .find(|&j| j != i && self.source[j].is_some() && self.track_id[j] == Some(id));
+            let waiting = self.unsaved_hot_cues(id);
+            let persisted = match peer {
+                Some(j) => self.deck.local_hot_cues(DECKS[j]),
+                None => waiting.or(result.persisted_cues.filter(|bank| bank.track_id() == id)),
+            };
             let committed = result.ready
                 && self
                     .deck
@@ -1560,9 +1616,30 @@ impl Engine {
             self.track_id[i] = committed.then_some(id);
             self.serial[i] = result.serial;
             if committed {
-                self.take_own_memory(i, id, result.persisted_memory.as_ref());
+                use crate::deck_transport::{UNREAD_HOT, UNREAD_MEMORY};
+                match peer {
+                    Some(j) => {
+                        self.memory_own[i] = self.memory_own[j];
+                        self.cues_unread[i] = self.cues_unread[j];
+                        self.unread_edited[i] = self.unread_edited[j];
+                    }
+                    None => {
+                        let mut unread = result.unread;
+                        // What waits for flash is whole: it does not need flash's copy.
+                        if waiting.is_some() {
+                            unread &= !UNREAD_HOT;
+                        }
+                        if self.take_own_memory(i, id, result.persisted_memory.as_ref()) {
+                            unread &= !UNREAD_MEMORY;
+                        }
+                        self.cues_unread[i] = unread;
+                        self.unread_edited[i] = false;
+                    }
+                }
             } else {
                 self.memory_own[i] = None;
+                self.cues_unread[i] = 0;
+                self.unread_edited[i] = false;
             }
             self.loaded[i] = committed;
             self.faulted[i] = false;

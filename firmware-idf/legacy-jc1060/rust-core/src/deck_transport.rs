@@ -68,10 +68,18 @@ pub(crate) struct LoadResult {
     pub(crate) persisted_cues: Option<ruzina_hot_cues::HotCueBank>,
     /// The track's own memory cues in the flash journal, which replace the export's.
     pub(crate) persisted_memory: Option<ruzina_hot_cues::memory::MemoryCueBank>,
+    /// What flash holds that could not be read ([`UNREAD_HOT`], [`UNREAD_MEMORY`]): the
+    /// flash failed, or the journal was down. `None` above then means unknown, not none.
+    pub(crate) unread: u8,
     /// The screen's serial of the track's view (`deck_view::publish_track`), which the
     /// engine's memory list for it names.
     pub(crate) serial: u32,
 }
+/// [`LoadResult::unread`]: the track's Hot Cues in flash are unknown.
+pub(crate) const UNREAD_HOT: u8 = 1;
+/// [`LoadResult::unread`]: the track's own memory cues in flash are unknown.
+pub(crate) const UNREAD_MEMORY: u8 = 2;
+
 /// What the flash journal keeps of a track: its Hot Cues, its own memory cues, or the
 /// removal of those, after which the export's memory cues stand again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
