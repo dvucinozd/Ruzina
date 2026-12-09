@@ -2648,6 +2648,45 @@ fn a_bank_the_journal_refused_stays_for_a_reload_and_the_next_bank_goes_on() {
 }
 
 #[test]
+fn refused_banks_go_oldest_first_and_a_new_refusal_of_an_old_one_is_newest() {
+    use crate::deck_transport::CueSave;
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mix = Mix::new();
+    let bank = |track: u8, at: u32| {
+        let mut bank = HotCueBank::empty(MediaTrackId([track; 16]));
+        assert!(bank.set_single(0, at));
+        CueSave::Hot(bank)
+    };
+    let tracks = |mix: &mut Mix| -> std::vec::Vec<u8> {
+        mix.engine()
+            .hot_cues_refused
+            .iter()
+            .map(|refused| refused.map_or(0, |refused| refused.track_id().0[0]))
+            .collect()
+    };
+    for track in 1..=4 {
+        mix.engine().refuse_hot_cues(bank(track, 1));
+    }
+    assert_eq!(tracks(&mut mix), [1, 2, 3, 4]);
+    // Track 1 edited: its new bank waits for flash in place of the refused one...
+    mix.engine().queue_hot_cues(bank(1, 2));
+    assert_eq!(tracks(&mut mix), [2, 3, 4, 0]);
+    // ...and refused again, it is the newest refusal.
+    mix.engine().hot_cue_saves = [None; HOT_CUE_SAVES_QUEUED];
+    mix.engine().refuse_hot_cues(bank(1, 2));
+    assert_eq!(tracks(&mut mix), [2, 3, 4, 1]);
+    // A fifth track's refusal drops the oldest, track 2, not track 1's new bank.
+    let lost = mix.engine().hot_cues_lost;
+    mix.engine().refuse_hot_cues(bank(5, 1));
+    assert_eq!(tracks(&mut mix), [3, 4, 1, 5]);
+    assert_eq!(mix.engine().hot_cues_lost, lost + 1);
+    assert_eq!(
+        mix.engine().unsaved_hot_cues(MediaTrackId([1; 16])),
+        Some(bank(1, 2).hot())
+    );
+}
+
+#[test]
 fn a_failed_bank_gives_way_to_a_newer_one_of_its_track() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let saves = &crate::deck_transport::HOT_CUE_SAVES;

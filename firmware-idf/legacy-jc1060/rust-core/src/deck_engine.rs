@@ -1148,11 +1148,7 @@ impl Engine {
     fn queue_hot_cues(&mut self, bank: CueSave) {
         // A refused bank of the same kind and track is old word now; this one goes to
         // flash in its place.
-        for refused in &mut self.hot_cues_refused {
-            if refused.is_some_and(|refused| refused.replaced_by(&bank)) {
-                *refused = None;
-            }
-        }
+        self.drop_refused(&bank);
         let queue = &mut self.hot_cue_saves;
         if let Some(waiting) = queue
             .iter_mut()
@@ -1202,14 +1198,9 @@ impl Engine {
         {
             return;
         }
+        // The newest refusal goes last, so the oldest is the first to go.
+        self.drop_refused(&bank);
         let refused = &mut self.hot_cues_refused;
-        if let Some(older) = refused
-            .iter_mut()
-            .find(|older| older.is_some_and(|older| older.replaced_by(&bank)))
-        {
-            *older = Some(bank);
-            return;
-        }
         if refused.iter().all(Option::is_some) {
             refused.copy_within(1.., 0);
             refused[HOT_CUES_REFUSED_KEPT - 1] = None;
@@ -1218,6 +1209,21 @@ impl Engine {
         if let Some(free) = refused.iter_mut().find(|slot| slot.is_none()) {
             *free = Some(bank);
         }
+    }
+
+    /// Drops the refused banks `bank` replaces, the others keeping their order with the
+    /// free places after them.
+    fn drop_refused(&mut self, bank: &CueSave) {
+        let mut kept = 0;
+        for i in 0..HOT_CUES_REFUSED_KEPT {
+            if let Some(refused) = self.hot_cues_refused[i]
+                && !refused.replaced_by(bank)
+            {
+                self.hot_cues_refused[kept] = Some(refused);
+                kept += 1;
+            }
+        }
+        self.hot_cues_refused[kept..].fill(None);
     }
 
     /// Offers the oldest waiting bank to the SD owner, outside the audio fill.
