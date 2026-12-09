@@ -602,6 +602,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   kind of a track's cues that flash could not read at its load is unknown, not none:
   its edits stay on the decks and Settings counts them "not saved". A track loaded on
   both decks takes the other deck's cues. Host-tested; not yet on the board.
+- **View identity (2026-12-09):** [taps on the screen name their track](reviews/2026-12-09-view-identity.md),
+  branch `ogranak/view-identity`, findings 3–5 of the review of main `f68993c`. A new
+  track's view clears the memory list key until its list comes; Hot Cue and memory cue
+  taps carry the shown track's serial; SYNC and Quantize take only this load's grid;
+  load and seek results go before a cover read. Host-tested; not yet on the board.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

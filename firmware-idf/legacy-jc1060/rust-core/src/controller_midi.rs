@@ -539,6 +539,8 @@ fn refresh_mix() {
                     mix.engine().memory_reset(deck_id(deck), shown);
                     continue;
                 }
+                // A pad or memory cue tapped for a track the deck has since replaced.
+                _ if !mix.engine().takes_touch(deck, control) => continue,
                 _ => {}
             }
             let fx = mix.engine().fx_view();
@@ -704,7 +706,9 @@ pub(crate) fn touch_events(
         | TouchControl::MemoryDelete { .. }
         | TouchControl::MemoryReset { .. } => {}
         // The pad in Hot Cue mode, whatever mode the controller's pads are in.
-        TouchControl::HotCue { pad, delete, down } => events.push(
+        TouchControl::HotCue {
+            pad, delete, down, ..
+        } => events.push(
             on,
             SemanticControl::PadAction,
             ControlValue::PadAction(PadAction {
@@ -715,7 +719,7 @@ pub(crate) fn touch_events(
             }),
         ),
         // A SAMPLER pad, 1 to 8, and with Shift 9 to 16: it calls that memory cue.
-        TouchControl::Memory(n) => events.push(
+        TouchControl::Memory { n, .. } => events.push(
             on,
             SemanticControl::PadAction,
             ControlValue::PadAction(PadAction {

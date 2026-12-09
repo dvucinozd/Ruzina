@@ -531,7 +531,8 @@ impl Engine {
                 | SemanticControl::BeatJumpForward
         ) && !matches!(event.value, ControlValue::PadAction(pad) if pad.mode == PadMode::BeatJump);
         let analysis: [_; 2] = core::array::from_fn(|i| {
-            let beats = grid_of(&self.grids[i], self.source[i]).filter(|_| on_grid)?;
+            let beats =
+                grid_of(&self.grids[i], self.source[i], self.serial[i]).filter(|_| on_grid)?;
             Some(TrackAnalysis::new(
                 AnalysisProvider::RekordboxImport,
                 0,
@@ -576,11 +577,7 @@ impl Engine {
     /// Deck `i`'s memory cues from the export, once the loaded track's grid is here:
     /// `None` until then, which is not the same as an export without memory cues.
     fn exported_memory(&self, i: usize) -> Option<&[(u32, Option<u32>)]> {
-        let loaded = self.source[i].map(|source| source.index);
-        self.grids[i]
-            .as_deref()
-            .filter(|grid| Some(grid.index) == loaded && grid.serial == self.serial[i])
-            .map(|grid| &*grid.memory)
+        loaded_grid(&self.grids[i], self.source[i], self.serial[i]).map(|grid| &*grid.memory)
     }
 
     /// The loaded track's own memory cues, if it has them.
@@ -657,13 +654,33 @@ impl Engine {
     /// and with `rows`, the same list (a row number means nothing in another).
     #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
     fn shows(&self, i: usize, shown: u32, rows: bool) -> bool {
-        use crate::deck_view::{MEMORY_KEY_MASK, MEMORY_KEY_TRACK, memory_key};
+        use crate::deck_view::{MEMORY_KEY_MASK, MEMORY_KEY_TRACK, NO_MEMORY_LIST, memory_key};
+        if shown == NO_MEMORY_LIST {
+            return false;
+        }
         let mask = if rows {
             MEMORY_KEY_MASK
         } else {
             MEMORY_KEY_TRACK
         };
         (shown ^ memory_key(self.serial[i], self.memory_rev[i])) & mask == 0
+    }
+
+    /// Whether a pad or a memory cue tapped on the screen for the track `serial` names
+    /// (its serial's low bits) still finds that track on deck `deck`. A release always
+    /// goes, so a held pad lets go.
+    #[cfg(feature = "slint-ui")]
+    pub(crate) fn takes_touch(&self, deck: usize, control: crate::deck_view::TouchControl) -> bool {
+        use crate::deck_view::{MEMORY_KEY_TRACK, TouchControl};
+        let serial = match control {
+            TouchControl::HotCue {
+                down: true, serial, ..
+            }
+            | TouchControl::Memory { serial, .. } => serial,
+            _ => return true,
+        };
+        let i = deck & 1;
+        self.source[i].is_some() && self.serial[i] & MEMORY_KEY_TRACK == u32::from(serial)
     }
 
     /// Deck `i`'s list as the screen would show it after its next publish.
@@ -808,7 +825,7 @@ impl Engine {
 
     /// Deck `i`'s beat grid, when it belongs to the loaded track and has beats.
     fn grid(&self, i: usize) -> Option<&[Beat]> {
-        grid_of(&self.grids[i], self.source[i])
+        grid_of(&self.grids[i], self.source[i], self.serial[i])
     }
 
     /// Whether deck `i` plays its loaded track from a settled source.
@@ -1930,11 +1947,22 @@ pub unsafe extern "C" fn ruzina_legacy_engine_status(out: *mut u32) {
     unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
 }
 
-/// `grid`'s beats, when it belongs to the track `source` loaded and has beats.
-fn grid_of(grid: &Option<Box<Grid>>, source: Option<LoadRequest>) -> Option<&[Beat]> {
+/// `grid`, when it is the export of the load `source` and `serial` name: the same
+/// catalogue index alone may be an older load's.
+fn loaded_grid(
+    grid: &Option<Box<Grid>>,
+    source: Option<LoadRequest>,
+    serial: u32,
+) -> Option<&Grid> {
     let loaded = source.map(|source| source.index);
     grid.as_deref()
-        .filter(|grid| Some(grid.index) == loaded && !grid.beats.is_empty())
+        .filter(|grid| Some(grid.index) == loaded && grid.serial == serial)
+}
+
+/// `grid`'s beats, when it is the loaded track's ([`loaded_grid`]) and has beats.
+fn grid_of(grid: &Option<Box<Grid>>, source: Option<LoadRequest>, serial: u32) -> Option<&[Beat]> {
+    loaded_grid(grid, source, serial)
+        .filter(|grid| !grid.beats.is_empty())
         .map(|grid| &*grid.beats)
 }
 

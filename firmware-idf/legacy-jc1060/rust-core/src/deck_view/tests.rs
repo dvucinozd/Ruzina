@@ -97,6 +97,7 @@ fn a_held_cue_or_pad_keeps_a_slot_for_its_release() {
         pad,
         delete: false,
         down,
+        serial: 0,
     };
     assert!(queue.push(0, TouchControl::Cue(true)));
     assert!(queue.push(1, pad(7, true)));
@@ -139,10 +140,11 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
     assert!(queue.push(0, TouchControl::LibraryPlaylists));
     assert_eq!(queue.pop(), Some((0, TouchControl::LibraryOpen)));
     assert_eq!(queue.pop(), Some((0, TouchControl::LibraryPlaylists)));
-    assert!(queue.push(1, TouchControl::Memory(0)));
-    assert!(queue.push(0, TouchControl::Memory(15)));
-    assert_eq!(queue.pop(), Some((1, TouchControl::Memory(0))));
-    assert_eq!(queue.pop(), Some((0, TouchControl::Memory(15))));
+    let memory = |n, serial| TouchControl::Memory { n, serial };
+    assert!(queue.push(1, memory(0, 1)));
+    assert!(queue.push(0, memory(15, 0x1fff)));
+    assert_eq!(queue.pop(), Some((1, memory(0, 1))));
+    assert_eq!(queue.pop(), Some((0, memory(15, 0x1fff))));
     // The MEMORY list's edits ride the same bit, with their kind beside it.
     for control in [
         TouchControl::MemoryStore { shown: 0 },
@@ -195,14 +197,19 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
         assert!(queue.push(1, TouchControl::Fx(fx)));
         assert_eq!(queue.pop(), Some((1, TouchControl::Fx(fx))));
     }
-    for (pad, delete, down) in [
-        (0, false, true),
-        (0, false, false),
-        (7, true, true),
-        (7, true, false),
-        (5, true, true),
+    for (pad, delete, down, serial) in [
+        (0, false, true, 0),
+        (0, false, false, 1),
+        (7, true, true, 0x1fff),
+        (7, true, false, 4_097),
+        (5, true, true, 8_191),
     ] {
-        let control = TouchControl::HotCue { pad, delete, down };
+        let control = TouchControl::HotCue {
+            pad,
+            delete,
+            down,
+            serial,
+        };
         assert!(queue.push(0, control));
         assert_eq!(queue.pop(), Some((0, control)));
     }
