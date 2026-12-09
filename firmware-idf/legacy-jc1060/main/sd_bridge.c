@@ -64,6 +64,13 @@ static atomic_bool stop_requested;
 static esp_err_t (*host_transaction)(int, sdmmc_command_t *);
 #endif
 static uint32_t denied_commands;
+/* Each source's stick that is in its slot but could not be read: its owner waits for it
+ * to be pulled out before it reads the next one. The deck screen asks for that. */
+static atomic_bool stick_failed[MEDIA_SOURCES];
+bool ruzina_bridge_stick_failed(uint32_t source)
+{
+    return source<MEDIA_SOURCES && atomic_load_explicit(&stick_failed[source],memory_order_acquire);
+}
 #if CONFIG_RUZINA_MEDIA_USB_STICK && !CONFIG_RUZINA_DECK_ENGINE
 /* A stick put back in USB 1: its owner starts each media session after the first on the
  * client, which waits here once its last one has stopped. */
@@ -182,8 +189,10 @@ void ruzina_bridge_fs_report(uint32_t pass, uint32_t event, uint32_t value)
 
 /* Load events: 1 mounted, 2 catalog tracks, 3 playlist nodes, 4 track
  * index<<8|outcome (0 analysis, 1 none, 2 source error, 3 stale), 5 pass
- * tracks with analysis, 6 failure stage<<8|code. Rust heap is PSRAM-only. */
-#if CONFIG_RUZINA_LOAD_DISPLAY
+ * tracks with analysis, 6 failure stage<<8|code. Rust heap is PSRAM-only. The status
+ * screen (load_display.c) shows them in the load profiles; the Slint UI reads the decks
+ * and sticks from Rust instead. */
+#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
 extern void ruzina_load_display_event(uint32_t pass, uint32_t event, uint32_t value, uint32_t stack_free,
                                       uint32_t psram_free, uint32_t psram_min);
 extern void ruzina_load_display_title(uint32_t index, const uint8_t *artist, uint32_t artist_len,
@@ -217,7 +226,7 @@ void ruzina_bridge_load_report(uint32_t pass, uint32_t event, uint32_t value)
     }
 #endif
     fflush(stdout);
-#if CONFIG_RUZINA_LOAD_DISPLAY
+#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
     ruzina_load_display_event(pass,event,value,stack,free_now,free_min);
 #endif
 #if CONFIG_RUZINA_DECK_PLAY
@@ -248,7 +257,7 @@ void ruzina_bridge_load_report(uint32_t pass, uint32_t event, uint32_t value)
 void ruzina_bridge_load_title(uint32_t index, const uint8_t *artist, uint32_t artist_len,
                               const uint8_t *title, uint32_t title_len)
 {
-#if CONFIG_RUZINA_LOAD_DISPLAY
+#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
     ruzina_load_display_title(index,artist,artist_len,title,title_len);
 #else
     (void)index;(void)artist;(void)artist_len;(void)title;(void)title_len;
@@ -268,7 +277,7 @@ void ruzina_bridge_load_detail(uint32_t index, uint32_t bpm_x100, uint32_t durat
            index,bpm_x100,duration_ms,(int)key_len,(const char *)key,beats,cues,memory,peaks_len,digest,
            (unsigned)uxTaskGetStackHighWaterMark(NULL));
     fflush(stdout);
-#if CONFIG_RUZINA_LOAD_DISPLAY
+#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
     ruzina_load_display_detail(index,bpm_x100,duration_ms,key,key_len,beats,cues,memory,peaks,peaks_len);
 #endif
 }
@@ -542,7 +551,9 @@ finish:
                    esp_err_to_name(err),reads,source);
             fflush(stdout);
             if(source==MEDIA_SOURCE) LOAD_NOTE("Stick failed - pull it out");
+            atomic_store_explicit(&stick_failed[source],true,memory_order_release);
             while(ruzina_msc_present(source,stick)) vTaskDelay(pdMS_TO_TICKS(200));
+            atomic_store_explicit(&stick_failed[source],false,memory_order_release);
         }
         printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=WAITING source=%" PRIu32 "\n",
                esp_err_to_name(err),reads,source);
@@ -570,7 +581,9 @@ finish:
             printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=AFTER_REMOVAL\n",esp_err_to_name(err),reads);
             fflush(stdout);
             LOAD_NOTE("Stick failed - pull it out");
+            atomic_store_explicit(&stick_failed[source],true,memory_order_release);
             while(ruzina_msc_present(source,stick)) vTaskDelay(pdMS_TO_TICKS(200));
+            atomic_store_explicit(&stick_failed[source],false,memory_order_release);
         }
         printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=WAITING\n",esp_err_to_name(err),reads);
         fflush(stdout);

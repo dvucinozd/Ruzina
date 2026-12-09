@@ -92,7 +92,7 @@ static void midi_out_done(usb_transfer_t *transfer)
     midi_flush();
 }
 
-#if CONFIG_RUZINA_LOAD_DISPLAY
+#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
 extern void ruzina_load_display_browse(int32_t delta);
 extern void ruzina_load_display_choose(void);
 extern void ruzina_load_display_load(uint32_t deck);
@@ -104,7 +104,7 @@ extern void ruzina_load_display_load(uint32_t deck);
 void ruzina_bridge_midi_ui(uint32_t action, uint32_t deck, int32_t value)
 {
     printf("midi_ui action=%" PRIu32 " deck=%" PRIu32 " value=%" PRId32 "\n", action, deck, value);
-#if CONFIG_RUZINA_LOAD_DISPLAY
+#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
     if (action == 1) ruzina_load_display_browse(value);
     else if (action == 2) ruzina_load_display_choose();
     else if (action == 3) ruzina_load_display_load(deck);

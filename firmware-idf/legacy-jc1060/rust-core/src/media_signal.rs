@@ -77,6 +77,16 @@ pub(crate) fn present(source: usize) -> bool {
 pub(crate) fn gone(source: usize) -> bool {
     SOURCE[source].load(Ordering::SeqCst) != 0 && !present(source)
 }
+/// Stick `source` is in its slot but could not be read: its owner waits for it to be
+/// pulled out before it reads the next one (`main/sd_bridge.c`).
+#[cfg(all(feature = "idf-slint-ui", not(test)))]
+pub(crate) fn failed(source: usize) -> bool {
+    unsafe extern "C" {
+        fn ruzina_bridge_stick_failed(source: u32) -> bool;
+    }
+    // SAFETY: reads a flag; C checks the source.
+    unsafe { ruzina_bridge_stick_failed(source as u32) }
+}
 /// Every stick that was read is gone: the decks render silence.
 pub(crate) fn muted() -> bool {
     let seen = (0..SOURCES).any(|source| SOURCE[source].load(Ordering::SeqCst) != 0);

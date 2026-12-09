@@ -5,14 +5,24 @@
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "font24.h"
 
-/* Status screen for the sd-rust-load profile. The SD client, owner and touch
- * task only copy scalars and bounded bytes into `shared` under a short
- * critical section; the UI task alone draws into the scanned-out framebuffer,
- * row by row, and writes each changed row back from cache. */
+/* The panel's screen. With the Slint UI, Rust draws it (slint_ui.rs) and this file only
+ * starts its tasks. Without it, the status screen of the load profiles: the SD client,
+ * owner and touch task only copy scalars and bounded bytes into `shared` under a short
+ * critical section; the UI task alone draws into the scanned-out framebuffer, row by
+ * row, and writes each changed row back from cache. */
 esp_err_t ruzina_panel_start(void (*fill)(uint16_t *frame), uint16_t **frame_out);
 esp_err_t ruzina_touch_start(void);
+
+#define WIDTH 1024
+#define HEIGHT 600
+
+static uint16_t *frame;
+
+static void dark(uint16_t *fb) { memset(fb, 0, WIDTH * HEIGHT * 2); }
+
+#if !CONFIG_RUZINA_SLINT_UI
+#include "font24.h"
 unsigned ruzina_touch_poll(unsigned *raw_x, unsigned *raw_y, unsigned *x, unsigned *y, uint32_t *errors);
 /* Rust: asks the load task to preflight a track out of turn and report it. */
 extern void ruzina_legacy_load_select(uint32_t index);
@@ -27,8 +37,6 @@ extern void ruzina_legacy_engine_status(uint32_t *out);
 extern int32_t ruzina_legacy_engine_track(uint32_t deck);
 #endif
 
-#define WIDTH 1024
-#define HEIGHT 600
 #define COLS (WIDTH / 2 / FONT24_WIDTH)
 #define BANDS (HEIGHT / FONT24_HEIGHT)
 #define TRACK_TOP 4
@@ -67,10 +75,7 @@ typedef struct {
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static status_t shared, drawn;
-static uint16_t *frame;
 static bool ready;
-
-static void dark(uint16_t *fb) { memset(fb, 0, WIDTH * HEIGHT * 2); }
 
 static unsigned glyph(uint32_t cp)
 {
@@ -311,6 +316,7 @@ static void ui_task(void *unused)
         drawn = now;
     }
 }
+#endif
 
 #if CONFIG_RUZINA_SLINT_UI
 /* Rust (slint_ui.rs): renders into the scanned-out framebuffer; never returns. */
@@ -347,6 +353,7 @@ void ruzina_panel_flush(uint16_t *buffer, unsigned y, unsigned rows)
 }
 #endif
 
+#if !CONFIG_RUZINA_SLINT_UI
 /* Maps a press on a track row to its catalog index, or -1. */
 static int32_t hit(unsigned x, unsigned y, uint32_t tracks)
 {
@@ -425,21 +432,18 @@ void ruzina_load_display_load(uint32_t deck)
     if (index >= 0) ruzina_legacy_play_load(deck, (uint32_t)index);
 #endif
 }
+#endif
 
 esp_err_t ruzina_load_display_start(void)
 {
-    memset(shared.outcome, -1, sizeof(shared.outcome));
-    shared.selected = -1;
-    shared.deck_track[0] = shared.deck_track[1] = -1;
+#if CONFIG_RUZINA_SLINT_UI
     esp_err_t err = ruzina_panel_start(dark, &frame);
     if (err != ESP_OK) return err;
-#if CONFIG_RUZINA_SLINT_UI
     /* On the other core from USB audio, above the SD owner (3): the decoders have over a
        second of ring to cover the few milliseconds of CPU a frame takes. The lanes move in
        their own task above this one, at each refresh (display_touch.c, `lane_task`).
        Stack in internal RAM: the Slint renderer recurses per item, and the waveform
        columns live there. */
-    (void)ui_task;
     /* The Slint task reads the touch controller itself, so it starts first. */
     err = ruzina_touch_start();
     if (err != ESP_OK) printf("load_touch=INIT_FAILED error=%s\n", esp_err_to_name(err));
@@ -448,24 +452,27 @@ esp_err_t ruzina_load_display_start(void)
        (4), so neither waits for it, and below the Web Remote (2). */
     if (xTaskCreatePinnedToCore(cover_task, "cover", 12288, NULL, 1, &cover_task_handle, 1) != pdPASS)
         return ESP_ERR_NO_MEM;
+    printf("S6_LOAD_DISPLAY screen=slint\n");
 #else
+    memset(shared.outcome, -1, sizeof(shared.outcome));
+    shared.selected = -1;
+    shared.deck_track[0] = shared.deck_track[1] = -1;
+    esp_err_t err = ruzina_panel_start(dark, &frame);
+    if (err != ESP_OK) return err;
     if (xTaskCreatePinnedToCore(ui_task, "load_ui", 4096, NULL, 1, NULL, 0) != pdPASS) return ESP_ERR_NO_MEM;
-#endif
     ready = true;
     printf("S6_LOAD_DISPLAY rows=%u columns=2 font=terminus12x24 max_tracks=%u detail_bands=%u\n",
            TRACK_ROWS, MAX_TRACKS, DETAIL_BANDS);
-#if !CONFIG_RUZINA_SLINT_UI
     /* The screen still reports status when touch is absent. */
     err = ruzina_touch_start();
     if (err != ESP_OK) printf("load_touch=INIT_FAILED error=%s\n", esp_err_to_name(err));
     else if (xTaskCreatePinnedToCore(touch_task, "load_touch", 3072, NULL, 1, NULL, 0) != pdPASS)
         printf("load_touch=TASK_FAILED\n");
-#else
-    (void)touch_task;
 #endif
     return ESP_OK;
 }
 
+#if !CONFIG_RUZINA_SLINT_UI
 /* Load telemetry events (see sd_bridge.c): 1 mounted, 2 catalog, 3 playlists,
  * 4 track index<<8|outcome, 5 pass, 6 failure stage<<8|code. */
 void ruzina_load_display_event(uint32_t pass, uint32_t event, uint32_t value, uint32_t stack_free,
@@ -537,3 +544,4 @@ void ruzina_load_display_note(const char *note)
     shared.version++;
     portEXIT_CRITICAL(&lock);
 }
+#endif
