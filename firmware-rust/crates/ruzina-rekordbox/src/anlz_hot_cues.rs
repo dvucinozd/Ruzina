@@ -190,9 +190,7 @@ pub fn parse_pcpt(
         return Err(AnlzHotCueError::InvalidPcpt);
     }
 
-    if list_type == 0 {
-        return Ok(None);
-    }
+    // Only the hot cue list (1): memory cues (0) and any other list are not hot cues.
     if list_type != 1 {
         return Ok(None);
     }

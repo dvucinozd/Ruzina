@@ -483,6 +483,7 @@ impl WebBackend for Backend<'_> {
 
     /// Through the same store as the deck's Settings page; the screen's brightness and
     /// that page follow on the screen's next frame, and the save waits as theirs does.
+    /// Always true: the change is in force at once, and the save to flash follows apart.
     fn change_setting(&mut self, change: SettingChange) -> bool {
         let now_ms = (now_us() / 1_000) as u32;
         crate::deck_settings::change(now_ms, |settings| edit_setting(settings, change));
@@ -1102,6 +1103,7 @@ unsafe extern "C" {
     /// The deck's clock (main/rtc.c): true with the seconds since 1970 (UTC) once set.
     fn ruzina_rtc_clock(unix: *mut u32) -> bool;
     /// Sets the system clock and writes the RTC; false for a time outside 2000 to 2099.
+    /// The Web Remote asks for 2025 to 2099 before it gets here (ruzina-web).
     fn ruzina_rtc_set(unix: u32) -> bool;
 }
 

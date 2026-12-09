@@ -1,12 +1,13 @@
-//! Deck 1 playback from the card to the controller's headphones.
+//! The decks' rings and decoders, from the sticks to the USB audio.
 //!
-//! The SD load task is the producer: on a Load it opens the track's audio
-//! file on the exFAT volume, decodes it with the shared `ruzina-audio-runtime`
-//! `SourceDecoder` (MP3, FLAC or 16-bit WAV) and pushes PCM at the source rate
-//! into a PSRAM ring. The USB client task is the consumer: `controller_audio`
-//! pulls each packet's frames through the product's `ResamplerState` to the
-//! device rate while deck 1's Play latch is on, scaled by the Headphone Level
-//! knob. Cue returns the deck to the start of the track, paused.
+//! The load task is the producer: on a load it opens the track's audio file on
+//! its stick's exFAT volume, decodes it with the shared `ruzina-audio-runtime`
+//! `SourceDecoder` (MP3, FLAC, or 16-bit WAV and AIFF) and pushes PCM at the
+//! source rate into the deck's PSRAM ring. The USB client task is the consumer:
+//! the deck engine (`deck_mix`, `deck_engine`) pulls each packet's frames through
+//! the product's `ResamplerState` to the device rate. The `deck-play` diagnostic
+//! still has its own consumer here (`Output`, `render`): deck 1 alone to the
+//! controller's headphones, behind a Play latch and the Headphone Level knob.
 //!
 //! The ring is single-producer, single-consumer and lock-free. A new source
 //! (Load or Cue) bumps the ring's epoch and records where its frames start;

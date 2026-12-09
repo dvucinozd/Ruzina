@@ -1,4 +1,5 @@
-//! Diagnostic shared Rust partition/exFAT read path. No FatFs, writes or heap.
+//! The partition and exFAT read path. `mount_owned` mounts every stick the product reads;
+//! the rest checks the `sd-rust-exfat` diagnostic's fixture file. No FatFs, writes or heap.
 #![forbid(unsafe_code)]
 use ruzina_media_block::BlockRange;
 use ruzina_media_exfat::{ExFatAsyncVolume, parse_exfat_boot_sector};

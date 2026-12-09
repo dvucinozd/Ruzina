@@ -193,8 +193,13 @@ static bool msc_find(const usb_config_desc_t *config, uint8_t *interface, uint8_
             *in = *out = 0;
         } else if (inside && p[1] == 0x05 && p[0] >= 7 && (p[3] & 0x03) == 0x02) {
             if (p[2] & 0x80) {
-                *in = p[2];
-                *mps_in = p[4] | p[5] << 8;
+                /* Bits 10..0 are the packet size; an IN endpoint of 0 bytes is not one a
+                 * read can use (msc_bulk divides by it). */
+                const unsigned mps = (p[4] | p[5] << 8) & 0x7ffu;
+                if (mps) {
+                    *in = p[2];
+                    *mps_in = mps;
+                }
             } else {
                 *out = p[2];
             }

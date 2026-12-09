@@ -128,7 +128,7 @@ impl ReadPort for Port {
 }
 
 fn wake_client() {
-    // SAFETY: fixed client task persists for the life of this diagnostic.
+    // SAFETY: the client task (main/sd_bridge.c) is never deleted.
     unsafe { ruzina_bridge_notify_client() }
 }
 unsafe fn clone_waker(_: *const ()) -> RawWaker {
@@ -146,8 +146,8 @@ fn raw_waker() -> RawWaker {
     RawWaker::new(core::ptr::null(), &VTABLE)
 }
 
-/// Runs only on the dedicated diagnostic client task. Pending sleeps that task,
-/// not a product async executor. Task notifications persist across poll/wait.
+/// Runs only on the dedicated client task (main/sd_bridge.c). Pending sleeps that task:
+/// there is no async executor. Task notifications persist across poll/wait.
 fn block_on<F: Future>(future: F) -> F::Output {
     // SAFETY: static vtable owns no pointer/refcount and only notifies the static
     // C client task. clone/wake/drop remain valid until application reset.

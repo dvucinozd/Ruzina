@@ -399,7 +399,11 @@ static void client_task(void *unused)
 #else
         while (pending_count) {
 #endif
-            const uint8_t address = pending_addresses[--pending_count];
+            /* In the order the devices came: of two sticks the hub brings in one round (at
+             * boot), the first is USB 1 (usb_msc.inc). */
+            const uint8_t address = pending_addresses[0];
+            --pending_count;
+            for (unsigned i = 0; i < pending_count; i++) pending_addresses[i] = pending_addresses[i + 1];
 #if CONFIG_RUZINA_MEDIA_USB_STICK
             /* With the controller attached, only a stick can still bind. */
             if (device) {
