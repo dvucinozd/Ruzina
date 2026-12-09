@@ -124,7 +124,6 @@ pub(crate) fn profiles() -> impl Iterator<Item = (&'static str, u16, u16, bool, 
 /// Whether the attached controller's profile wants its USB audio as 16-bit samples where
 /// the descriptor says 24-bit (the DDJ-SB3). C binds the MIDI profile before it chooses
 /// the audio format, on the same task.
-#[cfg_attr(not(feature = "idf-controller-audio"), allow(dead_code))]
 pub(crate) fn uac_s16le() -> bool {
     let known = usize::from(KNOWN.load(Ordering::Acquire));
     known
@@ -311,36 +310,8 @@ impl State {
             return;
         };
         let Some(deck) = event.deck else { return };
-        #[cfg_attr(feature = "deck-engine", allow(unused_variables))]
-        let slot = usize::from(deck == DeckId::Two);
-        match event.control {
-            #[cfg(not(feature = "deck-engine"))]
-            SemanticControl::Play if pressed => {
-                self.playing[slot] = !self.playing[slot];
-                self.led(SemanticLedId::PLAY, Some(deck), self.playing[slot]);
-            }
-            SemanticControl::Cue => {
-                #[cfg(all(feature = "deck-play", not(feature = "deck-engine")))]
-                if pressed {
-                    self.stop(deck, slot);
-                    crate::deck_play::COMMANDS[slot].cue();
-                }
-                self.led(SemanticLedId::CUE, Some(deck), pressed);
-            }
-            #[cfg(all(feature = "deck-play", not(feature = "deck-engine")))]
-            SemanticControl::Load if pressed => self.stop(deck, slot),
-            _ => {}
-        }
-    }
-}
-
-#[cfg(all(feature = "deck-play", not(feature = "deck-engine")))]
-impl State {
-    /// Pauses a deck: its Play latch and LED go off.
-    fn stop(&mut self, deck: DeckId, slot: usize) {
-        if self.playing[slot] {
-            self.playing[slot] = false;
-            self.led(SemanticLedId::PLAY, Some(deck), false);
+        if matches!(event.control, SemanticControl::Cue) {
+            self.led(SemanticLedId::CUE, Some(deck), pressed);
         }
     }
 }
@@ -388,12 +359,8 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 /// The Play latch of decks 1 and 2 (the echo state). Same task as audio.
-#[cfg_attr(not(feature = "controller-audio"), allow(dead_code))]
 pub(crate) fn playing() -> [bool; 2] {
-    let playing = with(|state| state.playing);
-    #[cfg(all(feature = "deck-play", not(feature = "deck-engine")))]
-    crate::media_signal::playback(playing, [0; 2]);
-    playing
+    with(|state| state.playing)
 }
 
 #[cfg(feature = "deck-engine")]
@@ -464,7 +431,7 @@ pub(crate) fn now_ms() -> u32 {
         // SAFETY: IDF monotonic task-safe clock.
         (unsafe { esp_timer_get_time() } / 1_000) as u32
     }
-    #[cfg(not(all(feature = "idf-deck-engine", not(test))))]
+    #[cfg(test)]
     0
 }
 
@@ -975,8 +942,6 @@ fn split_at_sampler(payload: &[u8], flx4: bool) -> (&[u8], Option<ControlEvent>)
             }
         }
     }
-    #[cfg(not(feature = "deck-engine"))]
-    let _ = flx4;
     (payload, None)
 }
 

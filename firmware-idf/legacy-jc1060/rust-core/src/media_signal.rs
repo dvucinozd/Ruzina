@@ -29,7 +29,7 @@ pub(crate) fn pitch() -> [i16; 2] {
 }
 /// USB 1's media session starts. With the deck engine the client task starts each
 /// stick's session itself ([`activate_source`]).
-#[cfg(any(test, not(feature = "idf-deck-engine")))]
+#[cfg(test)]
 pub(crate) fn activate(lease: MediaLease) {
     activate_source(0, lease);
 }
@@ -41,7 +41,7 @@ pub(crate) fn activate_source(source: usize, lease: MediaLease) {
     ACTIVE[source].store(true, Ordering::SeqCst);
 }
 /// USB 1's media session ends.
-#[cfg(any(test, not(feature = "idf-deck-engine")))]
+#[cfg(test)]
 pub(crate) fn revoke() {
     revoke_source(0);
 }

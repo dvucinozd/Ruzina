@@ -16,8 +16,6 @@ use ruzina_media_session::{MediaHandle, MediaSourceId};
 /// 16 sectors; the diagnostics without a heap read one stack sector.
 #[cfg(feature = "media-load")]
 type Buffer = ruzina_media_io::read_ahead::Line;
-#[cfg(not(feature = "media-load"))]
-type Buffer = [u8; 512];
 /// What the filesystem reads, one sector at a time.
 #[cfg(feature = "idf-deck-play")]
 type Sector = [u8; 512];
@@ -33,8 +31,6 @@ struct State {
 /// The media sources, each with its own queue, binding and C owner task: 0 is USB 1
 /// (or the SD card), 1 is USB 2. One client task reads them all.
 pub(crate) const SOURCES: usize = 2;
-/// The source the decks and the catalog read, until each deck reads its own.
-const MEDIA: usize = 0;
 struct Shared(UnsafeCell<[Option<State>; SOURCES]>);
 // SAFETY: all accesses use the same C portMUX critical section. Only task
 // context may call these exports. The static storage outlives every request.
@@ -47,8 +43,6 @@ unsafe extern "C" {
     fn ruzina_bridge_notify_worker(source: u32);
     fn ruzina_bridge_notify_client();
     fn ruzina_bridge_wait_client();
-    fn ruzina_bridge_delay();
-    fn ruzina_bridge_report(pass: u32, event: u32, value: u32);
 }
 
 struct Guard;
@@ -195,10 +189,6 @@ pub extern "C" fn ruzina_legacy_bridge_init(source: u32, sectors: u32) -> i32 {
                 return -2;
             };
             // Engine builds start a stick's session once its catalog is read.
-            #[cfg(all(feature = "deck-play", not(feature = "idf-deck-engine")))]
-            if index == MEDIA {
-                crate::media_signal::activate(binding.lease);
-            }
             s.binding = binding;
             s.waker = None;
             return 0;
@@ -207,10 +197,6 @@ pub extern "C" fn ruzina_legacy_bridge_init(source: u32, sectors: u32) -> i32 {
         let Ok(binding) = queue.activate(source, MediaHandle::new(1).unwrap(), geometry) else {
             return -2;
         };
-        #[cfg(all(feature = "deck-play", not(feature = "idf-deck-engine")))]
-        if index == MEDIA {
-            crate::media_signal::activate(binding.lease);
-        }
         *state = Some(State {
             queue,
             binding,
@@ -369,66 +355,18 @@ pub extern "C" fn ruzina_legacy_bridge_invalidate(source: u32) -> i32 {
     i32::from(safe)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn ruzina_legacy_bridge_run() -> i32 {
-    let Some(binding) = with_state(MEDIA, |state| state.as_ref().map(|s| s.binding)) else {
-        return -1;
-    };
-    let mut client = ReadClient::new(Port(MEDIA), binding);
-    let Some(mut buffer) = sector_buffer() else {
-        return -1;
-    };
-    let mut expected = None;
-    for pass in 1..=u32::MAX {
-        let mut hash = 2166136261u32;
-        for sector in 0..8 {
-            buffer = match block_on(client.read_blocks_owned(sector, 1, buffer)) {
-                Ok(buffer) => buffer,
-                Err((_error, _returned)) => {
-                    // SAFETY: report only POD scalars, no formatting ABI.
-                    unsafe { ruzina_bridge_report(pass, 2, sector as u32) };
-                    return -2;
-                }
-            };
-            for &byte in buffer.as_ref() {
-                hash = (hash ^ u32::from(byte)).wrapping_mul(16777619);
-            }
-        }
-        if expected.is_some_and(|expected| expected != hash) {
-            unsafe { ruzina_bridge_report(pass, 3, hash) };
-            return -3;
-        }
-        expected = Some(hash);
-        // SAFETY: POD telemetry and task-only cooperative delay.
-        unsafe {
-            ruzina_bridge_report(pass, 1, hash);
-            ruzina_bridge_delay();
-        }
-    }
-    0
-}
-
 /// One sector's transport buffer.
-#[cfg(feature = "media-load")]
+#[cfg(test)]
 fn sector_buffer() -> Option<Buffer> {
     ruzina_media_io::read_ahead::Line::try_new(512)
 }
-#[cfg(not(feature = "media-load"))]
-fn sector_buffer() -> Option<Buffer> {
-    Some([0; 512])
-}
 
-/// The client as the filesystem reads it: through the read-ahead lines when
-/// there is a heap, else one sector per request.
+/// The client as the filesystem reads it, through the read-ahead lines.
 #[cfg(all(feature = "idf-exfat-fixture", feature = "media-load"))]
 fn filesystem_device(
     client: ReadClient<Port>,
 ) -> Option<ruzina_media_io::read_ahead::ReadAhead<ReadClient<Port>>> {
     ruzina_media_io::read_ahead::ReadAhead::try_new(client).ok()
-}
-#[cfg(all(feature = "idf-exfat-fixture", not(feature = "media-load")))]
-fn filesystem_device(client: ReadClient<Port>) -> Option<ReadClient<Port>> {
-    Some(client)
 }
 
 // Both sticks and both decks on the client task, with the deck engine.
@@ -471,64 +409,7 @@ mod tests;
 
 #[cfg(feature = "idf-exfat-fixture")]
 unsafe extern "C" {
-    fn ruzina_bridge_fs_report(pass: u32, event: u32, value: u32);
     fn ruzina_bridge_fixture_yield();
-}
-
-#[cfg(feature = "idf-exfat-fixture")]
-#[unsafe(no_mangle)]
-pub extern "C" fn ruzina_legacy_exfat_run() -> i32 {
-    let Some(binding) = with_state(MEDIA, |state| state.as_ref().map(|s| s.binding)) else {
-        return -1;
-    };
-    let current = || Port(MEDIA).is_current(binding);
-    let Some(mut client) = filesystem_device(ReadClient::new(Port(MEDIA), binding)) else {
-        return -7;
-    };
-    let mut volume = match block_on(crate::exfat_fixture::mount(
-        &mut client,
-        binding.lease,
-        &current,
-    )) {
-        Ok(volume) => volume,
-        Err(error) => {
-            // SAFETY: diagnostic telemetry uses three u32 POD values only.
-            unsafe {
-                ruzina_bridge_fs_report(0, 4, error as u32);
-            }
-            return -4;
-        }
-    };
-    // SAFETY: queue geometry bounds all partition LBAs to u32. No borrowed
-    // Rust object or filesystem layout is passed to the C logging function.
-    unsafe {
-        ruzina_bridge_fs_report(0, 1, volume.device().range().first_block() as u32);
-    }
-    for pass in 1..=u32::MAX {
-        unsafe {
-            ruzina_bridge_fs_report(pass, 2, crate::exfat_fixture::SIZE);
-        }
-        let result = block_on(crate::exfat_fixture::verify(&mut volume, &current, || {
-            // SAFETY: dedicated task only; deliberately yield one tick/16KiB.
-            unsafe {
-                ruzina_bridge_fixture_yield();
-            }
-        }));
-        if let Err(error) = result {
-            unsafe {
-                ruzina_bridge_fs_report(pass, 4, error as u32);
-            }
-            return -5;
-        }
-        if !current() {
-            return -6;
-        }
-        unsafe {
-            ruzina_bridge_fs_report(pass, 3, crate::exfat_fixture::SIZE);
-            ruzina_bridge_delay();
-        }
-    }
-    0
 }
 
 #[cfg(feature = "idf-media-load")]
@@ -871,20 +752,10 @@ mod hot_cue_flash {
 
 #[cfg(feature = "idf-media-load")]
 mod load_event {
-    /// Mounted; value is the partition's first LBA.
-    #[cfg(not(feature = "idf-deck-engine"))]
-    pub const MOUNTED: u32 = 1;
     /// Catalog published; value is the track count.
     pub const CATALOG: u32 = 2;
     /// Playlist nodes published with that catalog.
     pub const PLAYLISTS: u32 = 3;
-    /// One track's preflight; value is `index << 8 | outcome`. Engine builds read
-    /// each track at its load instead, so they send neither this nor `PASS`.
-    #[cfg(not(feature = "idf-deck-engine"))]
-    pub const TRACK: u32 = 4;
-    /// Pass complete; value is the number of tracks loaded with analysis.
-    #[cfg(not(feature = "idf-deck-engine"))]
-    pub const PASS: u32 = 5;
     /// Failure; value is the stage (1 mount, 2 allocation, 3 import, 4 stale).
     pub const FAILED: u32 = 6;
     /// A Hot Cue bank reached flash; value is the journal's time on it in microseconds
@@ -917,231 +788,6 @@ mod load_event {
 #[unsafe(no_mangle)]
 pub extern "C" fn ruzina_legacy_load_run() -> i32 {
     sticks::run()
-}
-
-/// Mount, import `export.pdb` and preflight every catalog track, repeatedly.
-/// Track outcomes: 0 analysis loaded, 1 no analysis, 2 source error, 3 stale.
-/// Read-only: the SD owner denies every write command.
-#[cfg(all(feature = "idf-media-load", not(feature = "idf-deck-engine")))]
-#[unsafe(no_mangle)]
-pub extern "C" fn ruzina_legacy_load_run() -> i32 {
-    #[cfg(feature = "deck-play")]
-    struct RevokeOnExit;
-    #[cfg(feature = "deck-play")]
-    impl Drop for RevokeOnExit {
-        fn drop(&mut self) {
-            crate::media_signal::revoke();
-        }
-    }
-    #[cfg(feature = "deck-play")]
-    let _revoke_on_exit = RevokeOnExit;
-    use crate::media_load::{Error, import_catalog, preflight, volume_identity};
-    use alloc::boxed::Box;
-    use ruzina_media_catalog::{CatalogLoadCandidate, CatalogPublicationId};
-    use ruzina_media_load::pdb::{PdbNameStage, VecCatalogStage};
-
-    // SAFETY: diagnostic telemetry passes three u32 POD values only.
-    let report = |pass, event, value| unsafe { ruzina_bridge_load_report(pass, event, value) };
-    let Some(binding) = with_state(MEDIA, |state| state.as_ref().map(|s| s.binding)) else {
-        return -1;
-    };
-    let current = || Port(MEDIA).is_current(binding);
-    let Some(mut client) = filesystem_device(ReadClient::new(Port(MEDIA), binding)) else {
-        report(0, load_event::FAILED, 2 << 8 | 2);
-        return -7;
-    };
-    let mut volume = match block_on(crate::exfat_fixture::mount(
-        &mut client,
-        binding.lease,
-        &current,
-    )) {
-        Ok(volume) => volume,
-        Err(error) => {
-            report(0, load_event::FAILED, 1 << 8 | error as u32);
-            return -4;
-        }
-    };
-    report(
-        0,
-        load_event::MOUNTED,
-        volume.device().range().first_block() as u32,
-    );
-    let identity = volume_identity(&volume);
-    // Capacity is reserved once, in PSRAM, before any page is read.
-    let (Ok(mut names), Ok(mut stage)) = (PdbNameStage::try_new(), VecCatalogStage::try_new())
-    else {
-        report(0, load_event::FAILED, 2 << 8);
-        return -7;
-    };
-    // With deck playback the first pass hands the task to `serve_decks`.
-    #[cfg_attr(feature = "idf-deck-play", allow(clippy::never_loop))]
-    for pass in 1..=u32::MAX {
-        stage.prepare_generation(binding.lease);
-        names.clear();
-        // The import and preflight futures hold owned read buffers across
-        // awaits (tens of KiB). They live in the PSRAM heap, as the native
-        // tasks keep theirs in static memory, not on the 48 KiB task stack.
-        let probe = match block_on(Box::pin(import_catalog(
-            &mut volume,
-            identity,
-            &current,
-            &mut names,
-            &mut stage,
-        ))) {
-            Ok(probe) => probe,
-            Err(_) => {
-                stage.invalidate(binding.lease);
-                report(pass, load_event::FAILED, 3 << 8);
-                return -8;
-            }
-        };
-        let Some(snapshot) = stage.current() else {
-            report(pass, load_event::FAILED, 3 << 8);
-            return -8;
-        };
-        let (publication, tracks) = (
-            CatalogPublicationId {
-                lease: snapshot.lease(),
-                revision: snapshot.revision(),
-            },
-            snapshot.len(),
-        );
-        report(pass, load_event::CATALOG, tracks as u32);
-        if pass == 1 {
-            for (index, track) in (0..tracks).filter_map(|i| snapshot.get(i).map(|t| (i, t))) {
-                let (artist, title) = (track.artist.as_str(), track.title.as_str());
-                // SAFETY: both slices outlive the call; C copies and keeps no pointer.
-                unsafe {
-                    ruzina_bridge_load_title(
-                        index as u32,
-                        artist.as_ptr(),
-                        artist.len() as u32,
-                        title.as_ptr(),
-                        title.len() as u32,
-                    )
-                };
-            }
-        }
-        if let Some(playlists) = probe.playlists {
-            report(pass, load_event::PLAYLISTS, playlists.nodes);
-        }
-        let published = |candidate: CatalogPublicationId| {
-            candidate == publication
-                && stage.current().is_some_and(|snapshot| {
-                    snapshot.lease() == candidate.lease && snapshot.revision() == candidate.revision
-                })
-        };
-        // One track's preflight; `detail` also reports the selected-track view.
-        // Returns the outcome, or `None` when the catalog snapshot is gone.
-        let run = |volume: &mut crate::exfat_fixture::Volume<_>,
-                   index: usize,
-                   detail: bool|
-         -> Option<u32> {
-            let track = stage
-                .current()
-                .and_then(|snapshot| snapshot.get(index).copied())?;
-            let candidate = CatalogLoadCandidate {
-                publication,
-                index: index as u16,
-                track,
-            };
-            let prepared = block_on(Box::pin(preflight(
-                volume, candidate, pass, &current, &published,
-            )));
-            if detail && prepared.is_ok() {
-                let view = prepared
-                    .as_ref()
-                    .ok()
-                    .and_then(|p| p.publication.as_ref())
-                    .map(|publication| publication.view());
-                let mut peaks = [0u8; DETAIL_PEAKS];
-                let (mut beats, mut cues, mut memory, mut columns) = (0, 0, 0, 0);
-                if let Some(view) = &view {
-                    beats = view.beat_grid().map_or(0, |grid| grid.beats().len());
-                    (cues, memory) = (view.cues().len(), view.memory_cues().len());
-                    for (peak, column) in peaks.iter_mut().zip(view.preview()) {
-                        *peak = (column.peak >> 8) as u8;
-                        columns += 1;
-                    }
-                }
-                let key = track.key.as_str();
-                // SAFETY: `key` and `peaks` outlive the call; C copies and
-                // keeps no pointer. All other arguments are scalars.
-                unsafe {
-                    ruzina_bridge_load_detail(
-                        index as u32,
-                        track.bpm_x100,
-                        track.duration_ms,
-                        key.as_ptr(),
-                        key.len() as u32,
-                        beats as u32,
-                        cues as u32,
-                        memory as u32,
-                        peaks.as_ptr(),
-                        columns,
-                    )
-                };
-            }
-            Some(match prepared {
-                Ok(prepared) if prepared.publication.is_some() => 0,
-                Ok(_) => 1,
-                Err(Error::Source) => 2,
-                Err(Error::Stale) => 3,
-            })
-        };
-        let mut loaded = 0u32;
-        for index in 0..tracks {
-            use core::sync::atomic::Ordering;
-            // A selection is served out of turn, before the next track.
-            if LOAD_DETAIL_OWED.swap(false, Ordering::Acquire) {
-                let selected = LOAD_SELECTED.load(Ordering::Relaxed) as usize;
-                if selected < tracks && run(&mut volume, selected, true) == Some(3) {
-                    report(pass, load_event::TRACK, (selected as u32) << 8 | 3);
-                    report(pass, load_event::FAILED, 4 << 8);
-                    return -6;
-                }
-            }
-            let Some(outcome) = run(&mut volume, index, false) else {
-                report(pass, load_event::FAILED, 4 << 8);
-                return -6;
-            };
-            loaded += u32::from(outcome == 0);
-            if pass == 1 || outcome == 3 {
-                report(pass, load_event::TRACK, (index as u32) << 8 | outcome);
-            }
-            if outcome == 3 {
-                report(pass, load_event::FAILED, 4 << 8);
-                return -6;
-            }
-            // SAFETY: dedicated task only; yield one tick between tracks.
-            unsafe { ruzina_bridge_fixture_yield() };
-        }
-        report(pass, load_event::PASS, loaded);
-        if !current() {
-            return -6;
-        }
-        // With deck playback the first pass is the only one: the task then
-        // serves selections and decodes deck 1 instead of re-reading the card.
-        #[cfg(feature = "idf-deck-play")]
-        return serve_decks(
-            (pass, tracks),
-            &mut volume,
-            &current,
-            |volume, index| run(volume, index, true),
-            |index| {
-                stage
-                    .current()
-                    .and_then(|snapshot| snapshot.get(index as usize).map(|t| t.audio_path))
-                    .map(CatalogPath)
-            },
-        );
-        // SAFETY: task-only cooperative delay between passes.
-        #[cfg(not(feature = "idf-deck-play"))]
-        unsafe {
-            ruzina_bridge_delay()
-        };
-    }
-    0
 }
 
 /// A track's cover file for the deck screen: Rekordbox's larger copy (`a1_m.jpg`) when
@@ -1345,126 +991,4 @@ mod play_event {
     pub const SEEKED: u32 = 11;
     /// The MP3 frame walk finished; value is `deck << 24 | ms since load`.
     pub const INDEXED: u32 = 16;
-}
-
-/// After the first pass: serve detail selections and the deck producers
-/// until the lease ends. Deck 1's producer exists from the start; deck 2's
-/// (with `deck-mix`) is allocated at its first Load. Returns only on a lost
-/// lease or allocation failure. Engine builds serve the decks from
-/// [`sticks::run`] instead.
-#[cfg(all(feature = "idf-deck-play", not(feature = "idf-deck-engine")))]
-fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<str>>(
-    (pass, tracks): (u32, usize),
-    volume: &mut crate::exfat_fixture::Volume<D>,
-    current: &C,
-    detail: impl Fn(&mut crate::exfat_fixture::Volume<D>, usize) -> Option<u32>,
-    path: impl Fn(u32) -> Option<P>,
-) -> i32 {
-    use crate::deck_play::{COMMANDS, DECKS, Event, Producer, RINGS, SourceFiles, attach_ring};
-    use core::sync::atomic::Ordering;
-    // SAFETY: diagnostic telemetry passes three u32 POD values only.
-    let report = |event, value| unsafe { ruzina_bridge_load_report(pass, event, value) };
-    if !attach_ring(0) {
-        report(load_event::FAILED, 2 << 8 | 1);
-        return -7;
-    }
-    let mut producers: [Option<Producer<_>>; 2] = [Some(Producer::new()), None];
-    let mut deck_two_first = false;
-    let mut detail_deferred = false;
-    let mut last_turn_us = 0u64;
-    let mut maximum_gap_us = 0u64;
-    let mut turns = 0u32;
-    loop {
-        let now = VolumeFiles {
-            volume: &mut *volume,
-            current,
-        }
-        .now_us();
-        if last_turn_us != 0 {
-            maximum_gap_us = maximum_gap_us.max(now.saturating_sub(last_turn_us));
-        }
-        last_turn_us = now;
-        turns = turns.wrapping_add(1);
-        let playing = crate::media_signal::playing();
-        if playing.into_iter().any(|p| p) && LOAD_DETAIL_OWED.load(Ordering::Acquire) {
-            if !detail_deferred {
-                report(12, 0);
-                detail_deferred = true;
-            }
-        } else if LOAD_DETAIL_OWED.swap(false, Ordering::Acquire) {
-            detail_deferred = false;
-            let selected = LOAD_SELECTED.load(Ordering::Relaxed) as usize;
-            if selected < tracks && detail(volume, selected) == Some(3) {
-                report(load_event::FAILED, 4 << 8);
-                return -6;
-            }
-        }
-        let mut busy = false;
-        // One poll per deck per turn, starting with the other deck each
-        // turn, so neither ring waits behind the other's reads.
-        let order = crate::producer_schedule::order(
-            [&RINGS[0], &RINGS[1]],
-            playing,
-            crate::media_signal::pitch(),
-            deck_two_first,
-        );
-        for deck in order.into_iter().filter(|&deck| deck < DECKS) {
-            if producers[deck].is_none() && COMMANDS[deck].pending_load() {
-                if !attach_ring(deck) {
-                    report(load_event::FAILED, 2 << 8 | 1);
-                    return -7;
-                }
-                producers[deck] = Some(Producer::new());
-            }
-            let Some(producer) = producers[deck].as_mut() else {
-                continue;
-            };
-            // A decode turn keeps out of a USB audio fill, as the screen does.
-            #[cfg(feature = "idf-deck-mix")]
-            decoder_gap::wait(&RINGS[deck]);
-            let mut files = VolumeFiles {
-                volume: &mut *volume,
-                current,
-            };
-            let (worked, event) = producer.poll(&mut files, &RINGS[deck], &COMMANDS[deck], &path);
-            busy |= worked;
-            let tag = (deck as u32) << 24;
-            match event {
-                Some(Event::Ready { index, codec, rate }) => {
-                    report(play_event::READY, tag | index << 8 | codec);
-                    report(play_event::RATE, tag | rate);
-                }
-                Some(Event::Failed { index, stage }) => {
-                    report(play_event::FAILED, tag | index << 8 | stage)
-                }
-                Some(Event::Seeked {
-                    position_ms, ok, ..
-                }) => report(
-                    play_event::SEEKED,
-                    tag | u32::from(!ok) << 23 | position_ms.min(0x7f_ffff),
-                ),
-                Some(Event::Ended { index, faulted }) => {
-                    report(play_event::ENDED, tag | index << 8 | u32::from(faulted))
-                }
-                Some(Event::Indexed { elapsed_ms, .. }) => {
-                    report(play_event::INDEXED, tag | elapsed_ms.min(0xff_ffff))
-                }
-                None => {}
-            }
-        }
-        deck_two_first = !deck_two_first;
-        if turns.is_multiple_of(1024) {
-            // The longest stop of these 1,024 turns: one at boot does not hide the rest.
-            report(13, maximum_gap_us.min(u64::from(u32::MAX)) as u32);
-            maximum_gap_us = 0;
-        }
-        if !current() {
-            report(load_event::FAILED, 4 << 8);
-            return -6;
-        }
-        if !busy {
-            // SAFETY: dedicated task only; one tick while the rings are full.
-            unsafe { ruzina_bridge_fixture_yield() };
-        }
-    }
 }

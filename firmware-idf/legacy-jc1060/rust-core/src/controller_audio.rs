@@ -651,20 +651,6 @@ pub unsafe extern "C" fn ruzina_legacy_uac_fill(
         )
     };
     let [left, right] = crate::controller_midi::playing();
-    #[cfg(not(feature = "deck-play"))]
-    return with(|state| fill(state, out, sizes, left, right));
-    #[cfg(all(feature = "deck-play", not(feature = "deck-mix")))]
-    {
-        let _ = right;
-        let gain = crate::deck_play::headphone_gain_q15(crate::controller_midi::headphone_level());
-        with(|state| {
-            let rate = state.stream.map_or(0, |stream| stream.rate);
-            fill_from(state, out, sizes, |_, _, pcm| {
-                crate::deck_play::render(pcm, rate, left, gain);
-                left
-            })
-        })
-    }
     #[cfg(feature = "deck-mix")]
     with(|state| {
         let rate = state.selected.map_or(0, |chosen| chosen.rate);

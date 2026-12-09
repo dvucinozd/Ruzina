@@ -394,60 +394,6 @@ fn unusable_tracks_fail_by_stage_and_silence_the_deck() {
 }
 
 #[test]
-fn output_resamples_while_playing_and_counts_only_real_underruns() {
-    let (ring, commands) = (ring(), Commands::new());
-    let mut files = Memory::new(&[VBR_44K]);
-    let mut producer = Producer::new();
-    let mut output = Output::new();
-    let mut packet = [PcmFrame { left: 1, right: 1 }; 48];
-    output.render(ring, &mut packet, 48_000, true, 1 << 15);
-    assert!(packet.iter().all(|f| *f == PcmFrame::default()));
-    commands.load(0);
-    run(&mut producer, &mut files, ring, &commands);
-    // Paused: silence, nothing consumed.
-    output.render(ring, &mut packet, 48_000, false, 1 << 15);
-    assert!(packet.iter().all(|f| *f == PcmFrame::default()));
-    assert_eq!(output.reader.buffered(ring), 12_000);
-    // 0.2 s at 48 kHz takes 0.2 s of the 44.1 kHz source.
-    for _ in 0..200 {
-        output.render(ring, &mut packet, 48_000, true, 1 << 15);
-    }
-    let consumed = 12_000 - output.reader.buffered(ring);
-    assert!((i64::from(consumed) - 8_820).abs() <= 2, "{consumed}");
-    assert_eq!(output.underruns, 0);
-    assert_eq!(output.played, 200 * 48);
-    // Running out at the end of the track is not an underrun.
-    for _ in 0..400 {
-        output.render(ring, &mut packet, 48_000, true, 1 << 15);
-    }
-    assert_eq!(output.underruns, 0);
-    assert!(packet.iter().all(|f| *f == PcmFrame::default()));
-    // A track that cannot keep up is.
-    let mut files = Memory::new(&[LONG_ID3]);
-    let mut producer = Producer::new();
-    commands.load(0);
-    producer.poll(&mut files, ring, &commands, path);
-    while producer.priming() {
-        producer.poll(&mut files, ring, &commands, path);
-    }
-    for _ in 0..400 {
-        output.render(ring, &mut packet, 48_000, true, 1 << 15);
-    }
-    assert!(output.underruns > 0);
-}
-
-#[test]
-fn output_gain_follows_the_headphone_level() {
-    assert_eq!(headphone_gain_q15(Some((0x3fff, 0x3fff))), 8192);
-    assert_eq!(headphone_gain_q15(Some((0, 0x3fff))), 0);
-    assert_eq!(headphone_gain_q15(None), 512);
-    assert_eq!(headphone_gain_q15(Some((5, 0))), 512);
-    assert_eq!(scale(i16::MAX, 8192), i16::MAX / 4);
-    assert_eq!(scale(i16::MIN, 8192), i16::MIN / 4);
-    assert_eq!(scale(-1000, 1 << 15), -1000);
-}
-
-#[test]
 fn a_seek_reopens_the_track_at_its_position() {
     let (ring, commands) = (ring(), Commands::new());
     let mut files = Memory::new(&[WAV, LONG_ID3]);
