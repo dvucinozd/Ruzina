@@ -113,8 +113,8 @@ impl CueSave {
 
 /// The next bank for the flash journal, for the SD owner.
 pub(crate) static HOT_CUE_SAVES: Slot<CueSave> = Slot::new();
-/// The SD owner's word on the banks it finished with: their count times two, plus 1 when
-/// the last one reached flash. The engine keeps a bank until flash holds it.
+/// The SD owner's word on the banks it finished with: their count times four, plus the
+/// last one's [`SaveOutcome`]. The engine keeps a bank until flash holds it.
 static HOT_CUE_SAVES_DONE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 /// Whether the SD owner's flash journal takes banks: cleared when it fails, set again
 /// when the next media session opens it. The engine offers none while it is down.
@@ -169,17 +169,35 @@ pub(crate) fn reset_transport() {
     TRANSPORT.store(0, Ordering::Release);
 }
 
-/// The SD owner is done with the bank it took: `saved` once flash holds it.
-pub(crate) fn hot_cue_save_done(saved: bool) {
+/// What became of a bank the SD owner took.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SaveOutcome {
+    /// The flash failed: the journal is down, and the bank waits for it to open again.
+    Failed = 0,
+    /// Flash holds the bank.
+    Saved = 1,
+    /// The journal works but cannot keep this bank: its bucket is full or unreadable, or
+    /// another track holds its key. Offering it again changes nothing; the next bank
+    /// goes on.
+    Refused = 2,
+}
+
+/// The SD owner is done with the bank it took.
+pub(crate) fn hot_cue_save_done(outcome: SaveOutcome) {
     let _ = HOT_CUE_SAVES_DONE.fetch_update(Ordering::Release, Ordering::Relaxed, |word| {
-        Some((word & !1).wrapping_add(2) | u32::from(saved))
+        Some((word & !3).wrapping_add(4) | outcome as u32)
     });
 }
 
-/// How many banks the SD owner finished with, and whether flash holds the last one.
-pub(crate) fn hot_cue_saves_done() -> (u32, bool) {
+/// How many banks the SD owner finished with, and what became of the last one.
+pub(crate) fn hot_cue_saves_done() -> (u32, SaveOutcome) {
     let word = HOT_CUE_SAVES_DONE.load(Ordering::Acquire);
-    (word >> 1, word & 1 == 1)
+    let outcome = match word & 3 {
+        1 => SaveOutcome::Saved,
+        2 => SaveOutcome::Refused,
+        _ => SaveOutcome::Failed,
+    };
+    (word >> 2, outcome)
 }
 pub(crate) static GATES: [DeckLoadGate; 2] = [DeckLoadGate::new(), DeckLoadGate::new()];
 pub(crate) static LOAD_REQUESTS: [Slot<LoadRequest>; 2] = [Slot::new(), Slot::new()];

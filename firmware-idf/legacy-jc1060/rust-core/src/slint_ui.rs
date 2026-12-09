@@ -530,6 +530,10 @@ fn hot_cue_state() -> alloc::string::String {
         (false, 0) => alloc::string::String::from("flash failed"),
         (false, n) => alloc::format!("flash failed: {n} in memory"),
     };
+    let refused = deck_view::HOT_CUES_REFUSED.load(Relaxed);
+    if refused > 0 {
+        text.push_str(&alloc::format!(", {refused} refused"));
+    }
     if lost > 0 {
         text.push_str(&alloc::format!(", {lost} lost"));
     }

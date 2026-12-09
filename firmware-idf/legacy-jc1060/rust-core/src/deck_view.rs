@@ -1444,6 +1444,9 @@ pub(crate) fn publish_stats(stats: [u32; 8]) {
 pub(crate) static HOT_CUES_UNSAVED: AtomicU32 = AtomicU32::new(0);
 /// Tracks whose new Hot Cues the engine dropped unsaved since the start, its queue full.
 pub(crate) static HOT_CUES_LOST: AtomicU32 = AtomicU32::new(0);
+/// Tracks whose newest Hot Cues or memory cues the flash journal refused (its bucket full
+/// or unreadable): kept in memory for this session only.
+pub(crate) static HOT_CUES_REFUSED: AtomicU32 = AtomicU32::new(0);
 
 /// Whether the Library page is open.
 pub(crate) fn library_open() -> bool {

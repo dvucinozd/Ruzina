@@ -130,6 +130,8 @@ const SEEK_CUSHION_MAX_BLOCKS: u16 = blocks_in_ms(1000);
 
 /// Tracks whose new Hot Cues can wait for flash at once.
 const HOT_CUE_SAVES_QUEUED: usize = 16;
+/// Banks the journal refused that the engine still keeps for reloads, newest last.
+const HOT_CUES_REFUSED_KEPT: usize = 4;
 
 /// Shift + BEAT SYNC held this long, in rendered frames (one second), turns Master
 /// Tempo over instead of stepping the tempo range.
@@ -220,6 +222,10 @@ pub(crate) struct Engine {
     /// The bank offered to the flash owner until it reports the save done, and
     /// the owner's count of finished saves at that moment.
     hot_cue_in_flight: Option<(CueSave, u32)>,
+    /// Banks the journal refused (`SaveOutcome::Refused`), oldest first: not offered
+    /// again, as flash would refuse them again, but a reload in this session still finds
+    /// them. A newer bank of the same track and kind takes over from one.
+    hot_cues_refused: [Option<CueSave>; HOT_CUES_REFUSED_KEPT],
     /// Banks dropped unsaved, the queue full.
     hot_cues_lost: u32,
     #[cfg(feature = "soak-autoplay")]
@@ -271,6 +277,7 @@ impl Engine {
             memory_rev: [0; 2],
             hot_cue_saves: [None; HOT_CUE_SAVES_QUEUED],
             hot_cue_in_flight: None,
+            hot_cues_refused: [None; HOT_CUES_REFUSED_KEPT],
             hot_cues_lost: 0,
             #[cfg(feature = "soak-autoplay")]
             auto: crate::soak_autoplay::AutoPlay::new(),
@@ -1139,6 +1146,9 @@ impl Engine {
     /// bank of its kind, or joins the queue, dropping the oldest (and counting it
     /// lost) when the queue is full.
     fn queue_hot_cues(&mut self, bank: CueSave) {
+        // A refused bank of the same kind and track is old word now; this one goes to
+        // flash in its place.
+        self.drop_refused(&bank);
         let queue = &mut self.hot_cue_saves;
         if let Some(waiting) = queue
             .iter_mut()
@@ -1177,22 +1187,66 @@ impl Engine {
         queue[0] = Some(bank);
     }
 
+    /// Keeps a bank the journal refused, for reloads: not offered again. A newer bank of
+    /// its track already waiting makes it old word; with no room the oldest goes, lost.
+    fn refuse_hot_cues(&mut self, bank: CueSave) {
+        if self
+            .hot_cue_saves
+            .iter()
+            .flatten()
+            .any(|waiting| bank.replaced_by(waiting))
+        {
+            return;
+        }
+        // The newest refusal goes last, so the oldest is the first to go.
+        self.drop_refused(&bank);
+        let refused = &mut self.hot_cues_refused;
+        if refused.iter().all(Option::is_some) {
+            refused.copy_within(1.., 0);
+            refused[HOT_CUES_REFUSED_KEPT - 1] = None;
+            self.hot_cues_lost = self.hot_cues_lost.saturating_add(1);
+        }
+        if let Some(free) = refused.iter_mut().find(|slot| slot.is_none()) {
+            *free = Some(bank);
+        }
+    }
+
+    /// Drops the refused banks `bank` replaces, the others keeping their order with the
+    /// free places after them.
+    fn drop_refused(&mut self, bank: &CueSave) {
+        let mut kept = 0;
+        for i in 0..HOT_CUES_REFUSED_KEPT {
+            if let Some(refused) = self.hot_cues_refused[i]
+                && !refused.replaced_by(bank)
+            {
+                self.hot_cues_refused[kept] = Some(refused);
+                kept += 1;
+            }
+        }
+        self.hot_cues_refused[kept..].fill(None);
+    }
+
     /// Offers the oldest waiting bank to the SD owner, outside the audio fill.
     /// A bank stays the engine's until the owner reports flash holds it: one
     /// it could not save goes back to the queue, and none is offered while
-    /// the owner's journal is down, so a reload in this session still gets it.
+    /// the owner's journal is down, so a reload in this session still gets it. One the
+    /// journal refused is kept aside, and the queue goes on.
     pub(crate) fn flush_hot_cues(&mut self) {
-        use crate::deck_transport::{HOT_CUE_SAVES, HOT_CUE_STORE_UP, hot_cue_saves_done};
+        use crate::deck_transport::{
+            HOT_CUE_SAVES, HOT_CUE_STORE_UP, SaveOutcome, hot_cue_saves_done,
+        };
         use core::sync::atomic::Ordering;
-        let (done, saved) = hot_cue_saves_done();
+        let (done, outcome) = hot_cue_saves_done();
         let mut offer = true;
         if let Some((bank, offered_at)) = self.hot_cue_in_flight {
             if offered_at == done {
                 offer = false;
             } else {
                 self.hot_cue_in_flight = None;
-                if !saved {
-                    self.requeue_hot_cues(bank);
+                match outcome {
+                    SaveOutcome::Saved => {}
+                    SaveOutcome::Failed => self.requeue_hot_cues(bank),
+                    SaveOutcome::Refused => self.refuse_hot_cues(bank),
                 }
             }
         }
@@ -1208,17 +1262,21 @@ impl Engine {
         let unsaved = self.hot_cue_saves.iter().flatten().count()
             + usize::from(self.hot_cue_in_flight.is_some());
         crate::deck_view::HOT_CUES_UNSAVED.store(unsaved as u32, Ordering::Relaxed);
+        let refused = self.hot_cues_refused.iter().flatten().count();
+        crate::deck_view::HOT_CUES_REFUSED.store(refused as u32, Ordering::Relaxed);
         crate::deck_view::HOT_CUES_LOST.store(self.hot_cues_lost, Ordering::Relaxed);
     }
 
     /// The banks flash may not hold yet: the queue, then the one in flight, which is
-    /// older than a bank of its own kind and track in the queue. By reference: a load
-    /// looks through them inside the audio fill, whose stack is small.
+    /// older than a bank of its own kind and track in the queue, then the refused ones,
+    /// newest first, which are older still. By reference: a load looks through them
+    /// inside the audio fill, whose stack is small.
     fn unsaved(&self) -> impl Iterator<Item = &CueSave> {
         self.hot_cue_saves
             .iter()
             .flatten()
             .chain(self.hot_cue_in_flight.as_ref().map(|(bank, _)| bank))
+            .chain(self.hot_cues_refused.iter().rev().flatten())
     }
 
     /// The newest bank of `id` that flash may not hold yet.
