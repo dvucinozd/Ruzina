@@ -591,22 +591,26 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   branch `ogranak/cue-journal`, findings 4 and 9 of the review of main `2993aac`. A full
   or unreadable bucket refuses its one bank, kept in RAM for reloads; the journal stays
   open for the rest, and a track's Hot Cues and memory cues are read apart. Event 17 times
-  the journal alone. Host-tested; not yet on the board.
+  the journal alone. On s291 (all of main `f823260`) six banks reached flash: "sve radi",
+  0/0 underruns.
 - **AIFF and EXTENSIBLE (2026-12-09):** [padding, chunk order, the whole GUID](reviews/2026-12-09-pcm-formats.md),
   branch `ogranak/pcm-formats`, findings 5–7 of the review of main `2993aac`. AIFF
   sound stops at the frames `COMM` declares, `SSND` may come before `COMM`, and
-  WAVE_FORMAT_EXTENSIBLE needs PCM's or float's whole GUID. Host-tested; not yet on the
-  board.
+  WAVE_FORMAT_EXTENSIBLE needs PCM's or float's whole GUID. On s291 the owner played the
+  AIFF and WAV test tracks to their end: "sve radi". The cases themselves are host-tested
+  only.
 - **Cue durability (2026-12-09):** [cues flash could not read are never overwritten](reviews/2026-12-09-cue-durability.md),
   branch `ogranak/cue-durability`, findings 1 and 2 of the review of main `f68993c`. A
   kind of a track's cues that flash could not read at its load is unknown, not none:
   its edits stay on the decks and Settings counts them "not saved". A track loaded on
-  both decks takes the other deck's cues. Host-tested; not yet on the board.
+  both decks takes the other deck's cues. On s291 the owner set and stored cues on both
+  decks and reloaded: "sve radi". A flash read error has not been seen on the board.
 - **View identity (2026-12-09):** [taps on the screen name their track](reviews/2026-12-09-view-identity.md),
   branch `ogranak/view-identity`, findings 3–5 of the review of main `f68993c`. A new
   track's view clears the memory list key until its list comes; Hot Cue and memory cue
   taps carry the shown track's serial; SYNC and Quantize take only this load's grid;
-  load and seek results go before a cover read. Host-tested; not yet on the board.
+  load and seek results go before a cover read. On s291 the owner tapped cues right after
+  a new load: "sve radi". The load time was not measured.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
