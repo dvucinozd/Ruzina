@@ -28,17 +28,9 @@ jobs:
         run: |
           manifest=firmware-idf/legacy-jc1060/rust-core/Cargo.toml
           cargo +1.95.0 fmt --manifest-path "$manifest" -- --check
-          cargo +1.95.0 test --locked --manifest-path "$manifest" --features idf-media-load
-          cargo +1.95.0 clippy --locked --manifest-path "$manifest" --features idf-media-load --tests -- -D warnings
-          cargo +1.95.0 test --locked --manifest-path "$manifest" --features idf-controller-audio
-          cargo +1.95.0 clippy --locked --manifest-path "$manifest" --features idf-controller-audio --tests -- -D warnings
-          cargo +1.95.0 test --locked --manifest-path "$manifest" --features idf-deck-play
-          cargo +1.95.0 clippy --locked --manifest-path "$manifest" --features idf-deck-play --tests -- -D warnings
-          cargo +1.95.0 test --locked --manifest-path "$manifest" --features idf-deck-mix
-          cargo +1.95.0 clippy --locked --manifest-path "$manifest" --features idf-deck-mix --tests -- -D warnings
           # The 44.1 kHz board check (build_legacy.py --uac-44k1).
-          cargo +1.95.0 test --locked --manifest-path "$manifest" --features "idf-deck-mix uac-44k1"
-          cargo +1.95.0 clippy --locked --manifest-path "$manifest" --features "idf-deck-mix uac-44k1" --tests -- -D warnings
+          cargo +1.95.0 test --locked --manifest-path "$manifest" --features "idf-deck-engine uac-44k1"
+          cargo +1.95.0 clippy --locked --manifest-path "$manifest" --features "idf-deck-engine uac-44k1" --tests -- -D warnings
           cargo +1.95.0 test --locked --manifest-path "$manifest" --features idf-deck-engine
           cargo +1.95.0 clippy --locked --manifest-path "$manifest" --features idf-deck-engine --tests -- -D warnings
           cargo +1.95.0 test --locked --manifest-path "$manifest" --features idf-uac-profile
@@ -55,7 +47,7 @@ jobs:
           # The image the board plays: the deck screen, Wi-Fi and the Web Remote, no soak DJ.
           cargo +1.95.0 test --locked --manifest-path "$manifest" --features idf-web-remote
           cargo +1.95.0 clippy --locked --manifest-path "$manifest" --features idf-web-remote --tests -- -D warnings
-          for features in idf-exfat-fixture idf-media-load idf-controller-midi "idf-media-load idf-controller-midi" "idf-media-load idf-controller-audio" idf-deck-play idf-deck-mix idf-deck-engine idf-uac-profile idf-producer-profile idf-soak-autoplay "idf-soak-autoplay idf-slint-ui" "idf-soak-autoplay idf-slint-ui idf-web-remote" idf-web-remote "idf-uac-profile idf-soak-autoplay idf-slint-ui" "idf-uac-profile idf-soak-autoplay idf-slint-ui idf-web-remote"; do
+          for features in idf-deck-engine idf-uac-profile idf-producer-profile idf-soak-autoplay "idf-soak-autoplay idf-slint-ui" "idf-soak-autoplay idf-slint-ui idf-web-remote" idf-web-remote "idf-uac-profile idf-soak-autoplay idf-slint-ui" "idf-uac-profile idf-soak-autoplay idf-slint-ui idf-web-remote"; do
             cargo +1.95.0 clippy --locked --release --manifest-path "$manifest" --features "$features" --target riscv32imafc-unknown-none-elf -- -D warnings
             cargo +1.95.0 build --locked --release --manifest-path "$manifest" --features "$features" --target riscv32imafc-unknown-none-elf
           done
@@ -70,7 +62,8 @@ jobs:
       # One variant's infrastructure failure must not cancel the others.
       fail-fast: false
       matrix:
-        variant: [pure-ram, flash-build-only, memory-task, display-touch, sd-readonly, sd-file-readonly, sd-rust-bridge, sd-rust-exfat, sd-rust-load, sd-rust-load-display, usb-host, usb-midi, deck-ui, deck-audio, deck-play, deck-mix, deck-engine]
+        # The bring-up variants (pure-ram ... deck-mix) live on in the tag bringup-archive.
+        variant: [deck-engine]
         profile: [false]
         producer_profile: [false]
         slint: [false]

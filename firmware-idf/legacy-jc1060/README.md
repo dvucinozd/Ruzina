@@ -12,7 +12,7 @@ handling; only READY permits interface startup and prefill. Resource readiness
 does not grant a media lease. Published rings remain alive. When this was written a
 failure or removal was terminal until reboot; since #170 (2026-11-25) a stick pulled out
 and put back is read again with no restart, and since #206 to #213 there are two sticks
-([two sticks](../../docs/reviews/2026-12-06-two-sticks.md)). Lower diagnostic profiles retain their previous startup.
+([two sticks](../../docs/reviews/2026-12-06-two-sticks.md)).
 See the [implementation record](../../docs/reviews/2026-11-02-resource-readiness.md)
 for verification and open physical gates. That record is from 2026-11-02, when s07 was
 the accepted image. Which image the board keeps now, and the last one measured, is on the
@@ -67,17 +67,17 @@ cargo run --example render_screens --features "idf-soak-autoplay idf-slint-ui" -
 
 | Flag | What it does | Requires |
 |---|---|---|
-| `--variant deck-engine` | The product deck engine in charge of transport, with the mix | — |
-| `--slint-ui` | The Slint deck screen with the live decks; also builds in the deck's Wi-Fi and Web Remote (ESP32-C6 over ESP-Hosted) | `deck-engine`, no `--producer-profile` |
+| `--variant deck-engine` | The deck engine, the one build (the default) | — |
+| `--slint-ui` | The Slint deck screen with the live decks; also builds in the deck's Wi-Fi and Web Remote (ESP32-C6 over ESP-Hosted) | No `--producer-profile` |
 | `--no-wifi` | Leaves the Wi-Fi and Web Remote out of the screen image | Only matters with `--slint-ui` |
 | `--version NAME` | The image's version in its app description (for example `s211`), shown on the Web Remote and named by a firmware bundle | — |
-| `--usb-stick` | Media from up to two exFAT sticks (USB 1 and USB 2) behind a hub on the HS port; no SD card | `deck-engine` |
+| `--usb-stick` | Media from up to two exFAT sticks (USB 1 and USB 2) behind a hub on the HS port; no SD card | — |
 | `--fill-iram` | The USB audio fill code in internal RAM | — |
-| `--soak-autoplay` | The soak DJ: both decks keep loading and playing, with a gesture every few seconds; a deck the operator paused stays paused, and the controller keeps working | `deck-engine`, no `--producer-profile` |
-| `--uac-profile` | The fill profiler: `uac_profile` records and the overlap counts | `deck-engine` |
+| `--soak-autoplay` | The soak DJ: both decks keep loading and playing, with a gesture every few seconds; a deck the operator paused stays paused, and the controller keeps working | No `--producer-profile` |
+| `--uac-profile` | The fill profiler: `uac_profile` records and the overlap counts | — |
 | `--screen-still` | The screen stands still every other 30 s, to compare fills with and without it | `--uac-profile` and `--slint-ui` |
 | `--fill-gap-cycle` | The screen stops waiting for gaps between fills every other 30 s, to compare fills with and without the wait | `--uac-profile` and `--slint-ui`, no `--screen-still` |
-| `--uac-44k1` | A board check: the controller streams at 44.1 kHz where it can, through the 48 → 44.1 kHz conversion (s236d) | `deck-engine`, no `--producer-profile` |
+| `--uac-44k1` | A board check: the controller streams at 44.1 kHz where it can, through the 48 → 44.1 kHz conversion (s236d) | No `--producer-profile` |
 | `--usb-debug` | The USB host's hub, port and enumeration logs at debug level | — |
 | `--contention-bench` | A boot bench: the fill timed while the other core repeats one kind of the screen's memory work. Never in a play image: on s165 it left artefacts at the screen's edges | `--uac-profile` and `--slint-ui` |
 
@@ -93,55 +93,36 @@ cargo run --example render_screens --features "idf-soak-autoplay idf-slint-ui" -
 
 ## Reproducible offline tools
 
-S5 adds an independent `--variant memory-task` profile, selected by
-`sdkconfig.memory.defaults`. Scalar/pure-RAM profiles continue to reject PSRAM.
-Memory/task selects legacy 360 MHz, HEX PSRAM 80 MHz with capability allocation,
-no XiP/rodata relocation, an exclusive 64 KiB scratch region, internal comparison
-buffer, allocation-failure/heap guards, and same-core then dual-core FP workers.
-The optional Rust `memory-task` feature links the existing audio EQ crate.
-The FP hold loop keeps ft0/fa1 live, atomically publishes an active flag after
-FP initialization, and executes four million exact f32 increments without
-voluntary yields. Another same-core task must observe that flag before using
-the FPU; zero mismatches and nonzero such observations are required.
-The bounded C-owned stereo EQ buffers use a documented pointer/length ABI.
-The 256-frame 44.1 kHz block benchmark includes EQ initialization and processing;
-its preset deadline is 5804 us, with no audio/DMA qualification implied.
-
-For an upgrade from the S4 baseline, `prepare_flash_plan.py` accepts
-`--predecessor-plan /absolute/s04-plan/plan.json`. It verifies the predecessor
-payload hashes and overlays them on the factory backup to construct the expected
-live sectors and a recovery back to S4. Full-factory recovery remains a separate
-origin 0 dump restore. Live sectors must match the expected predecessor before
-any write. Neither build nor plan preparation communicates with a device.
-
 Activate the pinned IDF environment (GCC esp-15.2.0_20251204, esptool 5.6.0,
 Rust 1.95.0 with rustfmt/clippy and the P4 bare target). Use a NEW output directory:
 
 ```sh
-python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/output --variant pure-ram
-python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/flash-output --variant flash-build-only
+python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/output --slint-ui --fill-iram --usb-stick
 python -m unittest discover -s firmware-idf/legacy-jc1060/tools/tests -v
 python firmware-idf/legacy-jc1060/tools/validate_unit.py docs/boards/readiness/jc1060-20261030-com3.json
 ```
 
-Windows can use `tools/build_legacy.ps1` with Idf/Output/Variant/Python parameters
+There is one build, the deck engine (`--variant deck-engine`, the default), with the
+flags in [Build recipes](#build-recipes-for-the-deck-screen-image). The bring-up profiles
+it grew from are in [How the deck was built up](#how-the-deck-was-built-up).
+
+Windows can use `tools/build_legacy.ps1` with Idf/Output/Python parameters
 or call Python directly. Optional `--wsl Ubuntu --cargo-home /linux/cache/cargo
 --rustup-home /linux/cache/rustup` selects WSL Rust; paths are translated by
 wslpath, while IDF uses Windows paths. All tools/build environment paths are
 operator parameters. The builder always rebuilds the Rust archive first,
 checks IDF/submodule cleanliness and pins, runs fmt/Clippy, validates the linked
 ELF/header/map and records artifact/source hashes in `manifest.json`.
-Generated binaries remain outside Git. Both variants are BUILD_ONLY.
+Generated binaries remain outside Git.
 
-`tools/run_ram_probe.py --image IMAGE --manifest MANIFEST` performs only offline
-verification. A manifest must explicitly contain `variant: pure-ram`, expected
-`bytes` and `sha256`. Obtain those from a reviewed package; do not auto-approve
-an arbitrary image by computing its own hash immediately before execution.
-The immutable bytes checked are passed to esptool 5.6.0 without reopening a path.
-The CLI requires explicit execute/port/unit/output/reset-policy parameters for
-any device access. Execution returns incomplete/failure unless scalar and
-factory recovery observations both succeed; no hard reset occurs in cleanup.
-The hold policy requires a separately recorded operator power disconnect.
+The configuration guard (`tools/check_config.cmake`) rejects a non-P4 target, a
+nonlegacy revision range, a CPU clock other than 360 MHz, PSRAM without caps allocation
+or with XiP, and a profiler without its scheduler settings. The C source rejects other
+IDF versions. The build then checks the link: every owner (media bridge, screen, USB
+host) and the Rust exports for MIDI, the UAC fill, the mix and the engine; Rust frames
+of at most 2 KiB on the 8 KiB USB client task, the UAC fill's call chain within 4 KiB
+of it, and the load run's within the 96 KiB media client stack; and no read/write
+filesystem or SD write/erase API.
 
 Use the [offline recovery/layout analysis](../../docs/boards/JC1060_LEGACY_RECOVERY.md)
 before preparing a hardware operation. The historical scripts and frozen ZIP
@@ -149,70 +130,15 @@ are preserved as evidence, not the recommended execution tools.
 
 ESP-IDF **v6.1**, commit `fff9895c82d744c7237be8847347bdd1b07c6643`,
 owns the bootloader, legacy memory map, runtime and console. The Rust static
-library uses stable **1.95.0**, the existing
-`riscv32imafc-unknown-none-elf` target and the actual `ruzina-deck` crate.
-No new third-party Rust dependencies are needed. The C caller exercises the
-scalar ABI with positive, zero, negative and clamped pitch values. The archive
-has no HAL, executor, allocator, mutable global state or peripheral access.
-Rust panics call C `abort`; no unwinding crosses the ABI.
-
-From the repository root, with the pinned Rust toolchain installed:
-
-```sh
-cargo +1.95.0 build --locked --release --target riscv32imafc-unknown-none-elf --manifest-path firmware-idf/legacy-jc1060/rust-core/Cargo.toml --target-dir firmware-rust/target/legacy-jc1060/rust
-```
-
-Then activate a clean ESP-IDF v6.1 environment. Set `RUZINA_RUST_ARCHIVE`
-to the absolute path to
-`firmware-rust/target/legacy-jc1060/rust/riscv32imafc-unknown-none-elf/release/libruzina_legacy_idf_core_probe.a`:
-
-```sh
-idf.py -C firmware-idf/legacy-jc1060 -B firmware-rust/target/legacy-jc1060/idf -DRUZINA_RUST_ARCHIVE=/absolute/path/to/libruzina_legacy_idf_core_probe.a build
-```
+library uses stable **1.95.0** and the existing `riscv32imafc-unknown-none-elf`
+target. Rust panics call C `abort`; no unwinding crosses the ABI.
 
 The CMake link orders IDF's GCC runtime before the Rust archive. The archive's
 precompiled compiler-builtins contains some soft-float C helper objects, even
 though its Rust objects use the same single-float ABI as IDF. IDF's matching
 runtime must supply those helper symbols. Linker ABI checks remain enabled;
-do not suppress mismatch errors or assume this small proof covers all DSP
-or runtime helpers. The link map must identify every actually selected object.
-
-For a separate **pure-RAM** build, append `sdkconfig.ram.defaults` after
-`sdkconfig.defaults` in `SDKCONFIG_DEFAULTS`, with its own `SDKCONFIG` and build
-directory. Pass absolute paths in the semicolon-separated list. This selects
-`CONFIG_APP_BUILD_TYPE_RAM=y` and `CONFIG_APP_BUILD_TYPE_PURE_RAM_APP=y`;
-the app omits flash access and reports `flash_bytes=NOT_MEASURED`.
-IDF's automatically printed `write-flash` instructions are not applicable to
-this RAM experiment. The observed run used esptool's `load_ram` operation
-directly against ROM, after checking the image hash, revision range,
-SRAM/SPM segment ranges and exact unit identity.
-
-Use a new build/config directory for this experiment. Do not reuse a v3.x
-sdkconfig. CMake rejects a non-P4 target, a nonlegacy revision range, PSRAM
-activation or a CPU clock other than 360 MHz. The C source rejects other IDF
-versions. The app itself refuses any observed revision other than 103 or
-flash geometry other than 16 MiB in the flash-backed build. The pure-RAM variant
-does not initialize or measure flash. None of these checks verifies the physical
-model, panel, wiring or recovery path.
-
-On 2026-10-30 the flash-backed image passed **BUILD/LINK ONLY**. The pure-RAM
-image also executed on the v1.3 unit at a reported 360 MHz; four scalar calls
-returned expected values twice. This is not a flashed or qualified product. PSRAM,
-display, touch, SD, USB host, network, storage writes and audio are disabled.
-Do not flash generated bootloader/partition/application files until the C01
-backup, recovery and board-specific programming-layout review are complete.
-The generated default IDF layout is not an approved replacement for factory
-partitions. The scalar calls verify only this small ABI boundary;
-they do not qualify DSP timing, FPU context switching or product behavior.
-
-**Known recovery limitation:** after pure-RAM execution, the tested native USB
-soft reset returned to ROM but normal flash boot repeated HP watchdog resets.
-A subsequent ROM flash-attach also failed. Stop repeated software attempts and
-perform a complete power disconnect before further probing. The owner did so;
-ROM RDID and factory boot worked again, and the owner confirmed the factory
-display. Cold recovery and its operator result are in the unit record. Do not
-describe this experiment as warm-reset/reconnect-qualified or use it as the
-product runtime foundation yet.
+do not suppress mismatch errors. The link map must identify every actually
+selected object.
 
 ## Read-only media bridge contract
 
@@ -240,43 +166,10 @@ cargo +1.95.0 clippy --locked --manifest-path firmware-idf/legacy-jc1060/rust-co
 cargo +1.95.0 build --locked --release --manifest-path firmware-idf/legacy-jc1060/rust-core/Cargo.toml --features media-bridge --target riscv32imafc-unknown-none-elf
 ```
 
-The separate `sd-rust-bridge` builder variant enables `idf-media-bridge` and
-`CONFIG_RUZINA_SD_RUST_BRIDGE`. It supplies a concrete IDF owner task on core 0
-and a diagnostic Rust client task on core 1. The C owner alone holds card/host/
-LDO4 and a 512-byte internal DMA-capable bounce buffer. Rust retains its own
-owned 512-byte arrays and copies from the DMA-complete C buffer synchronously;
-no Rust request/future/layout or retained buffer pointer crosses C. State uses
-one shared IDF portMUX, with wake notifications delivered after unlocking.
-The static task waker targets a persistent diagnostic task, never a freed TCB.
-Only that dedicated client task waits on notifications; SDMMC never blocks a
-shared async executor. This is a diagnostic task runner, not product execution.
-
-The bridge repeats a Rust-owned read of raw sectors 0..7 and compares FNV1a on
-each pass. It does not link FatFs, mount Rust exFAT or open the known fixture.
-Read failure invalidates the lease before returning completion/host teardown.
-Queued/active buffers remain in persistent Rust state; teardown is held if an
-active request cannot be returned. Reinsertion requires app restart. Host
-FFI shims exercise the Rust export boundary/concurrent protocol; actual IDF
-SMP, DMA/cache and physical removal remain exact-image runtime gates. Do not
-transfer C/FatFs file acceptance to this raw-block profile. The shared Rust
-filesystem path and asynchronous product executor remain subsequent work.
-
-`sd-rust-exfat` is a separate opt-in extension selecting the shared Rust
-partition/exFAT reader and pure-Rust SHA-256 for the same deterministic fixture.
-It retains the transport's one-sector C bounce buffer and uses a 32768-byte
-diagnostic client stack. MBR/superfloppy and bounded GPT discovery reuse the
-shared partition parser; the chosen exFAT header/partition bounds and main boot
-checksum must validate. No C/FatFs mount, file handle or write API is involved.
-The file check covers every byte, full SHA-256, EOF and the same 10 seek cases.
-One tick/16 KiB is deliberately yielded, so this is not a throughput benchmark.
-
-The external media lease is checked before/after filesystem operations and
-before publishing success, including cache/EOF/seek paths. Canceling mount or
-read retains the outer block client; discard the interrupted volume/file, drain
-`recover_pending`, and mount again. The host tests exercise this with a real
-shared exFAT reader over synthetic sector data and pending transport reads.
-Device runtime, physical removal and product executor/commit gates are recorded
-separately; they are not established by the synthetic tests or a target build.
+On the deck, the C media owner (`sd_bridge.c`) alone holds the card or stick and a
+512-byte internal DMA-capable bounce buffer. Rust keeps its own owned arrays and copies
+from the DMA-complete C buffer synchronously; no Rust request, future or retained buffer
+pointer crosses C. Only the dedicated media client task waits on its notifications.
 
 ## Product load preflight (host-tested)
 
@@ -297,11 +190,9 @@ new lease, and a warm volume cache after removal.
 Analysis publication allocates. The target form `idf-media-load` registers a
 global allocator (`idf_alloc`) that takes every Rust allocation from the IDF
 PSRAM heap (`MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`) with the layout's alignment,
-following ADR-008. There is no internal-RAM fallback: a profile that selects
-it must initialize PSRAM for capability allocation, as the memory profile does,
-or every allocation fails and the panic handler aborts. These buffers are
-CPU-only; no DMA or cache coherency is claimed. No IDF profile selects
-`idf-media-load` yet, and the allocator has not run on the device.
+following ADR-008. There is no internal-RAM fallback: the build initializes PSRAM
+for capability allocation, or every allocation fails and the panic handler aborts.
+These buffers are CPU-only; no DMA or cache coherency is claimed.
 
 ```sh
 cargo +1.95.0 test --locked --manifest-path firmware-idf/legacy-jc1060/rust-core/Cargo.toml --features idf-media-load
@@ -321,240 +212,48 @@ a PDB page read and publishes nothing. The volume identity is still a test
 value; a device profile must derive it from the exFAT volume.
 
 
-## `sd-rust-load` profile
+## How the deck was built up
 
-The opt-in `sd-rust-load` variant (`CONFIG_RUZINA_SD_RUST_LOAD`, Rust
-`idf-media-load`) runs the shared media load path on the read-only Rust SD
-bridge. The client task, on a 49152-byte stack, does the following:
+The deck engine grew one owner at a time, each a build profile of its own, run on the
+board and kept until the next one took it in. Since 2026-12-10 the build has only the
+deck engine; the profiles below, their sdkconfig fragments and their tools are in the
+tag `bringup-archive`.
 
-1. Mounts the exFAT volume.
-2. Derives the volume identity as the native USB0 owner does.
-3. Imports `PIONEER/rekordbox/export.pdb`.
-4. Runs the load preflight (audio stat, ANLZ DAT/EXT) for every track.
-5. Repeats steps 3 and 4 once a second.
-
-Every SD write command stays denied. Rust allocations come from caps-allocated
-PSRAM, and the profile initializes PSRAM like the memory profile: 80 MHz, boot
-init, caps-only, no XiP. The client refuses to start if PSRAM is not
-initialized. The CMake guard and the build tool reject the variant without
-these settings, or together with the fixture run.
-
-Telemetry lines are `rust_load pass=N event=E value=V stack_free=…
-psram_free=… psram_min=…`. The events are:
-
-| Event | Value |
-|---|---|
-| 1 | Partition first LBA |
-| 2 | Catalog track count |
-| 3 | Playlist nodes |
-| 4 | `index << 8 \| outcome` per track; printed on pass 1, or when stale |
-| 5 | Tracks loaded with analysis in this pass |
-| 6 | Failure, `stage << 8 \| code` |
-
-Track outcomes are 0 for analysis loaded, 1 for no analysis, 2 for a source
-error and 3 for stale. Failure stages are 1 mount, 2 allocation, 3 import and
-4 stale.
-
-The page buffer and the import and preflight futures live in the PSRAM heap.
-Passed by value, they made one poll frame 168 KiB and overflowed the task
-stack on the board. The build tool rejects any Rust frame over 24 KiB
-(`tools/stack_frames.py`).
-
-This is a diagnostic, not a qualified product path. The stack-fixed image ran
-on JC1060 with one real export (25 tracks): every track loaded analysis, PSRAM
-stayed flat, and removal, reinsertion and cold return were clean. See the
-[device run](../../docs/reviews/2026-10-31-legacy-sd-rust-load-profile.md#first-device-run-2026-10-31-owner-present).
-
-## `sd-rust-load-display` profile
-
-`sd-rust-load-display` (`CONFIG_RUZINA_LOAD_DISPLAY`) is the `sd-rust-load`
-profile plus a status screen on the New_Panel. `display_touch.c` now exposes
-`ruzina_panel_start()`, the same DSI, LDO3, reset, init-table and DPI bring-up
-that the `display-touch` diagnostic uses. The panel starts with a dark frame
-before the SD owner. The GT911 touch controller is polled through the shared `ruzina_touch_start()` and `ruzina_touch_poll()`, which the touch diagnostic
-also uses; the profile still excludes that diagnostic.
-
-`load_display.c` draws the screen with a 12x24 bitmap font: `font24.h`, a
-subset (U+0020..U+017F) of Terminus Font under SIL OFL 1.1. See
-`main/FONT_LICENSE.txt`; `tools/make_font.py` regenerates the subset. The screen
-shows:
-- the pass, track count, tracks with analysis and playlist count;
-- free and minimum PSRAM, the client stack and the owner state;
-- up to 34 tracks in two columns, as "artist - title". A colored mark shows
-  each track's pass-1 outcome: green analysis, yellow none, red source error
-  or stale, grey pending;
-- a detail panel for the tapped track: BPM, key, duration, beat, hot-cue and
-  memory-cue counts, and its PWAV preview drawn as a mirrored waveform.
-
-A tap on a track row highlights it and calls the Rust
-`ruzina_legacy_load_select`. At its next track boundary, the load task
-preflights that track out of turn and calls `ruzina_bridge_load_detail`. That
-call carries the catalog fields, the analysis counts and up to 400 preview
-peaks, lent for the call only. C logs a `load_detail` line with an FNV digest of
-the peaks and copies the detail for the screen. Each press is logged as
-`load_touch`.
-
-Data flow:
-- The load telemetry callback and the new `ruzina_bridge_load_title` copy
-  scalars and a bounded UTF-8 prefix into a shared status block, under a short
-  critical section. Rust lends the title bytes only for the duration of the
-  call.
-- A priority-1 task on core 0 alone draws into the scanned-out framebuffer.
-  It redraws only changed 24-pixel row bands and writes each band back from
-  cache.
-
-Expect tearing during a redraw. The CPU now writes to the active frame, which
-the `display-touch` gate did not cover. Without a card, the screen shows the
-owner's stopped state. On JC1060 with the 25-track export, the screen and
-the load ran together across the boot, app restarts, removal, reinsertion and
-a cold return. PSRAM was lower only by the framebuffer, and passes were about
-2 % slower. See the [device run](../../docs/reviews/2026-10-31-legacy-load-display.md#device-run-2026-10-31-owner-present).
-## `usb-host` profile (USB host enumeration diagnostic)
-
-`usb-host` (`CONFIG_RUZINA_USB_HOST_ENUM`) is an isolated, flash-backed
-diagnostic for the HS (UTMI) Type-C port. It has no SD, display or PSRAM, and
-the CMake guard and its test enforce that.
-
-It installs the vendored USB Host Library (`third_party/esp-usb-1.6.0`, see
-`third_party/esp-usb-NOTICE.md`) and logs each attached device:
-- `usb_attach`: address, speed, VID/PID, class, configuration, max power,
-  manufacturer and product;
-- every `usb_iad`, `usb_iface` and `usb_ep` descriptor;
-- a `usb_config_walk` summary of the configuration descriptor.
-
-Each detach is logged as `usb_detach`. The diagnostic claims no interface and
-starts no transfer.
-
-The board's VBUS is hard-wired to `USB5V_IN`. The topology and the test-safety
-rules are in `docs/boards/JC1060_USB_TOPOLOGY.md`. The build tool checks two
-things:
-- this variant links the library and none of the SD or display sources;
-- no other variant defines `usb_host_install`.
-## `usb-midi` profile
-
-`usb-midi` (`CONFIG_RUZINA_USB_HOST_MIDI`, Rust `idf-controller-midi`) extends
-`usb-host`. It claims the first USB-MIDI streaming interface and keeps one
-Bulk-IN transfer outstanding. Each payload is lent to the Rust semantic
-controller session (`rust-core/src/controller_midi.rs`), which embeds the M2.5
-golden DDJ-FLX4 S3CP profile.
-
-Every delivered event is logged as `midi_event deck= control=Name(n) kind=
-value= max=`, where kind is 1 pressed, 2 relative, 3 absolute, 4 pad, 5 deck
-action or 6 beat-FX target. On detach, `usb_midi_stop` logs the totals.
-
-On the transfer side:
-- An IN error is retried from the client task after 100 ms, only while the
-  device is still present.
-- The session static is built at compile time, so it never lands on the 8 KiB
-  client stack. The build tool rejects any Rust frame over 2 KiB in this
-  variant.
-
-Bulk-OUT carries a diagnostic LED output: a 1.5 s lamp test of every profile
-output on claim, Play toggling its LED and the Cue LED following the hold. On JC1060 the FLX4's buttons, faders, crossfader
-and jogs reached the session with 0 drops
-([device run](../../docs/reviews/2026-10-31-legacy-usb-midi.md#device-run-2026-10-31-owner-present)).
-## `deck-ui` profile
-
-`deck-ui` is the one profile that combines owners: the Rust SD load, the
-status screen with touch, and the USB host with FLX4 MIDI and LEDs. Its
-defaults are `sd-rust-load`, `load-display` and `deck-ui`, and Rust builds
-with `idf-media-load` and `idf-controller-midi` together.
-
-Rust turns the semantic events into library actions
-(`ruzina_bridge_midi_ui`):
-- the browse encoder moves the screen's selection and requests the track's
-  detail, exactly as a tap does;
-- the browse press re-requests it;
-- Load on deck 1 or 2 shows the selected track as `D1` or `D2` in the header.
-
-The CMake guard allows the USB host beside SD and the display only in this
-full combination. The build tool checks all three owners and limits the MIDI
-exports to 2 KiB frames. See
-[deck UI](../../docs/reviews/2026-10-31-legacy-deck-ui.md).
-## `deck-audio` profile
-
-`deck-audio` (`CONFIG_RUZINA_USB_HOST_UAC`, Rust `idf-controller-audio`) is
-`deck-ui` plus the first USB audio. After the MIDI claim, Rust picks the
-controller's playback format with `ruzina_uac::descriptor::select`. On the
-FLX4 that is AudioStreaming interface 1, alternate 2: 4 channels, 16-bit,
-48 kHz, 384 bytes per 1 ms.
-
-C then claims that interface. It sends `SET_INTERFACE` and, when the
-endpoint supports it, `SET_CUR` 48 kHz, with the request bytes built by
-`ruzina_uac::stream::ControlRequest`. It keeps four isochronous OUT
-transfers of six 1 ms packets queued on endpoint `0x01`. esp-usb fits at most
-(64 − 3) high-speed microframes per transfer, so eight 1 ms packets do not
-fit. Each completion is
-refilled through `ruzina_legacy_uac_fill`, which uses `ruzina_uac`'s
-`Cadence` and `pack`.
-
-The source is a diagnostic tone, not the deck engine: 1 kHz at −24 dBFS on
-the headphone pair (channels 3 and 4). It plays on the left while deck 1's
-Play latch is on and on the right while deck 2's is. MAIN stays silent. The
-log shows `usb_uac` (format and claim) and `usb_uac stream=`, then every 5 s
-`usb_uac_stats`, and `usb_uac_stop` on detach.
-
-## `deck-play` profile
-
-`deck-play` (`CONFIG_RUZINA_DECK_PLAY`, Rust `idf-deck-play`) is `deck-audio`
-with deck 1's track in place of the tone.
-
-- **Load and decode.** The controller's Load on deck 1 hands the selected
-  track to the SD load task. After its first pass, that task decodes the
-  track's audio file (MP3, FLAC, WAV at 16, 24 or 32 bits or float, or AIFF; 88.2 and
-  96 kHz halved, [WAV and AIFF](../../docs/reviews/2026-12-08-wav24-aiff.md)) with
-  `ruzina-audio-runtime`'s
-  `SourceDecoder`, into a 65536-frame PSRAM ring.
-- **Playback.** The USB client task resamples the ring to 48 kHz with the
-  product's `ResamplerState` and plays it on both headphone channels while
-  deck 1's Play latch is on.
-- **Controls.**
-  - Cue pauses deck 1 and returns its track to the start.
-  - The Headphone Level knob sets the gain, from −36 dBFS before it first
-    moves up to −12 dBFS at full turn.
-- **Status.** The screen's status line shows the codec and rate. The log adds
-  `deck_play_stats` (played frames, underruns, buffered frames, rate) to the
-  UAC statistics.
-- **Stack.** The SD client task has 96 KiB here, because the MP3 decoder
-  builds 24 KiB values on the stack. The build checks the deepest direct call
-  chain under the load run (`load-run-stack.log`).
-
-See [deck play](../../docs/reviews/2026-11-01-legacy-deck-play.md).
-
-## `deck-mix` profile
-
-`deck-mix` (`CONFIG_RUZINA_DECK_MIX`, Rust `idf-deck-mix`) plays both decks
-and mixes them with the product's own render graph.
-
-- **Decoding.** The SD load task decodes deck 1 and deck 2, each into its own
-  PSRAM ring. Deck 2's decoder is allocated at its first Load.
-- **Render.** On the USB client task, `ruzina-audio-runtime`'s
-  `FixedRateRenderGraph` renders 128-frame blocks:
-  - per-deck resampling to 48 kHz, with the Tempo fader as pitch;
-  - trim, EQ and filter;
-  - the channel faders, crossfader, master gain and the MAIN limiter;
-  - the PFL and MAIN headphone mix.
-- **Controls.** The FLX4's mixer controls drive `ruzina-mixer`'s
-  `MixerState`, as on the native firmware.
-- **Outputs.** MAIN goes to FLX4 channels 1/2 (the MASTER output), and the
-  headphones to 3/4.
-- **Safety.** Master Volume and Headphone Level start at a quarter until each
-  knob moves, and the headphones keep a −12 dB ceiling.
-- **Split mono.** HEADPHONES SPLIT on the Settings page (or the Web Remote's SETUP)
-  puts the master in mono on the left and the cue in mono on the right; the MIX knob
-  then does nothing ([split mono](../../docs/reviews/2026-12-08-cue-split.md)).
-- **Telemetry.** The log adds `deck_mix_stats` with underruns and buffered
-  frames per deck, limited MAIN samples and `fill_max_us`.
-- **Stack.** The build checks the call chain under the UAC fill against the
-  8 KiB USB client task (`uac-fill-stack.log`).
-
-See [deck mix](../../docs/reviews/2026-11-01-legacy-deck-mix.md).
+| Profile | What it added | Record |
+|---|---|---|
+| `pure-ram`, `flash-build-only` | The first image on the v1.3 unit: four scalar Rust calls from RAM, then a flash-backed build | [arrival](../../docs/boards/JC1060_ARRIVAL_2026-10-30.md), [recovery](../../docs/boards/JC1060_LEGACY_RECOVERY.md) |
+| `memory-task` | PSRAM at 80 MHz with caps allocation, FP context switching, the EQ benchmark | |
+| `display-touch` | The DSI panel and GT911 touch (`ruzina_panel_start`, `ruzina_touch_poll`) | |
+| `sd-readonly`, `sd-file-readonly` | A private read-only FatFs instance over the SD card | |
+| `sd-rust-bridge`, `sd-rust-exfat` | The C SD owner with a Rust client; then the shared Rust exFAT reader | |
+| `sd-rust-load` | The Rekordbox import and load preflight in Rust on the board | [device run](../../docs/reviews/2026-10-31-legacy-sd-rust-load-profile.md) |
+| `sd-rust-load-display` | The status screen (`load_display.c`), still built without `--slint-ui` | [device run](../../docs/reviews/2026-10-31-legacy-load-display.md) |
+| `usb-host`, `usb-midi` | The USB host on the HS port; the FLX4's MIDI into the Rust controller session | [USB MIDI](../../docs/reviews/2026-10-31-legacy-usb-midi.md) |
+| `deck-ui` | SD load, screen and USB host together | [deck UI](../../docs/reviews/2026-10-31-legacy-deck-ui.md) |
+| `deck-audio` | USB audio to the controller: a test tone | |
+| `deck-play` | Deck 1 decoded and played | [deck play](../../docs/reviews/2026-11-01-legacy-deck-play.md) |
+| `deck-mix` | Both decks through the product render graph | [deck mix](../../docs/reviews/2026-11-01-legacy-deck-mix.md) |
 
 ## `deck-engine` profile
 
-`deck-engine` (`CONFIG_RUZINA_DECK_ENGINE`, Rust `idf-deck-engine`) is
-`deck-mix` with the product deck engine, `ruzina-deck`'s `DeckProductState`,
-in charge of transport.
+`deck-engine` (Rust `idf-deck-engine`) is the build. The media client task loads the
+catalog and tracks from the sticks (or the SD card), the USB client task runs the
+controller's MIDI and audio, both decks play through the product render graph, and the
+product deck engine, `ruzina-deck`'s `DeckProductState`, is in charge of transport.
+
+- **Decoding.** Each deck decodes its track (MP3, FLAC, WAV at 16, 24 or 32 bits or
+  float, or AIFF; 88.2 and 96 kHz halved,
+  [WAV and AIFF](../../docs/reviews/2026-12-08-wav24-aiff.md)) into its own PSRAM ring.
+- **Render.** On the USB client task, `ruzina-audio-runtime`'s `FixedRateRenderGraph`
+  renders 128-frame blocks: per-deck resampling to 48 kHz with the Tempo fader as
+  pitch; trim, EQ and filter; the channel faders, crossfader, master gain and the MAIN
+  limiter; the PFL and MAIN headphone mix. The FLX4's mixer controls drive
+  `ruzina-mixer`'s `MixerState`, as on the native firmware.
+- **Outputs.** MAIN goes to FLX4 channels 1/2 (the MASTER output), and the headphones
+  to 3/4. Master Volume and Headphone Level start at a quarter until each knob moves,
+  and the headphones keep a −12 dB ceiling. HEADPHONES SPLIT on the Settings page (or
+  the Web Remote's SETUP) puts the master in mono on the left and the cue in mono on
+  the right ([split mono](../../docs/reviews/2026-12-08-cue-split.md)).
 
 - **Controls.** Every controller event reaches the engine. It handles Play
   and CDJ CUE (return, set, preview), the Tempo faders, and the jog: scrub
@@ -588,11 +287,10 @@ See [deck engine](../../docs/reviews/2026-11-01-legacy-deck-engine.md) for the p
 as first built, when scratch, loops and FX were only counted and a playing deck refused
 every Load.
 
-## UAC fill-phase diagnostics (`deck-mix` / `deck-engine`)
+## UAC fill-phase diagnostics
 
 For the later OFF-by-default substage/scheduler diagnostic, use
-`build_legacy.py --variant deck-engine --uac-profile` (PowerShell wrapper:
-`-Variant deck-engine -UacProfile`). It selects Rust `idf-uac-profile` and
+`build_legacy.py --uac-profile` (PowerShell wrapper: `-UacProfile`). It selects Rust `idf-uac-profile` and
 `CONFIG_RUZINA_UAC_PROFILE`; normal profiles do not contain substage clocks or
 scheduler hooks. Build verification rejects mismatched config/symbols and
 checks the actual compiled FreeRTOS switch hooks. Do not patch the IDF checkout.

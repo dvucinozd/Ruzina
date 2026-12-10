@@ -36,7 +36,6 @@ static uint32_t attaches, detaches;
 #include "usb_msc.inc"
 #endif
 
-#if CONFIG_RUZINA_USB_HOST_MIDI
 /* Rust (controller_midi.rs); every call runs on the client task. */
 extern int32_t ruzina_legacy_midi_bind(uint16_t vid, uint16_t pid);
 extern void ruzina_legacy_midi_unbind(void);
@@ -45,10 +44,8 @@ extern void ruzina_legacy_midi_totals(uint32_t *out);
 extern void ruzina_legacy_midi_lamp(int32_t on);
 extern uint32_t ruzina_legacy_midi_take_out(uint8_t *out, uint32_t capacity);
 extern uint32_t ruzina_legacy_midi_out_overflow(void);
-#if CONFIG_RUZINA_DECK_ENGINE
 /* Rust (controller_midi.rs): Play LEDs follow the deck engine's playback. */
 extern void ruzina_legacy_midi_refresh(void);
-#endif
 
 static usb_transfer_t *midi_in, *midi_out;
 static uint8_t midi_interface = 0xff;
@@ -92,7 +89,7 @@ static void midi_out_done(usb_transfer_t *transfer)
     midi_flush();
 }
 
-#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
+#if !CONFIG_RUZINA_SLINT_UI
 extern void ruzina_load_display_browse(int32_t delta);
 extern void ruzina_load_display_choose(void);
 extern void ruzina_load_display_load(uint32_t deck);
@@ -104,7 +101,7 @@ extern void ruzina_load_display_load(uint32_t deck);
 void ruzina_bridge_midi_ui(uint32_t action, uint32_t deck, int32_t value)
 {
     printf("midi_ui action=%" PRIu32 " deck=%" PRIu32 " value=%" PRId32 "\n", action, deck, value);
-#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
+#if !CONFIG_RUZINA_SLINT_UI
     if (action == 1) ruzina_load_display_browse(value);
     else if (action == 2) ruzina_load_display_choose();
     else if (action == 3) ruzina_load_display_load(deck);
@@ -155,9 +152,7 @@ static void midi_retry(void)
         ruzina_legacy_midi_lamp(0);
         printf("midi_lamp on=0\n");
     }
-#if CONFIG_RUZINA_DECK_ENGINE
     ruzina_legacy_midi_refresh(); /* a track that played out turns its Play LED off */
-#endif
     midi_flush();
     if (!midi_retry_at || (int32_t)(xTaskGetTickCount() - midi_retry_at) < 0) return;
     midi_retry_at = 0;
@@ -244,11 +239,8 @@ static bool midi_stop(void)
     midi_transfers = midi_events = midi_errors = out_transfers = out_bytes = out_errors = 0;
     return true;
 }
-#endif
 
-#if CONFIG_RUZINA_USB_HOST_UAC
 #include "uac_driver.inc"
-#endif
 
 static void lib_task(void *unused)
 {
@@ -356,12 +348,8 @@ static void report(uint8_t address)
     printf("usb_config_walk interfaces=%u endpoints=%u class_specific=%u complete=%u\n",
            interfaces, endpoints, class_specific, p == end);
     fflush(stdout);
-#if CONFIG_RUZINA_USB_HOST_MIDI
     midi_start(dev, config);
-#endif
-#if CONFIG_RUZINA_USB_HOST_UAC
     uac_start(config, info.speed);
-#endif
 }
 
 static void client_task(void *unused)
@@ -379,13 +367,9 @@ static void client_task(void *unused)
         bool service_active=uac_health.state==UAC_HEALTH_STREAMING;
         uint64_t service_start=(uint64_t)esp_timer_get_time();
 #endif
-#if CONFIG_RUZINA_USB_HOST_MIDI || CONFIG_RUZINA_MEDIA_USB_STICK
         /* Bounded wait so an error retry, or the stick's deferred close, can run without a
          * new event. */
         usb_host_client_handle_events(client, pdMS_TO_TICKS(50));
-#else
-        usb_host_client_handle_events(client, portMAX_DELAY);
-#endif
 #if CONFIG_RUZINA_PRODUCER_PROFILE
         uint64_t service_handled=(uint64_t)esp_timer_get_time();
 #endif
@@ -418,27 +402,19 @@ static void client_task(void *unused)
             if (!device) report(address);
         }
         if (gone && device) {
-#if CONFIG_RUZINA_USB_HOST_UAC
             if (!uac_stop()) continue;
-#endif
-#if CONFIG_RUZINA_USB_HOST_MIDI
             if (!midi_stop()) continue;
-#endif
             gone = false;
             usb_host_device_close(client, device);
             device = NULL;
             printf("usb_detach n=%" PRIu32 "\n", ++detaches);
             fflush(stdout);
         }
-#if CONFIG_RUZINA_USB_HOST_UAC
         uac_start_poll();
         uac_clock_poll();
         uac_recover_poll();
         uac_report();
-#endif
-#if CONFIG_RUZINA_USB_HOST_MIDI
         midi_retry();
-#endif
 #if CONFIG_RUZINA_PRODUCER_PROFILE
         producer_service_loop(&producer_service,service_generation,service_active,service_start,
                               service_handled,(uint64_t)esp_timer_get_time());
@@ -489,10 +465,8 @@ esp_err_t ruzina_usb_host_enum_start(void)
         return ESP_ERR_NO_MEM;
 #if CONFIG_RUZINA_MEDIA_USB_STICK
     printf("S6_USB_HOST port=HS phy=UTMI hub=YES claim=MIDI_STREAMING+MSC vbus=HARDWIRED_USB5V_IN client_stack=8192\n");
-#elif CONFIG_RUZINA_USB_HOST_MIDI
-    printf("S6_USB_HOST port=HS phy=UTMI claim=MIDI_STREAMING vbus=HARDWIRED_USB5V_IN client_stack=8192\n");
 #else
-    printf("S6_USB_HOST port=HS phy=UTMI claim=NONE vbus=HARDWIRED_USB5V_IN client_stack=8192\n");
+    printf("S6_USB_HOST port=HS phy=UTMI claim=MIDI_STREAMING vbus=HARDWIRED_USB5V_IN client_stack=8192\n");
 #endif
     fflush(stdout);
     return ESP_OK;

@@ -1,9 +1,7 @@
 # PSRAM must be in the requirement graph before Kconfig expansion, even when
 # disabled: CONFIG-dependent REQUIRES would hide its configuration symbols.
-set(probe_requires esp_system esp_hw_support esp_timer esp_psram heap esp_mm esp_lcd esp_driver_gpio esp_driver_ledc esp_driver_i2c sdmmc esp_driver_sdmmc mbedtls usb)
-if(NOT CONFIG_APP_BUILD_TYPE_PURE_RAM_APP)
-    list(APPEND probe_requires spi_flash esp_partition esp_driver_ppa esp_driver_dma)
-endif()
+set(probe_requires esp_system esp_hw_support esp_timer esp_psram heap esp_mm esp_lcd esp_driver_gpio esp_driver_ledc esp_driver_i2c sdmmc esp_driver_sdmmc mbedtls usb
+    spi_flash esp_partition esp_driver_ppa esp_driver_dma)
 set(probe_sources probe.c)
 # An environment variable, not a CONFIG: the components must be in the graph for their
 # Kconfig, and the requirement scan sees the environment but no -D variables.
@@ -14,37 +12,10 @@ endif()
 if(CONFIG_RUZINA_UAC_PROFILE)
     list(APPEND probe_sources uac_profile_sched.c uac_profile_irq.c)
 endif()
-if(CONFIG_RUZINA_MEMORY_TASK)
-    list(APPEND probe_sources memory_task.c)
-endif()
-if(CONFIG_RUZINA_DISPLAY_TOUCH OR CONFIG_RUZINA_LOAD_DISPLAY)
-    list(APPEND probe_sources display_touch.c rtc.c)
-endif()
-if(CONFIG_RUZINA_LOAD_DISPLAY)
-    list(APPEND probe_sources load_display.c)
-endif()
-if(CONFIG_RUZINA_USB_HOST_ENUM)
-    list(APPEND probe_sources usb_host_enum.c)
-endif()
+# The deck's owners: the screen and touch, the USB host (MIDI, audio and the sticks) and
+# the media bridge that feeds the Rust load task.
+list(APPEND probe_sources display_touch.c rtc.c load_display.c usb_host_enum.c sd_bridge.c)
 set(probe_includes ".")
-if(CONFIG_RUZINA_SD_READONLY)
-    # Compile pristine pinned FatFs sources with a PRIVATE immutable read-only
-    # exFAT config. Do not link IDF's read/write FatFs/VFS or patch global IDF.
-    set(ro_dir "${CMAKE_CURRENT_BINARY_DIR}/fatfs_ro")
-    file(MAKE_DIRECTORY "${ro_dir}")
-    foreach(source ff.c ff.h ffunicode.c diskio.h)
-        configure_file("$ENV{IDF_PATH}/components/fatfs/src/${source}" "${ro_dir}/${source}" COPYONLY)
-    endforeach()
-    configure_file("fatfs_ro/ffconf.h" "${ro_dir}/ffconf.h" COPYONLY)
-    list(APPEND probe_sources sd_readonly.c "${ro_dir}/ff.c" "${ro_dir}/ffunicode.c")
-    list(APPEND probe_includes "${ro_dir}")
-endif()
-if(CONFIG_RUZINA_SD_FIXTURE)
-    list(APPEND probe_sources sd_fixture.c)
-endif()
-if(CONFIG_RUZINA_SD_RUST_BRIDGE)
-    list(APPEND probe_sources sd_bridge.c)
-endif()
 idf_component_register(SRCS ${probe_sources} INCLUDE_DIRS ${probe_includes} REQUIRES ${probe_requires})
 
 if(CONFIG_RUZINA_UAC_PROFILE)

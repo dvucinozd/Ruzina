@@ -52,7 +52,6 @@ ruzina-ui-model = { path = "../../../firmware-rust/crates/ruzina-ui-model", opti
 slint-build = { version = "=1.18.1", optional = true }
 
 [features]
-memory-task = ["dep:ruzina-audio-dsp"]
 media-bridge = ["dep:ruzina-media-block", "dep:ruzina-media-io", "dep:ruzina-media-session"]
 idf-media-bridge = ["media-bridge"]
 exfat-fixture = ["media-bridge", "dep:ruzina-media-partition", "dep:ruzina-media-exfat", "dep:ruzina-media-fs", "dep:sha2"]

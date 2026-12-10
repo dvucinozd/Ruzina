@@ -14,11 +14,10 @@
 //! the consumer jumps its read position there when it sees the new epoch, so
 //! the producer never waits for the consumer to discard the old track.
 use alloc::boxed::Box;
-#[cfg(any(test, not(feature = "deck-engine")))]
+#[cfg(test)]
 use alloc::vec;
-use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
-use ruzina_audio_dsp::{PcmFrame, ResamplerState};
+use ruzina_audio_dsp::PcmFrame;
 use ruzina_audio_runtime::decode::{
     AudioCodec, DecodeAction, DecoderStorage, ENCODED_BUFFER_BYTES, MP3_CHECKPOINTS,
     Mp3CheckpointStorage, SOURCE_READ_BYTES, SourceDecoder, StreamChange,
@@ -71,12 +70,6 @@ const PRIME_ACTIONS: u32 = 8192;
 const POLL_ACTIONS: u32 = 16;
 const POLL_BUDGET_US: u64 = 1000;
 
-/// Headphone gain at full Headphone Level, Q15 (-12 dBFS ceiling).
-/// The single-deck consumer below (`Output`, `render`, the gain) is unused
-/// with `deck-mix`, whose render graph replaces it.
-#[cfg_attr(feature = "deck-mix", allow(dead_code))]
-const MAX_GAIN_Q15: u64 = 8192;
-
 /// Lock-free PCM ring between the SD load task and the USB client task.
 pub(crate) struct Ring {
     frames: AtomicPtr<PcmFrame>,
@@ -127,7 +120,6 @@ impl Ring {
     }
 
     /// The current epoch, as the producer last opened it.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn epoch(&self) -> u32 {
         self.epoch.load(Ordering::Acquire)
     }
@@ -389,14 +381,12 @@ impl Reader {
 
     /// Censor's telemetry: starts, frames played backwards, history edges reached, and
     /// ends forced by the jog or a new source.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) const fn censor_stats(&self) -> [u32; 4] {
         self.censor_stats
     }
 
     /// While Censor is held, where its backward audio is, in milliseconds: the screen
     /// shows that instead of the deck running on underneath.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn censor_ms(&self) -> Option<u32> {
         let censor = self.censor.filter(|censor| censor.held && self.rate != 0)?;
         Some((u64::from(censor.head) * 1000 / u64::from(self.rate)) as u32)
@@ -410,7 +400,6 @@ impl Reader {
     }
 
     /// Whether Censor's backward audio is heard, its fades included.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) const fn censoring(&self) -> bool {
         self.censor.is_some()
     }
@@ -419,7 +408,6 @@ impl Reader {
     /// heard last, fading in; the deck plays on underneath, and the release fades
     /// back to it. Nothing starts without a source or during a jog gesture, nor after
     /// a new source until the button is released. Called for every block.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn set_censor(&mut self, held: bool) {
         if !held {
             self.censor_wait = false;
@@ -494,7 +482,6 @@ impl Reader {
     }
 
     /// Whether the jog gesture owns this deck's audio.
-    #[cfg_attr(not(feature = "deck-mix"), allow(dead_code))]
     pub(crate) const fn scratching(&self) -> bool {
         self.scratch.is_some()
     }
@@ -508,7 +495,6 @@ impl Reader {
     /// The jog was touched: playback holds where it is, until the platter
     /// moves. A deck that was `playing` fades out. Does nothing without a
     /// source, or during a gesture.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn begin_scratch(&mut self, playing: bool) {
         if self.rate == 0 || self.scratch.is_some() {
             return;
@@ -544,7 +530,6 @@ impl Reader {
     }
 
     /// Platter movement in jog ticks; backward is negative.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn scratch_jog(&mut self, ticks: i16) {
         if let Some(scratch) = &mut self.scratch {
             scratch.jog(ticks);
@@ -555,7 +540,6 @@ impl Reader {
     /// history and then the ring, as after a loop. A deck that will not play
     /// on stops its platter here and ends once that faded out, because its
     /// frames stop at once when the gesture ends. Called for every block.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn end_scratch(&mut self, playing: bool) {
         let Some(scratch) = &mut self.scratch else {
             return;
@@ -710,7 +694,6 @@ impl Reader {
     /// Sets the active loop in source frames. A loop whose end is already
     /// behind (a Loop Out lands up to a millisecond behind the reported
     /// position) wraps at once.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn set_loop(&mut self, start: u32, end: u32) {
         if end <= start {
             return;
@@ -725,7 +708,6 @@ impl Reader {
 
     /// Ends the loop. Playback continues from where it is, through the rest
     /// of the history and then the ring.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn clear_loop(&mut self) {
         self.loop_frames = None;
     }
@@ -736,7 +718,6 @@ impl Reader {
     /// without keeping them, so the history starts again there. Returns false,
     /// changing nothing, during a gesture or a loop, or when the history does not hold
     /// the frame or the ring has not buffered it.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn shift(&mut self, ring: &Ring, frames: i32) -> bool {
         if self.rate == 0 || self.scratch.is_some() || self.loop_frames.is_some() {
             return false;
@@ -777,7 +758,6 @@ impl Reader {
     /// While audio remains after the ring ran out: the jog holds the deck, the
     /// history is replaying, or a loop will wrap. A loop that cannot wrap lets
     /// the track finish.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn looping(&self) -> bool {
         self.scratch.is_some()
             || self.replay.is_some()
@@ -788,13 +768,11 @@ impl Reader {
 
     /// The loop start in milliseconds, once, after a loop end was reached
     /// without its start in the history; the caller seeks there.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn take_loop_miss(&mut self, start_ms: u32) -> Option<u32> {
         core::mem::take(&mut self.loop_missed).then_some(start_ms)
     }
 
     /// `ms` in this epoch's source frames; 0 without a rate.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn frame_at_ms(&self, ms: u32) -> u32 {
         (u64::from(ms) * u64::from(self.rate) / 1000).min(u64::from(u32::MAX)) as u32
     }
@@ -873,19 +851,16 @@ impl Reader {
     }
 
     /// The current epoch's source rate; 0 while no source is ready.
-    #[cfg_attr(not(feature = "deck-mix"), allow(dead_code))]
     pub(crate) const fn rate(&self) -> u32 {
         self.rate
     }
 
     /// The epoch this reader follows.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) const fn epoch(&self) -> u32 {
         self.epoch
     }
 
     /// Source position of the next frame, in milliseconds; 0 without a rate.
-    #[cfg_attr(not(feature = "deck-engine"), allow(dead_code))]
     pub(crate) fn position_ms(&self) -> u32 {
         if self.rate == 0 {
             return 0;
@@ -1050,7 +1025,7 @@ static INITIAL_CHECKPOINT: Mp3CheckpointStorage = Mp3CheckpointStorage::new();
 /// # Safety
 /// Only use for audited inline storage with no ownership or self references;
 /// a byte copy must be a valid independent value, including its destructor.
-#[cfg(any(test, not(feature = "deck-engine")))]
+#[cfg(test)]
 unsafe fn boxed_copy<T>(initial: &'static T) -> Box<T> {
     let mut slot = Box::<T>::new_uninit();
     // SAFETY: the decoder states are plain arrays and counters that own no
@@ -1088,7 +1063,7 @@ impl<File> Producer<File> {
         })
     }
 
-    #[cfg(any(test, not(feature = "deck-engine")))]
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
         Self {
             #[cfg(feature = "producer-profile")]
@@ -1768,7 +1743,7 @@ impl Commands {
         self.seek.swap(0, Ordering::Acquire).checked_sub(1)
     }
 
-    #[cfg(any(test, not(feature = "deck-engine")))]
+    #[cfg(test)]
     pub(crate) fn load(&self, index: u32) {
         self.load.store(index.saturating_add(1), Ordering::Release);
     }
@@ -1795,109 +1770,12 @@ impl Commands {
     }
 }
 
-/// The consumer side: resampler, read position and counters.
-#[cfg_attr(feature = "deck-mix", allow(dead_code))]
-pub(crate) struct Output {
-    reader: Reader,
-    resampler: ResamplerState,
-    played: u32,
-    underruns: u32,
-}
-
-#[cfg_attr(feature = "deck-mix", allow(dead_code))]
-impl Output {
-    pub(crate) const fn new() -> Self {
-        Self {
-            reader: Reader::new(),
-            resampler: ResamplerState::new(),
-            played: 0,
-            underruns: 0,
-        }
-    }
-
-    /// Fills `out` with deck 1 at `device_rate`, silent while paused, before
-    /// a source is ready or after it ended. A packet that runs dry while
-    /// playing counts one underrun.
-    pub(crate) fn render(
-        &mut self,
-        ring: &Ring,
-        out: &mut [PcmFrame],
-        device_rate: u32,
-        playing: bool,
-        gain_q15: u32,
-    ) {
-        if self.reader.sync(ring) {
-            self.resampler.reset();
-        }
-        if !playing || self.reader.rate == 0 || device_rate == 0 {
-            out.fill(PcmFrame::default());
-            return;
-        }
-        let factor = self.reader.rate as f32 / device_rate as f32;
-        let (reader, mut starved) = (&mut self.reader, false);
-        for frame in out.iter_mut() {
-            let (pcm, _) = self.resampler.next(factor, || {
-                let next = reader.pop(ring);
-                starved |= next.is_none();
-                next
-            });
-            *frame = PcmFrame {
-                left: scale(pcm.left, gain_q15),
-                right: scale(pcm.right, gain_q15),
-            };
-        }
-        reader.commit(ring);
-        ring.record_supply(0);
-        if starved {
-            self.resampler.silence_history();
-            if !reader.ended(ring) {
-                self.underruns = self.underruns.wrapping_add(1);
-            }
-        }
-        self.played = self.played.wrapping_add(out.len() as u32);
-    }
-}
-
-#[cfg_attr(feature = "deck-mix", allow(dead_code))]
-fn scale(sample: i16, gain_q15: u32) -> i16 {
-    ((i64::from(sample) * i64::from(gain_q15)) >> 15) as i16
-}
-
-/// Headphone gain from the Headphone Level knob, squared for an audio taper;
-/// a quarter turn until the knob first moves (-36 dBFS).
-#[cfg_attr(feature = "deck-mix", allow(dead_code))]
-pub(crate) fn headphone_gain_q15(level: Option<(u16, u16)>) -> u32 {
-    let (value, max) = match level {
-        Some((value, max)) if max != 0 => (u64::from(value.min(max)), u64::from(max)),
-        _ => (1, 4),
-    };
-    (MAX_GAIN_Q15 * value * value / (max * max)) as u32
-}
-
-/// One ring and one command slot per deck; `deck-play` uses deck 1 only.
+/// One ring and one command slot per deck.
 pub(crate) static RINGS: [Ring; 2] = [Ring::new(), Ring::new()];
 pub(crate) static COMMANDS: [Commands; 2] = [Commands::new(), Commands::new()];
 
-struct Shared(UnsafeCell<Output>);
-// SAFETY: only the C USB client task renders and reads the counters.
-unsafe impl Sync for Shared {}
-static OUTPUT: Shared = Shared(UnsafeCell::new(Output::new()));
-
-/// Consumer entry for `controller_audio`, on the USB client task only.
-#[cfg_attr(feature = "deck-mix", allow(dead_code))]
-pub(crate) fn render(out: &mut [PcmFrame], device_rate: u32, playing: bool, gain_q15: u32) {
-    // SAFETY: single caller task (see `Shared`); no reference escapes.
-    let output = unsafe { &mut *OUTPUT.0.get() };
-    if crate::media_signal::muted() {
-        output.resampler.reset();
-        out.fill(PcmFrame::default());
-        return;
-    }
-    output.render(&RINGS[0], out, device_rate, playing, gain_q15);
-}
-
 /// Allocates deck `deck`'s ring storage once, in the PSRAM heap.
-#[cfg(any(test, not(feature = "deck-engine")))]
+#[cfg(test)]
 pub(crate) fn attach_ring(deck: usize) -> bool {
     if !RINGS[deck].frames.load(Ordering::Acquire).is_null() {
         return true;
@@ -1946,32 +1824,7 @@ pub extern "C" fn ruzina_legacy_play_load(deck: u32, index: u32) {
                 index,
             );
         });
-        #[cfg(not(feature = "deck-engine"))]
-        COMMANDS[deck as usize - 1].load(index);
     }
-}
-
-/// Writes frames played (low 32 bits), underrun packets, buffered source
-/// frames and the source rate to `out[0..4]`.
-///
-/// # Safety
-/// `out` must be valid for four `u32` writes. USB client task only.
-#[cfg(feature = "idf-deck-play")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ruzina_legacy_play_stats(out: *mut u32) {
-    if out.is_null() {
-        return;
-    }
-    // SAFETY: single caller task (see `Shared`).
-    let output = unsafe { &*OUTPUT.0.get() };
-    let values = [
-        output.played,
-        output.underruns,
-        output.reader.buffered(&RINGS[0]),
-        output.reader.rate,
-    ];
-    // SAFETY: the caller provides four writable u32 slots.
-    unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
 }
 
 /// Minimum buffered time while rendering and maximum prime duration, per deck.

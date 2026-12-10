@@ -7,6 +7,8 @@ use std::thread;
 use std::time::Duration;
 use std::vec::Vec;
 
+/// USB 1: the source the boundary tests read.
+const MEDIA: usize = 0;
 static LOCK: AtomicBool = AtomicBool::new(false);
 static WORKER: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 static CLIENT: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
@@ -49,18 +51,42 @@ extern "C" fn ruzina_bridge_notify_client() {
 extern "C" fn ruzina_bridge_wait_client() {
     wait(&CLIENT);
 }
-#[unsafe(no_mangle)]
-extern "C" fn ruzina_bridge_delay() {
-    thread::yield_now();
+/// The client side of the boundary test: reads sectors 0..8 pass after pass, as the
+/// first bridge diagnostic did, until a read fails (-2) or a pass reads other bytes (-3).
+/// Each pass records `(pass, 1, hash)`; a failed read `(pass, 2, sector)`.
+fn read_passes() -> i32 {
+    let Some(binding) = with_state(MEDIA, |state| state.as_ref().map(|s| s.binding)) else {
+        return -1;
+    };
+    let mut client = ReadClient::new(Port(MEDIA), binding);
+    let Some(mut buffer) = sector_buffer() else {
+        return -1;
+    };
+    let mut expected = None;
+    for pass in 1..=u32::MAX {
+        let mut hash = 2166136261u32;
+        for sector in 0..8 {
+            buffer = match block_on(client.read_blocks_owned(sector, 1, buffer)) {
+                Ok(buffer) => buffer,
+                Err(_) => {
+                    EVENTS.lock().unwrap().push((pass, 2, sector as u32));
+                    return -2;
+                }
+            };
+            for &byte in buffer.as_ref() {
+                hash = (hash ^ u32::from(byte)).wrapping_mul(16777619);
+            }
+        }
+        if expected.is_some_and(|expected| expected != hash) {
+            EVENTS.lock().unwrap().push((pass, 3, hash));
+            return -3;
+        }
+        expected = Some(hash);
+        EVENTS.lock().unwrap().push((pass, 1, hash));
+        thread::yield_now();
+    }
+    0
 }
-#[unsafe(no_mangle)]
-extern "C" fn ruzina_bridge_report(pass: u32, event: u32, value: u32) {
-    EVENTS.lock().unwrap().push((pass, event, value));
-}
-
-#[cfg(feature = "idf-exfat-fixture")]
-#[unsafe(no_mangle)]
-extern "C" fn ruzina_bridge_fs_report(_pass: u32, _event: u32, _value: u32) {}
 #[cfg(feature = "idf-exfat-fixture")]
 #[unsafe(no_mangle)]
 extern "C" fn ruzina_bridge_fixture_yield() {
@@ -174,7 +200,7 @@ fn concrete_ffi_worker_client_and_fault_boundaries() {
             );
         }
     });
-    assert_eq!(ruzina_legacy_bridge_run(), -2);
+    assert_eq!(read_passes(), -2);
     worker.join().unwrap();
     let mut expected = 2166136261u32;
     for sector in 0..8u32 {

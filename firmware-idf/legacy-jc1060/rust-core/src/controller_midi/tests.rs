@@ -225,41 +225,6 @@ fn flx4_play_presses_reach_the_semantic_session() {
         );
     }
 
-    #[cfg(all(feature = "deck-play", not(feature = "deck-engine")))]
-    {
-        use crate::deck_play::COMMANDS;
-        // Load paused deck 2 above; deck 1 plays, then Cue pauses it and
-        // asks the producer to return to the start; deck 2's Cue asks its own.
-        assert_eq!(playing(), [false, false]);
-        COMMANDS[0].take();
-        COMMANDS[1].take();
-        ingest(&[0x09, 0x90, 0x0b, 0x7f, 0x09, 0x91, 0x0c, 0x7f]);
-        assert_eq!(playing(), [true, false]);
-        assert_eq!(COMMANDS[0].take(), (0, false));
-        assert_eq!(COMMANDS[1].take(), (0, true));
-        take_out(512);
-        ingest(&[0x09, 0x90, 0x0c, 0x7f]);
-        assert_eq!(playing(), [false, false]);
-        assert_eq!(COMMANDS[0].take(), (0, true));
-        assert!(take_out(512).iter().any(|p| p[1..] == [0x90, 0x0b, 0x00]));
-        // Load on a playing deck pauses it too.
-        ingest(&[0x09, 0x90, 0x0b, 0x7f, 0x09, 0x96, 0x46, 0x7f]);
-        assert_eq!(playing(), [false, false]);
-        // The Headphone Level knob reaches the gain.
-        assert_eq!(headphone_level(), None);
-        with(|state| {
-            state.echo(&ControlEvent {
-                deck: None,
-                control: SemanticControl::HeadphoneLevel,
-                value: ControlValue::Absolute {
-                    value: 100,
-                    max: 0x3fff,
-                },
-            })
-        });
-        assert_eq!(headphone_level(), Some((100, 0x3fff)));
-    }
-
     // SAMPLER events keep their place among the profile's events in one
     // transfer: Play, a SAMPLER pad, Play, the SAMPLER button.
     #[cfg(feature = "deck-engine")]

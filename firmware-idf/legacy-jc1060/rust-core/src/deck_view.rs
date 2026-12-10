@@ -118,7 +118,7 @@ pub(crate) fn clock_us() -> u32 {
         // SAFETY: IDF monotonic task-safe clock.
         unsafe { esp_timer_get_time() as u32 }
     }
-    #[cfg(not(all(feature = "idf-deck-engine", not(test))))]
+    #[cfg(test)]
     0
 }
 

@@ -68,10 +68,6 @@ const HEADPHONE_CEILING: f32 = 0.25;
 /// Master Volume and Headphone Level until each knob first moves.
 const START_LEVEL: u16 = MIXER_CONTROL_MAX / 4;
 
-/// Tempo fader range, as the deck's default (+-10 %).
-#[cfg(not(feature = "deck-engine"))]
-const TEMPO_RANGE_PERCENT: u16 = 10;
-
 pub(crate) struct Mix {
     graph: Option<FixedRateRenderGraph<'static>>,
     mixer: MixerState,
@@ -225,10 +221,6 @@ impl Mix {
         {
             self.cue_split
         }
-        #[cfg(not(feature = "deck-engine"))]
-        {
-            false
-        }
     }
 
     /// The headphones' gains the next block renders with.
@@ -335,13 +327,6 @@ impl Mix {
         self.start();
         #[cfg(feature = "deck-engine")]
         self.engine.control(event);
-        #[cfg(not(feature = "deck-engine"))]
-        if let (SemanticControl::Tempo, Some(deck), ControlValue::Absolute { value, .. }) =
-            (event.control, event.deck, event.value)
-        {
-            self.pitch[usize::from(deck == DeckId::Two)] =
-                ruzina_deck::tempo_centipercent_from_raw(value, TEMPO_RANGE_PERCENT);
-        }
         self.mixer.handle_control(*event);
     }
 
@@ -426,7 +411,6 @@ impl Mix {
         }
         let graph = self.graph.as_mut().expect("graph built above");
         uac_profile::stage(Stage::Transport);
-        #[cfg_attr(not(feature = "deck-engine"), allow(unused_variables))]
         let mut changed = [false; 2];
         for (deck, reader) in self.readers.iter_mut().enumerate() {
             changed[deck] = reader.sync(&RINGS[deck]);
@@ -815,6 +799,3 @@ pub unsafe extern "C" fn ruzina_legacy_censor_stats(out: *mut u32) {
     // SAFETY: the caller provides ten writable u32 slots.
     unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len()) };
 }
-
-#[cfg(test)]
-mod tests;

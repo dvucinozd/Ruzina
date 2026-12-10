@@ -5,9 +5,7 @@
 #include "sdkconfig.h"
 #include "driver/sdmmc_host.h"
 #include "esp_heap_caps.h"
-#if CONFIG_RUZINA_DECK_ENGINE
 #include "esp_partition.h"
-#endif
 #include "esp_psram.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -32,7 +30,6 @@ extern int32_t ruzina_legacy_bridge_init(uint32_t source, uint32_t sectors);
 extern int32_t ruzina_legacy_bridge_take(uint32_t source, uint32_t *first, uint32_t *count);
 extern int32_t ruzina_legacy_bridge_complete(uint32_t source, int32_t status, const uint8_t *data, uint32_t bytes);
 extern int32_t ruzina_legacy_bridge_invalidate(uint32_t source);
-extern int32_t ruzina_legacy_bridge_run(void);
 /* The media sources: 0 is USB 1 (or the SD card), 1 is USB 2. The client task's media
  * session follows source 0; while it serves the decks (from USB 1 only, until each deck
  * reads its own track's stick) it also reads USB 2's catalog. */
@@ -47,11 +44,7 @@ extern bool ruzina_msc_present(uint32_t slot, uint32_t generation);
 #else
 #define MEDIA_SOURCES 1u
 #endif
-#if CONFIG_RUZINA_SD_RUST_LOAD
 extern int32_t ruzina_legacy_load_run(void);
-#elif CONFIG_RUZINA_SD_RUST_EXFAT
-extern int32_t ruzina_legacy_exfat_run(void);
-#endif
 
 static portMUX_TYPE bridge_mux = portMUX_INITIALIZER_UNLOCKED;
 /* Each source's owner task, set before its first medium is ready (and so before any
@@ -71,17 +64,9 @@ bool ruzina_bridge_stick_failed(uint32_t source)
 {
     return source<MEDIA_SOURCES && atomic_load_explicit(&stick_failed[source],memory_order_acquire);
 }
-#if CONFIG_RUZINA_MEDIA_USB_STICK && !CONFIG_RUZINA_DECK_ENGINE
-/* A stick put back in USB 1: its owner starts each media session after the first on the
- * client, which waits here once its last one has stopped. */
-static StaticSemaphore_t session_storage;
-static SemaphoreHandle_t session_ready;
-#endif
-#if CONFIG_RUZINA_MEDIA_USB_STICK || CONFIG_RUZINA_DECK_ENGINE
 /* The client task exists (bridge_mux guards it with the deck engine, where either
  * stick's owner may start it). */
 static bool client_started;
-#endif
 
 /* Whether media put back are read again without an app restart: a USB stick is (the
  * deck screen's Library says so); an SD card is not. */
@@ -99,7 +84,6 @@ bool ruzina_media_reinsertable(void)
 /* Tries at bringing the card up at boot (see owner()). */
 #define SD_INIT_ATTEMPTS 3
 
-#if CONFIG_RUZINA_DECK_ENGINE
 /* The Hot Cue journal partition. SD owner task only; its stack is internal RAM,
    as flash operations need. Offsets are relative to the partition. */
 static const esp_partition_t *hotcue_partition(void)
@@ -146,7 +130,6 @@ int32_t ruzina_bridge_settings_erase_sector(uint32_t offset)
     const esp_partition_t *partition=settings_partition();
     return partition&&esp_partition_erase_range(partition,offset,4096)==ESP_OK?0:-1;
 }
-#endif
 void ruzina_bridge_lock(void) { portENTER_CRITICAL(&bridge_mux); }
 void ruzina_bridge_unlock(void) { portEXIT_CRITICAL(&bridge_mux); }
 void ruzina_bridge_notify_worker(uint32_t source)
@@ -165,34 +148,18 @@ void ruzina_bridge_wait_client(void)
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     ACTIVITY(UAC_ACTIVITY_DECODER, true);
 }
-void ruzina_bridge_delay(void) { vTaskDelay(pdMS_TO_TICKS(1000)); }
-void ruzina_bridge_report(uint32_t pass, uint32_t event, uint32_t value)
-{
-    printf("rust_sd_bridge pass=%" PRIu32 " event=%" PRIu32 " value=%08" PRIx32 " stack_free=%u\n",
-           pass, event, value, (unsigned)uxTaskGetStackHighWaterMark(NULL));
-    fflush(stdout);
-}
-
 void ruzina_bridge_fixture_yield(void)
 {
     ACTIVITY(UAC_ACTIVITY_DECODER, false);
     vTaskDelay(1);
     ACTIVITY(UAC_ACTIVITY_DECODER, true);
 }
-void ruzina_bridge_fs_report(uint32_t pass, uint32_t event, uint32_t value)
-{
-    printf("rust_exfat pass=%" PRIu32 " event=%" PRIu32 " value=%" PRIu32 " stack_free=%u",
-           pass,event,value,(unsigned)uxTaskGetStackHighWaterMark(NULL));
-    if(event==3) printf(" sha256=1cb18815702b14ff92ad02f4976a162481d8d91beb429ba5607b131d4ab281de eof=MATCH seek_cases=10");
-    printf("\n");fflush(stdout);
-}
-
 /* Load events: 1 mounted, 2 catalog tracks, 3 playlist nodes, 4 track
  * index<<8|outcome (0 analysis, 1 none, 2 source error, 3 stale), 5 pass
  * tracks with analysis, 6 failure stage<<8|code. Rust heap is PSRAM-only. The status
  * screen (load_display.c) shows them in the load profiles; the Slint UI reads the decks
  * and sticks from Rust instead. */
-#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
+#if !CONFIG_RUZINA_SLINT_UI
 extern void ruzina_load_display_event(uint32_t pass, uint32_t event, uint32_t value, uint32_t stack_free,
                                       uint32_t psram_free, uint32_t psram_min);
 extern void ruzina_load_display_title(uint32_t index, const uint8_t *artist, uint32_t artist_len,
@@ -217,19 +184,16 @@ void ruzina_bridge_load_report(uint32_t pass, uint32_t event, uint32_t value)
     unsigned free_min=(unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
     printf("rust_load pass=%" PRIu32 " event=%" PRIu32 " value=%" PRIu32 " stack_free=%u psram_free=%u psram_min=%u\n",
            pass,event,value,stack,free_now,free_min);
-#if CONFIG_RUZINA_DECK_ENGINE
     if(event==14 || event==15) {
         printf("resource_prepare state=%s uptime_us=%" PRIi64 " psram_free=%u psram_largest=%u internal_free=%u stack_free=%u\n",
                event==14 ? "PREPARING" : "READY",esp_timer_get_time(),free_now,
                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),stack);
     }
-#endif
     fflush(stdout);
-#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
+#if !CONFIG_RUZINA_SLINT_UI
     ruzina_load_display_event(pass,event,value,stack,free_now,free_min);
 #endif
-#if CONFIG_RUZINA_DECK_PLAY
     /* Deck playback, deck (0/1) in bits 24+: 7 ready index<<8|codec, 8 rate,
      * 9 failed index<<8|stage, 10 ended index<<8|faulted. The note is the
      * display's status line. */
@@ -250,7 +214,6 @@ void ruzina_bridge_load_report(uint32_t pass, uint32_t event, uint32_t value)
         default: return;
     }
     LOAD_NOTE(note);
-#endif
 }
 
 /* Rust lends UTF-8 bytes for the duration of this call only; the display
@@ -258,7 +221,7 @@ void ruzina_bridge_load_report(uint32_t pass, uint32_t event, uint32_t value)
 void ruzina_bridge_load_title(uint32_t index, const uint8_t *artist, uint32_t artist_len,
                               const uint8_t *title, uint32_t title_len)
 {
-#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
+#if !CONFIG_RUZINA_SLINT_UI
     ruzina_load_display_title(index,artist,artist_len,title,title_len);
 #else
     (void)index;(void)artist;(void)artist_len;(void)title;(void)title_len;
@@ -278,7 +241,7 @@ void ruzina_bridge_load_detail(uint32_t index, uint32_t bpm_x100, uint32_t durat
            index,bpm_x100,duration_ms,(int)key_len,(const char *)key,beats,cues,memory,peaks_len,digest,
            (unsigned)uxTaskGetStackHighWaterMark(NULL));
     fflush(stdout);
-#if CONFIG_RUZINA_LOAD_DISPLAY && !CONFIG_RUZINA_SLINT_UI
+#if !CONFIG_RUZINA_SLINT_UI
     ruzina_load_display_detail(index,bpm_x100,duration_ms,key,key_len,beats,cues,memory,peaks,peaks_len);
 #endif
 }
@@ -307,14 +270,7 @@ static void client(void *unused)
     ACTIVITY_TASK(UAC_ACTIVITY_DECODER);
     ACTIVITY(UAC_ACTIVITY_DECODER, true);
     for(;;) {
-#if CONFIG_RUZINA_SD_RUST_LOAD
         int32_t result=ruzina_legacy_load_run();
-#elif CONFIG_RUZINA_SD_RUST_EXFAT
-        int32_t result=ruzina_legacy_exfat_run();
-#else
-        int32_t result=ruzina_legacy_bridge_run();
-#endif
-#if CONFIG_RUZINA_DECK_ENGINE
         /* The engine's run serves both sticks for the task's life and returns only when the
          * decks' memory cannot be had. The sticks stay with their owners, which serve any
          * read still queued. */
@@ -322,20 +278,6 @@ static void client(void *unused)
         fflush(stdout);
         LOAD_NOTE("Load stopped");
         vTaskSuspend(NULL);
-#else
-        (void)ruzina_legacy_bridge_invalidate(MEDIA_SOURCE);
-        atomic_store_explicit(&stop_requested,true,memory_order_release);
-        ruzina_bridge_notify_worker(MEDIA_SOURCE);
-        printf("rust_sd_client=STOPPED result=%" PRId32 " pending_drain=OWNER\n",result);
-        fflush(stdout);
-        LOAD_NOTE("Load stopped");
-#if CONFIG_RUZINA_MEDIA_USB_STICK
-        /* The next session, once a stick is put back and the owner has it ready. */
-        xSemaphoreTake(session_ready,portMAX_DELAY);
-#else
-        vTaskSuspend(NULL);
-#endif
-#endif
     }
 }
 
@@ -344,25 +286,14 @@ static void client(void *unused)
  * sticks: whichever is ready first starts it, and each one after wakes it. */
 static esp_err_t start_client(void)
 {
-#if CONFIG_RUZINA_SD_RUST_LOAD
     /* The Rust allocator has no internal fallback: refuse to start without PSRAM. */
     if(!esp_psram_is_initialized()) return ESP_ERR_INVALID_STATE;
     printf("S6_RUST_LOAD psram_bytes=%u psram_free=%u internal_free=%u\n",(unsigned)esp_psram_get_size(),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
-#if CONFIG_RUZINA_DECK_PLAY
     /* The deck decoders run on this task: nanomp3 builds its 24 KiB state
      * by value, several frames under the load run (build: load-run-stack.log). */
     const uint32_t client_stack=98304;
-#else
-    const uint32_t client_stack=49152;
-#endif
-#elif CONFIG_RUZINA_SD_RUST_EXFAT
-    const uint32_t client_stack=32768;
-#else
-    const uint32_t client_stack=16384;
-#endif
-#if CONFIG_RUZINA_DECK_ENGINE
     portENTER_CRITICAL(&bridge_mux);
     const bool started=client_started;
     client_started=true;
@@ -378,19 +309,6 @@ static esp_err_t start_client(void)
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
-#else
-#if CONFIG_RUZINA_MEDIA_USB_STICK
-    if(client_started) {
-        xSemaphoreGive(session_ready);
-        return ESP_OK;
-    }
-#endif
-    if(xTaskCreatePinnedToCore(client,"sd_rust_client",client_stack,NULL,3,NULL,1)!=pdPASS) return ESP_ERR_NO_MEM;
-#if CONFIG_RUZINA_MEDIA_USB_STICK
-    client_started=true;
-#endif
-    return ESP_OK;
-#endif
 }
 
 /* A media source's owner (`arg` is the source): makes its medium ready, then reads what
@@ -471,21 +389,10 @@ session:
            BRIDGE_MAX_SECTORS,attempts);
     const uint32_t capacity=(uint32_t)card.csd.capacity;
 #endif
-#if CONFIG_RUZINA_DECK_ENGINE
     err=start_client();
     if(err!=ESP_OK) goto finish;
-#else
-    if(source==MEDIA_SOURCE) {
-        err=start_client();
-        if(err!=ESP_OK) goto finish;
-    }
-#endif
     for(;;) {
         ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(1000));
-#if !CONFIG_RUZINA_DECK_ENGINE
-        /* The client reads source 0 only: its stop ends that session alone. */
-        if(source==MEDIA_SOURCE && atomic_load_explicit(&stop_requested,memory_order_acquire)) {err=ESP_FAIL;break;}
-#endif
         uint32_t first=0,count=0;
         int32_t taken=ruzina_legacy_bridge_take(source,&first,&count);
         if(taken<0) {err=ESP_ERR_INVALID_STATE;break;}
@@ -541,7 +448,7 @@ finish:
     if(slot_up) sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_0);
     if(power) sd_pwr_ctrl_del_on_chip_ldo(power);
 #endif
-#if CONFIG_RUZINA_MEDIA_USB_STICK && CONFIG_RUZINA_DECK_ENGINE
+#if CONFIG_RUZINA_MEDIA_USB_STICK
     /* A stick's session ended; the client, which reads both, stays. Only the decks on
      * this stick stopped. A stick still there (a read that failed before its removal was
      * seen, or one this firmware cannot read) is waited out first: the next one is read
@@ -606,9 +513,6 @@ esp_err_t ruzina_sd_bridge_start(void)
 {
     atomic_store_explicit(&stop_requested,false,memory_order_relaxed);
 #if CONFIG_RUZINA_MEDIA_USB_STICK
-#if !CONFIG_RUZINA_DECK_ENGINE
-    session_ready=xSemaphoreCreateBinaryStatic(&session_storage);
-#endif
     /* USB 2's owner: same stack and priority as USB 1's, its own 8 KiB copy buffer. */
     if(xTaskCreatePinnedToCore(owner,"usb_owner_2",8192,(void *)(uintptr_t)1,4,NULL,0)!=pdPASS) return ESP_ERR_NO_MEM;
 #endif
