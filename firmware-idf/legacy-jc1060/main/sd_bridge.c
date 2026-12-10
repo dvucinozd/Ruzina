@@ -245,6 +245,7 @@ void ruzina_bridge_load_report(uint32_t pass, uint32_t event, uint32_t value)
         case 10: snprintf(note, sizeof(note), "D%" PRIu32 " %s", deck + 1,
                           (low & 1) ? "read/decode fault" : "track ended"); break;
         case 12: snprintf(note,sizeof(note),"Detail pending - pause decks to view"); break;
+        /* The decoders' longest stop since the previous line (1,024 producer turns). */
         case 13: printf("producer_stats max_gap_us=%" PRIu32 "\n",value); return;
         default: return;
     }

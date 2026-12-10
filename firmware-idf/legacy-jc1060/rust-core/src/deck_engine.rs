@@ -10,8 +10,8 @@
 //! - `SetPitchCentipercent` is the render pitch, and `JogNudge` adds the
 //!   product's decaying tempo bend.
 //!
-//! Scratch, loops, pad and beat FX effects are counted and not executed
-//! yet. The renderer reports each deck's source position back with
+//! Scratch, loops, pads and Beat FX are executed here too (see their
+//! functions below). The renderer reports each deck's source position back with
 //! `set_position_ms`, so CUE sets and returns to the real position; a seek
 //! holds those reports until its new epoch arrives. A loaded track is
 //! committed with `commit_track_load` when its producer has decoded the
@@ -169,7 +169,6 @@ pub(crate) struct Engine {
     pending_load: [Option<LoadPermit>; 2],
     /// The session of the stick a pending load reads.
     pending_lease: [Option<MediaLease>; 2],
-    unsupported: u32,
     refused_loads: u32,
     /// Loop changes waiting for the next render block.
     loop_command: [Option<LoopCommand>; 2],
@@ -262,7 +261,6 @@ impl Engine {
             leases: [None; SOURCES],
             pending_load: [None; 2],
             pending_lease: [None; 2],
-            unsupported: 0,
             refused_loads: 0,
             loop_command: [None; 2],
             loop_ms: [None; 2],
@@ -374,11 +372,12 @@ impl Engine {
                         action: DeckExtAction::Quantize,
                         pressed: true,
                     });
-                    self.deck.handle_control(ControlEvent {
+                    let effects = self.deck.handle_control(ControlEvent {
                         deck: Some(deck),
                         control: SemanticControl::DeckExtAction,
                         value: quantize,
                     });
+                    self.apply(effects);
                 }
             }
         }
@@ -1024,7 +1023,21 @@ impl Engine {
     }
 
     /// A load of track `catalog_index` of stick `source`'s catalog (0 USB 1, 1 USB 2).
+    /// Each refusal, whatever its reason, is counted.
     pub(crate) fn try_load_from(
+        &mut self,
+        deck: DeckId,
+        source: usize,
+        catalog_index: u32,
+    ) -> Result<(), LoadRefused> {
+        let admitted = self.admit_load(deck, source, catalog_index);
+        if admitted.is_err() {
+            self.refused_loads = self.refused_loads.wrapping_add(1);
+        }
+        admitted
+    }
+
+    fn admit_load(
         &mut self,
         deck: DeckId,
         source: usize,
@@ -1036,11 +1049,9 @@ impl Engine {
         }
         let i = index(deck);
         if self.pending_load[i].is_some() {
-            self.refused_loads = self.refused_loads.wrapping_add(1);
             return Err(LoadRefused::Busy);
         }
         if self.deck.load_admission(deck).is_err() {
-            self.refused_loads = self.refused_loads.wrapping_add(1);
             return Err(LoadRefused::Locked);
         }
         let Some(lease) = self
@@ -1312,15 +1323,13 @@ impl Engine {
         crate::deck_view::HOT_CUES_UNSAVED.store(unsaved as u32, Ordering::Relaxed);
         let refused = self.hot_cues_refused.iter().flatten().count();
         crate::deck_view::HOT_CUES_REFUSED.store(refused as u32, Ordering::Relaxed);
-        // Tracks, not decks: one loaded on both counts once.
+        // Tracks, not decks: one loaded on both counts once. A deck whose stick went
+        // holds no track, whatever it held.
+        let holds = |i: usize| {
+            self.unread_edited[i] != 0 && self.source[i].is_some() && self.track_id[i].is_some()
+        };
         let unread = (0..2)
-            .filter(|&i| {
-                self.unread_edited[i] != 0
-                    && self.track_id[i].is_some()
-                    && !(i == 1
-                        && self.unread_edited[0] != 0
-                        && self.track_id[0] == self.track_id[1])
-            })
+            .filter(|&i| holds(i) && !(i == 1 && holds(0) && self.track_id[0] == self.track_id[1]))
             .count();
         crate::deck_view::HOT_CUES_UNREAD.store(unread as u32, Ordering::Relaxed);
         crate::deck_view::HOT_CUES_LOST.store(self.hot_cues_lost, Ordering::Relaxed);
@@ -1912,15 +1921,12 @@ impl Engine {
         self.deck.deck(deck)
     }
 
-    /// Unexecuted effects and refused loads.
-    pub(crate) const fn counters(&self) -> [u32; 2] {
-        [self.unsupported, self.refused_loads]
+    /// Loads refused, for any reason, since boot.
+    pub(crate) const fn refused_loads(&self) -> u32 {
+        self.refused_loads
     }
 }
 
-/// Writes deck 1 and 2 position (ms) and flags (bit 0 loaded, bit 1
-/// playing) to `out[0..4]`. Any task: the values are published atomically.
-///
 /// The Beat FX as the deck screen shows it (`deck_view::FxSnapshot::pack`), for the fill
 /// profile: its low two bits are the effect.
 #[cfg(feature = "idf-uac-profile")]
@@ -1929,6 +1935,9 @@ pub extern "C" fn ruzina_legacy_fx_word() -> u32 {
     crate::deck_view::FX.load(Ordering::Relaxed)
 }
 
+/// Writes deck 1 and 2 position (ms) and flags (bit 0 loaded, bit 1
+/// playing) to `out[0..4]`. Any task: the values are published atomically.
+///
 /// # Safety
 /// `out` must be valid for four `u32` writes.
 #[cfg(feature = "idf-deck-engine")]

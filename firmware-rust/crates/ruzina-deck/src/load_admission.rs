@@ -178,6 +178,13 @@ impl DeckLoadGate {
         }
     }
 
+    /// Whether `permit` still holds the deck, not yet replacing: a cheap look before
+    /// work that [`Self::begin_replacement`] would only throw away. The answer may
+    /// change at once; the replacement itself still decides.
+    pub fn is_reserved(&self, permit: LoadPermit) -> bool {
+        self.state.load(Ordering::Acquire) == permit.reserved()
+    }
+
     pub fn is_replacing(&self) -> bool {
         self.state.load(Ordering::Acquire) & 1 == 1
     }
@@ -226,7 +233,9 @@ mod tests {
         assert_eq!(gate.claim_for_transport(), DeckClaim::Free);
 
         let permit = gate.reserve().unwrap();
+        assert!(gate.is_reserved(permit));
         assert_eq!(gate.claim_for_transport(), DeckClaim::CancelledLoad);
+        assert!(!gate.is_reserved(permit));
         assert!(gate.is_idle());
         assert_eq!(gate.begin_replacement(permit), Err(LoadRefusal::Superseded));
         assert!(!gate.finish(permit));

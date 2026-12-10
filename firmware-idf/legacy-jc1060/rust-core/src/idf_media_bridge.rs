@@ -1144,11 +1144,12 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
     0
 }
 
-/// A track's cover files for the deck screen, in the order to try them: Rekordbox's
-/// larger copy (`a1_m.jpg`), then the 80-pixel `a1.jpg`, each when its headers pass the
-/// deck rules. Only read here: the cover task decodes the first that decodes
-/// (`cover::request`). Empty when the track has no cover, the files are missing, too
-/// large or not baseline JPEGs, or the lease ended.
+/// A track's cover file for the deck screen: Rekordbox's larger copy (`a1_m.jpg`) when
+/// its headers pass the deck rules, else the 80-pixel `a1.jpg` when its do. The small
+/// one is not read when the larger passes: one file read at a load, on the task that
+/// feeds the decoders. Only read here: the cover task decodes it (`cover::request`).
+/// Empty when the track has no cover, the files are missing, too large or not baseline
+/// JPEGs, or the lease ended.
 #[cfg(feature = "idf-slint-ui")]
 fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
     volume: &mut crate::exfat_fixture::Volume<D>,
@@ -1188,6 +1189,7 @@ fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
         let _ = block_on(volume.close_file(file));
         if fits && jpeg.len() as u64 == len && current() && thumbnail_source(&jpeg).is_ok() {
             files.push(jpeg);
+            break;
         }
     }
     files
@@ -1238,7 +1240,7 @@ pub(crate) mod cover {
                 let start = super::sticks::now_us();
                 let mut pixels =
                     alloc::vec![0u16; usize::from(COVER_EDGE) * usize::from(COVER_EDGE)];
-                // The medium copy, and the small one should the medium not decode.
+                // The file `read_cover` chose (a list, should it ever hold more).
                 let decoded = job.jpegs.iter().any(|jpeg| {
                     decode_thumbnail(jpeg, COVER_EDGE, &mut pixels, &mut *decoder).is_ok()
                 });
@@ -1452,7 +1454,9 @@ fn serve_decks<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool, P: AsRef<s
         }
         deck_two_first = !deck_two_first;
         if turns.is_multiple_of(1024) {
+            // The longest stop of these 1,024 turns: one at boot does not hide the rest.
             report(13, maximum_gap_us.min(u64::from(u32::MAX)) as u32);
+            maximum_gap_us = 0;
         }
         if !current() {
             report(load_event::FAILED, 4 << 8);

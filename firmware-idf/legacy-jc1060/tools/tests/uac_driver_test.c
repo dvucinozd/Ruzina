@@ -197,7 +197,7 @@ void ruzina_legacy_play_diagnostics(uint32_t *out) { memset(out,0,4*sizeof(*out)
 void ruzina_legacy_engine_status(uint32_t *out) { memset(out,0,4*sizeof(*out)); }
 uint32_t ruzina_legacy_fx_word(void) { return 0; }
 uint32_t ruzina_legacy_keylock_starts(void) { return 0; }
-void ruzina_legacy_engine_counters(uint32_t *out) { memset(out,0,2*sizeof(*out)); }
+uint32_t ruzina_legacy_engine_refused_loads(void) { return 0; }
 #endif
 #if UAC_TEST_PROFILE
 static unsigned profile_begin_count,profile_end_count;
