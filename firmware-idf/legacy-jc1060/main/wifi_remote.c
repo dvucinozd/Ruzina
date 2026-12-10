@@ -77,6 +77,7 @@ static char ap_ssid[33];
 static const char default_password[] = CONFIG_RUZINA_WIFI_PASSWORD;
 _Static_assert(sizeof default_password <= sizeof(((wifi_ap_config_t *)0)->password),
                "CONFIG_RUZINA_WIFI_PASSWORD is longer than WPA2 allows");
+_Static_assert(sizeof default_password >= 9, "CONFIG_RUZINA_WIFI_PASSWORD is shorter than WPA2 allows");
 /* The password in force: the default, or one the owner set (kept in NVS). Read and written
  * under ap_lock: the Settings page reads it on the screen's task, a change comes on the
  * app main task. */
@@ -150,9 +151,9 @@ static void ap_config(wifi_config_t *config)
     portEXIT_CRITICAL(&ap_lock);
     config->ap.channel = AP_CHANNEL;
     config->ap.max_connection = AP_MAX_CLIENTS;
-    /* WPA2 needs 8 to 63 characters (or 64 hex digits); anything else leaves the network
-     * open. */
-    config->ap.authmode = password_len >= 8 && password_len <= 64 ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    /* Always WPA2, never an open network: the default's length is checked when it is built
+     * and an owner's password when it is set (`password_valid`). */
+    config->ap.authmode = WIFI_AUTH_WPA2_PSK;
     config->ap.pmf_cfg.capable = true;
 }
 
@@ -341,8 +342,9 @@ static void server_task(void *unused)
     int listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(80), .sin_addr.s_addr = htonl(INADDR_ANY)};
     const int yes = 1;
-    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
-    ok = ok && listener >= 0 && bind(listener, (struct sockaddr *)&address, sizeof address) == 0 &&
+    ok = ok && listener >= 0;
+    if (listener >= 0) setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+    ok = ok && bind(listener, (struct sockaddr *)&address, sizeof address) == 0 &&
          listen(listener, 4) == 0;
     printf("web_remote listen=%s response_cap=%u clients=%d send_slice=%d\n", ok ? "ok" : "failed",
            (unsigned)response_cap, CLIENTS, WEB_SEND_SLICE);

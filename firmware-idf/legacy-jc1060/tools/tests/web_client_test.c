@@ -223,6 +223,15 @@ int main(void)
     while (event == CLIENT_WAITING) event = client_step(&first, true, false, 0, answer);
     assert(event == CLIENT_ANSWERED && streamed == 10000 && finished == 0 && held == 0);
     puts("web_client_test streamed_ok refused_read_to_end stalled_dropped second_upload_apart");
+
+    /* Content-Length: any case, once; a head with it twice is refused (RFC 9112, 6.3). */
+    static const char once[] = "POST / HTTP/1.1\r\ncontent-LENGTH: 12\r\n\r\n";
+    assert(content_length((const uint8_t *)once, sizeof once - 1) == 12);
+    static const char twice[] = "POST / HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n";
+    assert(content_length((const uint8_t *)twice, sizeof twice - 1) == SIZE_MAX);
+    struct client doubled = open_client(1, twice, 4096, 0);
+    assert(client_step(&doubled, true, false, 0, answer) == CLIENT_DROPPED);
+    puts("web_client_test duplicate_length_refused");
     puts("web_client_test ok");
     return 0;
 }

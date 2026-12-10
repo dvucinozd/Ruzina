@@ -85,15 +85,20 @@ static void client_close(struct client *c)
 }
 
 /* The Content-Length value in a request head of `len` bytes, or 0. Searches only those
- * bytes: the buffer is reused and never NUL-terminated. */
+ * bytes: the buffer is reused and never NUL-terminated. A head with the field twice gets
+ * SIZE_MAX, which the caller refuses (RFC 9112, 6.3). */
 static size_t content_length(const uint8_t *head, size_t len)
 {
     static const char field[] = "\r\ncontent-length:";
     const size_t field_len = sizeof field - 1;
+    size_t found = 0;
+    bool seen = false;
     for (size_t at = 0; at + field_len <= len; ++at) {
         size_t i = 0;
         while (i < field_len && tolower(head[at + i]) == field[i]) ++i;
         if (i < field_len) continue;
+        if (seen) return SIZE_MAX;
+        seen = true;
         size_t value = 0;
         for (size_t j = at + field_len; j < len; ++j) {
             if (head[j] == ' ' || head[j] == '\t') continue;
@@ -101,9 +106,9 @@ static size_t content_length(const uint8_t *head, size_t len)
             if (value > WEB_BODY_LIMIT) return SIZE_MAX;
             value = value * 10 + (size_t)(head[j] - '0');
         }
-        return value;
+        found = value;
     }
-    return 0;
+    return found;
 }
 
 #ifdef WEB_STREAM_MAX
