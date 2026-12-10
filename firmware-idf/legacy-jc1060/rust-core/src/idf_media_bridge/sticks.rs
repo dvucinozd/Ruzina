@@ -99,7 +99,7 @@ impl<D: ruzina_media_io::OwnedBlockDevice<Buffer = [u8; 512]>> ruzina_media_io::
             .await
     }
 }
-type Volume = crate::exfat_fixture::Volume<Device>;
+type Volume = crate::stick_volume::Volume<Device>;
 type File = <Volume as ruzina_media_fs::AsyncFileSystem>::File;
 
 /// Load events for each stick, with the stick (0 USB 1, 1 USB 2) in bits 24 and up: its
@@ -403,7 +403,7 @@ fn import(source: usize, binding: Binding) -> Import {
         let client = filesystem_device(ReadClient::new(Port(source), binding))
             .map(Sliced)
             .ok_or(2u32 << 8 | 2)?;
-        let mut volume = crate::exfat_fixture::mount_owned(client, binding.lease, &current)
+        let mut volume = crate::stick_volume::mount_owned(client, binding.lease, &current)
             .await
             .map_err(|error| 1u32 << 8 | error as u32)?;
         let identity = crate::media_load::volume_identity(&volume);

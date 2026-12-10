@@ -10,7 +10,7 @@ from a diagnostic file check.
 ## Shared read path and ownership
 
 The isolated library adds optional `exfat-fixture` and `idf-exfat-fixture`
-features. [Fixture orchestration](../../firmware-idf/legacy-jc1060/rust-core/src/exfat_fixture.rs)
+features. [Fixture orchestration](https://github.com/dvucinozd/Ruzina/blob/bringup-archive/firmware-idf/legacy-jc1060/rust-core/src/exfat_fixture.rs)
 reuses `ruzina-media-partition`, `ruzina-media-io`, `ruzina-media-exfat`,
 `ruzina-media-fs` and `ruzina-media-session`. SHA-256 is computed in Rust using
 the workspace's existing sha2 version 0.10.9; exfat-embedded 0.1.3 remains a

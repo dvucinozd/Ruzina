@@ -43,7 +43,6 @@ ruzina-core = { path = "../../../firmware-rust/crates/ruzina-core", optional = t
 ruzina-web = { path = "../../../firmware-rust/crates/ruzina-web", optional = true }
 ruzina-ota = { path = "../../../firmware-rust/crates/ruzina-ota", optional = true }
 ruzina-track-analysis = { path = "../../../firmware-rust/crates/ruzina-track-analysis", optional = true, features = ["owned"] }
-sha2 = { version = "=0.10.9", default-features = false, optional = true }
 slint = { version = "=1.18.1", default-features = false, features = ["compat-1-18", "unsafe-single-threaded", "libm", "renderer-software"], optional = true }
 ruzina-screen-lines = { path = "screen-lines", optional = true }
 ruzina-ui-model = { path = "../../../firmware-rust/crates/ruzina-ui-model", optional = true }
@@ -54,17 +53,17 @@ slint-build = { version = "=1.18.1", optional = true }
 [features]
 media-bridge = ["dep:ruzina-media-block", "dep:ruzina-media-io", "dep:ruzina-media-session"]
 idf-media-bridge = ["media-bridge"]
-exfat-fixture = ["media-bridge", "dep:ruzina-media-partition", "dep:ruzina-media-exfat", "dep:ruzina-media-fs", "dep:sha2"]
-idf-exfat-fixture = ["idf-media-bridge", "exfat-fixture"]
+stick-volume = ["media-bridge", "dep:ruzina-media-partition", "dep:ruzina-media-exfat", "dep:ruzina-media-fs"]
+idf-stick-volume = ["idf-media-bridge", "stick-volume"]
 media-load = [
-    "exfat-fixture",
+    "stick-volume",
     "ruzina-media-io/read-ahead",
     "dep:ruzina-media-catalog",
     "dep:ruzina-media-identity",
     "dep:ruzina-media-load",
 ]
 # Target form: Rust allocations come from the IDF PSRAM heap (idf_alloc).
-idf-media-load = ["idf-exfat-fixture", "media-load"]
+idf-media-load = ["idf-stick-volume", "media-load"]
 controller-midi = [
     "dep:ruzina-controller-core",
     "dep:ruzina-controller-profile",
@@ -129,6 +128,7 @@ web-remote = ["slint-ui", "dep:ruzina-web", "dep:ruzina-ota", "dep:ruzina-media-
 idf-web-remote = ["idf-slint-ui", "web-remote"]
 
 [dev-dependencies]
+sha2 = { version = "=0.10.9", default-features = false }
 ruzina-core = { path = "../../../firmware-rust/crates/ruzina-core" }
 nanomp3-core = { version = "=0.2.0", default-features = false }
 

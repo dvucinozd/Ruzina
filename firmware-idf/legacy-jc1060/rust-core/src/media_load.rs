@@ -8,7 +8,7 @@
 //! heap (`idf_alloc`); the deck engine builds on it.
 #![forbid(unsafe_code)]
 
-use crate::exfat_fixture::Volume;
+use crate::stick_volume::Volume;
 use alloc::{boxed::Box, vec};
 use ruzina_media_catalog::{CatalogLoadCandidate, CatalogPublicationId};
 use ruzina_media_fs::{AsyncFileSystem, LeaseBound};

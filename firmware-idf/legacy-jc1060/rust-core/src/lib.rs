@@ -20,8 +20,8 @@ pub mod media_bridge;
 #[cfg(feature = "idf-media-bridge")]
 mod idf_media_bridge;
 
-#[cfg(feature = "exfat-fixture")]
-pub mod exfat_fixture;
+#[cfg(feature = "stick-volume")]
+pub mod stick_volume;
 
 #[cfg(feature = "media-load")]
 pub mod media_load;

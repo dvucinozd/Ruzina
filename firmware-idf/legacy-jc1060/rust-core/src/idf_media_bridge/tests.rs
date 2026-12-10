@@ -87,7 +87,7 @@ fn read_passes() -> i32 {
     }
     0
 }
-#[cfg(feature = "idf-exfat-fixture")]
+#[cfg(feature = "idf-stick-volume")]
 #[unsafe(no_mangle)]
 extern "C" fn ruzina_bridge_fixture_yield() {
     thread::yield_now();
