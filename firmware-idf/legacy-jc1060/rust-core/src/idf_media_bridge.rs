@@ -362,7 +362,7 @@ fn sector_buffer() -> Option<Buffer> {
 }
 
 /// The client as the filesystem reads it, through the read-ahead lines.
-#[cfg(all(feature = "idf-exfat-fixture", feature = "media-load"))]
+#[cfg(all(feature = "idf-stick-volume", feature = "media-load"))]
 fn filesystem_device(
     client: ReadClient<Port>,
 ) -> Option<ruzina_media_io::read_ahead::ReadAhead<ReadClient<Port>>> {
@@ -407,7 +407,7 @@ mod decoder_gap {
 #[cfg(test)]
 mod tests;
 
-#[cfg(feature = "idf-exfat-fixture")]
+#[cfg(feature = "idf-stick-volume")]
 unsafe extern "C" {
     fn ruzina_bridge_fixture_yield();
 }
@@ -798,7 +798,7 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
 /// JPEGs, or the lease ended.
 #[cfg(feature = "idf-slint-ui")]
 fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
-    volume: &mut crate::exfat_fixture::Volume<D>,
+    volume: &mut crate::stick_volume::Volume<D>,
     path: &str,
     current: &impl Fn() -> bool,
 ) -> alloc::vec::Vec<alloc::vec::Vec<u8>> {
@@ -924,7 +924,7 @@ impl AsRef<str> for CatalogPath {
 /// Deck audio files on the exFAT volume, each operation under the live lease.
 #[cfg(feature = "idf-deck-play")]
 struct VolumeFiles<'a, D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool> {
-    volume: &'a mut crate::exfat_fixture::Volume<D>,
+    volume: &'a mut crate::stick_volume::Volume<D>,
     current: &'a C,
 }
 
@@ -932,7 +932,7 @@ struct VolumeFiles<'a, D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool> {
 impl<D: OwnedBlockDevice<Buffer = Sector>, C: Fn() -> bool> crate::deck_play::SourceFiles
     for VolumeFiles<'_, D, C>
 {
-    type File = <crate::exfat_fixture::Volume<D> as ruzina_media_fs::AsyncFileSystem>::File;
+    type File = <crate::stick_volume::Volume<D> as ruzina_media_fs::AsyncFileSystem>::File;
 
     fn open(&mut self, path: &str) -> Option<Self::File> {
         use ruzina_media_fs::AsyncFileSystem;

@@ -1,4 +1,123 @@
 use super::*;
+use ruzina_media_fs::{AsyncFileSystem, FileHandle};
+use sha2::{Digest, Sha256};
+
+/// The fixture file: known bytes (`matches`) of a known length and SHA-256, at a path with
+/// UTF-8 in it, read through the volume as the bring-up's `sd-rust-exfat` image read it.
+pub(crate) const PATH: &str = "/RUZINA_TEST/Čitanje i seek 64GB.bin";
+pub(crate) const SIZE: u32 = 8 * 1024 * 1024 + 513;
+pub(crate) const SHA: [u8; 32] = [
+    0x1c, 0xb1, 0x88, 0x15, 0x70, 0x2b, 0x14, 0xff, 0x92, 0xad, 0x02, 0xf4, 0x97, 0x6a, 0x16, 0x24,
+    0x81, 0xd8, 0xd9, 0x1b, 0xeb, 0x42, 0x9b, 0xa5, 0x60, 0x7b, 0x13, 0x1d, 0x4a, 0xb2, 0x81, 0xde,
+];
+
+/// What the fixture check finds: the volume's own errors, then the file's.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Check {
+    Volume(Error),
+    Open,
+    Size,
+    Read,
+    Content,
+    Eof,
+    Seek,
+    Close,
+}
+
+pub(crate) fn matches(bytes: &[u8], offset: u32) -> bool {
+    bytes.iter().enumerate().all(|(i, &byte)| {
+        let p = offset.wrapping_add(i as u32);
+        byte == p
+            .wrapping_mul(73)
+            .wrapping_add((p >> 8) * 19)
+            .wrapping_add((p >> 17) * 131)
+            .wrapping_add(0x5a) as u8
+    })
+}
+
+/// Check the lease on both sides of filesystem operations, including cache hits,
+/// EOF, seek and close. Only a final current lease can publish a successful pass.
+/// On cancellation, discard file/volume; an interrupted cursor is never resumed.
+pub(crate) async fn verify<D: OwnedBlockDevice<Buffer = [u8; 512]>>(
+    volume: &mut Volume<D>,
+    is_current: &impl Fn() -> bool,
+    mut yield_read: impl FnMut(),
+) -> Result<(), Check> {
+    current(is_current).map_err(Check::Volume)?;
+    let mut file = volume.open_read(PATH).await.map_err(|_| Check::Open)?;
+    current(is_current).map_err(Check::Volume)?;
+    if file.len() != u64::from(SIZE) {
+        return Err(Check::Size);
+    }
+    let mut output = [0u8; 513];
+    let mut offset = 0;
+    let mut sha = Sha256::new();
+    while offset < SIZE {
+        let wanted = usize::min(512, (SIZE - offset) as usize);
+        current(is_current).map_err(Check::Volume)?;
+        let got = volume
+            .read(&mut file, &mut output[..wanted])
+            .await
+            .map_err(|_| Check::Read)?;
+        current(is_current).map_err(Check::Volume)?;
+        if got != wanted || !matches(&output[..got], offset) {
+            return Err(Check::Content);
+        }
+        sha.update(&output[..got]);
+        offset += got as u32;
+        if offset.is_multiple_of(16384) {
+            yield_read();
+        }
+    }
+    let digest: [u8; 32] = sha.finalize().into();
+    if digest != SHA {
+        return Err(Check::Content);
+    }
+    current(is_current).map_err(Check::Volume)?;
+    if volume
+        .read(&mut file, &mut output)
+        .await
+        .map_err(|_| Check::Read)?
+        != 0
+    {
+        return Err(Check::Eof);
+    }
+    current(is_current).map_err(Check::Volume)?;
+    for position in [
+        SIZE - 513,
+        0,
+        131071,
+        511,
+        131072,
+        4095,
+        512,
+        SIZE - 1,
+        4096,
+        SIZE,
+    ] {
+        current(is_current).map_err(Check::Volume)?;
+        volume
+            .seek_absolute(&mut file, position.into())
+            .await
+            .map_err(|_| Check::Seek)?;
+        current(is_current).map_err(Check::Volume)?;
+        if file.position() != u64::from(position) {
+            return Err(Check::Seek);
+        }
+        let wanted = usize::min(513, (SIZE - position) as usize);
+        let got = volume
+            .read(&mut file, &mut output[..wanted])
+            .await
+            .map_err(|_| Check::Read)?;
+        current(is_current).map_err(Check::Volume)?;
+        if got != wanted || !matches(&output[..got], position) {
+            return Err(Check::Seek);
+        }
+    }
+    volume.close_file(file).await.map_err(|_| Check::Close)?;
+    current(is_current).map_err(Check::Volume)
+}
+
 use crate::media_bridge::{
     Binding, ReadClient, ReadPort, ReadQueue, ReadRequest, ReadResult, Ticket,
 };
@@ -268,7 +387,7 @@ fn corrupt_fixture_is_rejected() {
         .unwrap();
     assert_eq!(
         ready(verify(&mut volume, &current, || {})),
-        Err(Error::Content)
+        Err(Check::Content)
     );
 }
 
@@ -362,7 +481,7 @@ fn cached_file_bytes_cannot_bypass_fixture_lease_gate() {
     assert_eq!(ready(volume.read(&mut file, &mut output)).unwrap(), 1);
     assert_eq!(
         ready(verify(&mut volume, &current, || {})),
-        Err(Error::Stale)
+        Err(Check::Volume(Error::Stale))
     );
 }
 
@@ -377,7 +496,7 @@ fn invalidation_during_long_verify_never_returns_success() {
         ready(verify(&mut volume, &current, || {
             port.0.borrow_mut().queue.invalidate();
         })),
-        Err(Error::Stale)
+        Err(Check::Volume(Error::Stale))
     );
 }
 

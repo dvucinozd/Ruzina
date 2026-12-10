@@ -1,7 +1,7 @@
 use super::*;
-use crate::exfat_fixture::mount;
-use crate::exfat_fixture::tests::{Port, entries, formatted, ready, setup_with};
 use crate::media_bridge::{Binding, ReadClient, ReadPort};
+use crate::stick_volume::mount;
+use crate::stick_volume::tests::{Port, entries, formatted, ready, setup_with};
 use core::future::Future;
 use core::task::{Context, Waker};
 use ruzina_core::MediaTrackId;
@@ -431,7 +431,7 @@ fn warm_volume_cache_cannot_serve_a_load_after_removal() {
     let mut volume = ready(mount(&mut client, binding.lease, &current))
         .ok()
         .unwrap();
-    let load = |volume: &mut crate::exfat_fixture::Volume<_>| {
+    let load = |volume: &mut crate::stick_volume::Volume<_>| {
         ready(preflight(
             volume,
             candidate(binding.lease, AUDIO),
