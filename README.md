@@ -1,215 +1,278 @@
+<p align="center">
+  <img alt="Ruzina" src="firmware-rust/assets/branding/ruzina-wordmark.png" width="450">
+</p>
+
 # Ruzina
 
-Native Rust DJ firmware and desktop simulator for Guition ESP32-P4 boards.
-Development targets are **JC1060P470C_I_W_Y** and **JC8012P4A1C_I_W_Y**, with
-v3.2 silicon required by the native target. The minimum configured revision is 302.
+[![User manual](https://img.shields.io/badge/manual-docs.ruzina.top-E64C0C)](http://docs.ruzina.top/)
+[![Platform](https://img.shields.io/badge/platform-ESP32--P4-E7352C?logo=espressif&logoColor=white)](https://www.espressif.com/en/products/socs/esp32-p4)
+[![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.1-B7410E)](firmware-idf/legacy-jc1060/README.md)
+[![Rust](https://img.shields.io/badge/Rust-1.95.0-B7410E?logo=rust&logoColor=white)](firmware-rust/README.md)
+[![Legacy JC1060](https://github.com/dvucinozd/Ruzina/actions/workflows/legacy-idf.yml/badge.svg)](https://github.com/dvucinozd/Ruzina/actions/workflows/legacy-idf.yml)
+[![Rust host](https://github.com/dvucinozd/Ruzina/actions/workflows/rust-host.yml/badge.svg)](https://github.com/dvucinozd/Ruzina/actions/workflows/rust-host.yml)
 
-## Current state — 2026-12-07
+![The Ruzina deck: the JC1060 touchscreen in its angled case with orange side panels, showing the Overview with both decks' waveforms](docs/manual/ruzina-deck-render.webp)
 
-**On the board:** the owner's JC1060 (ESP32-P4 v1.3, rev103) runs the legacy path:
-- ESP-IDF 6.1, with the shared `no_std` Rust core, in
-  [`firmware-idf/legacy-jc1060`](firmware-idf/legacy-jc1060);
-- a DDJ-FLX4 for control, MAIN and headphones;
-- Rekordbox exports on two exFAT USB sticks (USB 1 and USB 2), behind a powered hub on
-  the board's HS port.
+**A standalone two-deck DJ player on one ESP32-P4, with its core in Rust.**
 
-Which image the board keeps for play, and the last one measured, is on the
-[status page](docs/DEVELOPMENT_STATUS.md#the-boards-images). Every point below has a dated
-review, collected in the [handoff](docs/HANDOFF.md), with its device evidence: a log with
-counters, the owner's observation on the board, or both. The long soaks were scripted or
-unattended, logs and counters only; the owner's listening checks are separate, shorter
-runs.
+Ruzina plays a Rekordbox USB export without a laptop. The P4 hosts the music sticks and
+the DJ controller. It also draws the touchscreen, runs both decks and the mixer, and sends
+MAIN and the headphone cue to the controller.
 
-- **Playback:**
-  - two decks of WAV, MP3 and FLAC;
-  - media reads through a read-ahead: 8 KiB per stick read, up to 16 sectors from an SD
-    card;
-  - QIO 80 MHz flash and 200 MHz PSRAM;
-  - indexed MP3 seeks;
-  - no underruns in the 35 to 42-minute soaks, the last one from the stick (counters;
-    nobody listened).
-- **Performance:**
-  - CUE, loops and scratch from a played-audio history; Shift and the jog search through
-    a track;
-  - SYNC, also continuous;
-  - Beat Jump and Quantize;
-  - Master Tempo, with its own keylock;
-  - Beat FX and Pad FX;
-  - Rekordbox and own Hot Cues, in a flash journal;
-  - the FLX4's LEDs;
-  - soft takeover.
-- **Deck screen (Slint):**
-  - on black, reviewed page by page with the owner
-    ([GUI pass](docs/reviews/2026-11-26-gui-pass.md));
-  - waveforms in rekordbox's 3-band colours with a neon green playhead, Hot Cue, loop and beat
-    marks, moving at every refresh; overviews with Hot Cue flags, and a tap on one seeks
-    there;
-  - a Library with Rekordbox playlists, sorting and the BPM filter, and each deck's cover;
-  - Hot Cues, FX and Settings pages;
-  - Rekordbox memory cues, called from the HOT CUES page or the FLX4's SAMPLER pads;
-  - settings kept on flash: LOAD LOCK, VINYL/CDJ, brightness, the MAIN trim and the
-    screensaver's wait;
-  - a boot screen and a screensaver with the RUZINA wordmark and a shine across it; the
-    screensaver shows the owner's sayings.
-- **Media:** two USB sticks, USB 1 and USB 2, share a powered hub with the FLX4. Each deck
-  plays from its own track's stick; the Library and the Web Remote show one stick at a
-  time. A track loads onto one deck while the other plays. A stick pulled out stops only
-  its decks and takes its playlists with it, and shows MEDIA REMOVED; put back, it is read
-  again without a restart ([two sticks](docs/reviews/2026-12-06-two-sticks.md),
-  [review fixes](docs/reviews/2026-12-07-review-fixes.md)). No SD card is needed.
-- **Network:** the deck's own Wi-Fi (ESP32-C6 via ESP-Hosted) and the Web Remote, with
-  play, cue, the library of either stick, mixer and SYNC, and a SETUP view: the deck's
-  settings, each stick's state, its network's password, the controller profiles and
-  firmware updates.
-- **Clock:** an RX8025T RTC with a backup battery keeps the time switched off; the Web
-  Remote sets it when it is unset or off.
-- **Firmware updates:** a `.ddjota` bundle signed with the owner's Ruzina key, sent from
-  the Web Remote into the app slot the deck is not running. A new image is kept once its
-  Web Remote runs again and no deck plays; otherwise the bootloader goes back to the
-  previous one ([OTA](docs/reviews/2026-11-25-web-remote-ota.md)).
+It runs on the Guition **JC1060P470C_I_W_Y**, a 7-inch 1024×600 touchscreen board, with
+the **Pioneer DDJ-FLX4**. ESP-IDF 6.1 hosts the shared `no_std` Rust core
+([`firmware-idf/legacy-jc1060`](firmware-idf/legacy-jc1060)).
 
-**Still to come:** the final layout, with the board's own power on CN2 and the FLX4 alone
-on the FS port. The console is already on UART0 ([service link](docs/boards/JC1060_UART0_SERVICE.md)).
+Read the **[online user manual](http://docs.ruzina.top/)** for setup, controls and
+firmware updates.
+
+- No PC is needed during a performance.
+- MP3, FLAC, WAV and AIFF play, up to 96 kHz.
+- Each deck has 3-band waveforms, tempo, SYNC, Master Tempo, Hot Cues A–H, memory
+  cues, loops, Beat Jump, Quantize, scratch and Censor.
+- Beat FX and Pad FX, and a soft takeover when a fader moved on the Web Remote is
+  picked up on the controller.
+- Two exFAT sticks, USB 1 and USB 2. Each deck plays from its own track's stick, and a
+  stick can be pulled out and put back while the other plays.
+- The deck's own Wi-Fi and Web Remote, upright or sideways on a phone.
+- Signed firmware updates over Wi-Fi into two app slots, with rollback.
+
+## Supported DJ controllers
+
+Profiles are chosen by the controller's VID:PID. Only the FLX4 has played on this board.
+
+| DJ controller | Status | Audio | Record |
+| --- | --- | --- | --- |
+| Pioneer DDJ-FLX4 | Reference controller; the one that plays on this board | USB MIDI and LEDs; UAC1, MAIN on 1/2 and headphones on 3/4 | [FLX4 profile](firmware-rust/crates/ruzina-controller-profile/fixtures/pioneer_ddj_flx4.json) |
+| Pioneer DDJ-400 | Profile; untested on this board | Not checked on this board | [profiles](docs/reviews/2026-11-21-controller-profiles.md) |
+| Numark DJ2GO2 Touch | Profile; untested on this board | Not checked on this board | [profiles](docs/reviews/2026-11-21-controller-profiles.md) |
+| Pioneer DDJ-SB3 | Profile; untested on this board | 16-bit audio; its VINYL button flips the jog | [DDJ-SB3](docs/reviews/2026-12-08-ddj-sb3.md) |
+| Hercules DJControl Inpulse 500 | Profile and audio; host-tested only | UAC1 at 44.1 kHz with explicit feedback, its own headphone mix | [S2 and Inpulse audio](docs/reviews/2026-11-26-s2-inpulse-audio.md) |
+| Native Instruments Traktor Kontrol S2 MK3 | Profile and audio; host-tested only | UAC2 at high speed, in MIDI mode | [S2 and Inpulse audio](docs/reviews/2026-11-26-s2-inpulse-audio.md) |
+
+## Supported boards
+
+| Target | Path | Display | Evidence |
+| --- | --- | --- | --- |
+| JC1060P470C_I_W_Y, ESP32-P4 v1.3 (rev103) | ESP-IDF 6.1 with the Rust core, `firmware-idf/legacy-jc1060` | 7 inch, 1024×600, JD9165 / GT911 | Runs on the owner's unit; each image on the [status page](docs/DEVELOPMENT_STATUS.md#the-boards-images) |
+| JC1060P470C_I_W_Y, ESP32-P4 v3.2 (rev302) or newer | Native `esp-hal` firmware, `firmware-rust/apps/m1-firmware` | as above | Compiles only |
+| JC8012P4A1C_I_W_Y | Native `esp-hal` firmware | 10.1 inch, 800×1280, JD9365 / GSL3680 | Source-audited candidate, not qualified |
+
+Both boards have 16 MiB of flash and 32 MiB of PSRAM. See the
+[hardware matrix](docs/boards/GUITION_HARDWARE_MATRIX_2026-10-20.md).
+
+## Hardware
+
+| Part | Purpose |
+| --- | --- |
+| Guition `JC1060P470C_I_W_Y` | ESP32-P4 board with the 7-inch touchscreen; its ESP32-C6 carries the Wi-Fi |
+| Pioneer DDJ-FLX4 | Control surface, and the USB audio device for MAIN and headphones |
+| USB hub on the HS port | The FLX4 and both sticks; it needs no supply of its own |
+| One or two exFAT USB sticks | Rekordbox exports with the classic Device Library (`export.pdb`) |
+| Epson RX8025T with a CR1220 battery | The clock, on the touch panel's I2C bus; it keeps time switched off |
+| Powered speakers and headphones | On the FLX4's RCA MASTER and headphone jack |
+
+> [!CAUTION]
+> The board's VBUS is hard-wired to its USB 5 V input. A hub with its own adapter fed
+> about 5 V back to the board in a test, so run the hub without one. Read the
+> [USB topology](docs/boards/JC1060_USB_TOPOLOGY.md) and the
+> [recovery guide](docs/boards/JC1060_LEGACY_RECOVERY.md) before changing the wiring or
+> flashing over USB.
+
+## Connect the system
+
+1. Power the board through its **FS** USB-C port, today from a computer's port.
+2. Plug a USB hub into the **HS** port, then the DDJ-FLX4 and one or two sticks into the
+   hub. The first stick plugged in is **USB 1**.
+3. Connect the speakers to the FLX4's RCA MASTER output and headphones to its jack, with
+   the levels down.
+4. Wait for the boot screen and the library scan. Open **LIBRARY**, select a track and
+   press **LOAD** for deck 1.
+
+The final layout puts the board's power on CN2 and the FLX4 alone on the FS port. The
+service console is already on UART0 ([service link](docs/boards/JC1060_UART0_SERVICE.md)).
+
+## Touchscreen and controller workflow
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/manual/screen-overview.webp" alt="The Overview: both decks' 3-band waveforms with a neon green playhead, the phase strip between them, the FX column and both deck cards"></td>
+    <td width="50%"><img src="docs/manual/screen-library.webp" alt="The Library: ten track rows sorted by BPM, with LOAD D1, LOAD D2, PLAYLIST, USB 1, USB 2, BPM ±4% and the sort buttons"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Overview</b>: waveforms, phase strip, decks and Beat FX</sub></td>
+    <td align="center"><sub><b>Library</b>: USB 1 or USB 2, playlists, sorting, BPM ±4 %</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/manual/screen-hot-cues.webp" alt="The Hot Cues page: pads A to H for both decks in their cue colours"></td>
+    <td><img src="docs/manual/screen-memory-cues.webp" alt="The MEMORY lists of both decks with STORE, RESET, MEMORY and DELETE"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Hot Cues</b> A–H on both decks</sub></td>
+    <td align="center"><sub><b>Memory cues</b>: STORE, DELETE, RESET</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/manual/screen-beat-fx.webp" alt="The Beat FX page: Filter, Echo, Flanger and Delay, beat values, the channel and DEPTH"></td>
+    <td><img src="docs/manual/screen-settings.webp" alt="The Settings page: network, LOAD LOCK, jog mode, brightness, MAIN TRIM, headphones, screensaver and firmware"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Beat FX</b>: Filter, Echo, Flanger, Delay</sub></td>
+    <td align="center"><sub><b>Settings</b>, kept on flash</sub></td>
+  </tr>
+</table>
+
+- **Overview** shows both decks' waveforms in rekordbox's three bands, the phase strip,
+  cover art, time, BPM, pitch, Master Tempo, Quantize and the active Beat FX. A tap on a
+  deck's overview seeks there.
+- **Library** browses one stick at a time, its tracks, folders and playlists, and loads
+  onto either deck. A track loads onto one deck while the other plays.
+- **Hot Cues** sets, recalls and deletes Hot Cues A–H, and edits each track's memory
+  cues. Ruzina keeps its own cues in a flash journal.
+- **Settings** has LOAD LOCK, VINYL or CDJ per deck, brightness, MAIN trim, headphones
+  STEREO or SPLIT, and the screensaver's wait.
+- The DDJ-FLX4 controls transport, jogs, tempo, the mixer and EQ, the pads, loops, Beat
+  Jump, SYNC, Censor (SHIFT + PLAY) and the effects, with its LEDs.
+
+The screensaver shows the RUZINA wordmark and one of the owner's sayings each minute. The
+first touch, press or jog wakes the screen and does nothing else.
+
+## Web Remote and updates
+
+<table>
+  <tr>
+    <td width="62%"><img src="docs/manual/web-remote-console.webp" alt="Web Remote on a wide screen: both overviews, deck 1 with its pads, the mixer and deck 2, with the crossfader at the bottom"></td>
+    <td width="38%"><img src="docs/manual/web-remote-phone.webp" alt="Web Remote on an upright phone: the master tempo, the deck tabs, both overviews and both deck cards"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Sideways or on a wide screen</sub></td>
+    <td align="center"><sub>Upright on a phone</sub></td>
+  </tr>
+</table>
+
+1. Join the deck's own network shown in **SETTINGS** (an ESP32-C6 via ESP-Hosted).
+2. Open [`http://192.168.4.1`](http://192.168.4.1). The page shows the overviews,
+   meters, Hot Cues 1–8, the EQ and mixer, and the library of USB 1 or USB 2.
+3. **SETUP** holds the deck's settings, each stick's state, the clock, the network's
+   password, the controller profiles and **FIRMWARE UPDATE**.
+
+A firmware update is a `.ddjota` bundle signed with the Ruzina key. It is written into the
+app slot the deck is not running and kept once its Web Remote answers and no deck plays.
+Otherwise the bootloader goes back to the previous image. Only a newer build installs
+straight away; for an older one the page asks first
+([OTA](docs/reviews/2026-11-25-web-remote-ota.md)).
+
+<p align="center">
+  <img src="docs/manual/screen-updating.webp" width="49%" alt="UPDATING FIRMWARE on the deck screen under the RUZINA wordmark">
+  <img src="docs/manual/screen-screensaver.webp" width="49%" alt="The screensaver: the RUZINA wordmark on black with a saying below it">
+</p>
+
+## Screen palette
+
+Every colour of the deck screen, by its role, as `overview.slint` and `slint_ui.rs` have it
+on main. The [per-element palette](docs/palette/ruzina-screen-palette.png) from the GUI
+pass (2026-11-26) also gives each colour as the RGB565 panel shows it.
+
+<p align="center">
+  <img src="docs/palette/ruzina-gui-palette.png" width="720" alt="The Ruzina screen palette: base, decks and transport, Hot Cues A–H, waveform and lanes, phase strip, meters, Beat FX and Library key colours, each with its hex code and role">
+</p>
+
+## Current state
+
+The owner's JC1060 runs the ESP-IDF path. Which image it keeps, and the last one measured,
+is on the [status page](docs/DEVELOPMENT_STATUS.md#the-boards-images). Every point has a
+dated review with its device evidence: a log with counters, the owner's observation on
+the board, or both. The long soaks (35 to 42 minutes, 0/0 underruns) were scripted, with
+counters only; the owner's listening checks are separate, shorter runs.
 
 **Open:**
-- USB audio fills over the 3 ms target, with no underruns. Since the decoders wait for a
-  gap between fills, 1.7 % of Master Tempo fills take over 3 ms, the longest 3.7 ms
-  (s252p; 15.1 % before). Each figure, with its image and workload, is on the
-  [status page](docs/DEVELOPMENT_STATUS.md#open).
+- USB audio fills sometimes go over the 3 ms target, with no underruns; each figure,
+  with its image and workload, is on the [status page](docs/DEVELOPMENT_STATUS.md#open).
 - Slint's scene preparation is still 16 to 26 ms of a big frame.
-- While a firmware update is written, USB audio fills stall (both decks are stopped).
+- USB audio stops while a firmware update is written (both decks are stopped).
 - The FLX4 drops and enumerates again once at every boot.
-- A cover file is read in one turn of 80 to 90 ms, and a stick seated badly attaches at
-  full speed and stops the hub's events until a warm restart.
-- In the SD build only: an SD clock failure at the first boot after a flash.
+- An external DAC for MAIN (PCM5102A) and the headphones (TLV320DAC3100) is planned, not
+  wired ([plan](docs/boards/JC1060_EXTERNAL_AUDIO_PLAN.md)).
 
 **Evidence layers:** each claim names its layer.
-- **Physical:** this JC1060 on the legacy path.
+- **Physical:** this JC1060 on the ESP-IDF path.
 - **Host and simulator:** [`firmware-rust`](firmware-rust/README.md).
-- **Native `esp-hal` firmware** (`apps/m1-firmware`, silicon rev 302 and up): compiles
-  only.
+- **Native `esp-hal` firmware** (silicon rev 302 and up): compiles only.
 - **The JC8012:** not qualified.
 
-The [status page](docs/DEVELOPMENT_STATUS.md) lists each feature with its evidence. The
-bring-up campaign of 2026-11-01 to 2026-11-03 is
-[archived](docs/reviews/2026-11-03-checkpoint-archive.md).
+## Origin
 
-Pajoniiir **M2.5** is now the released functional reference. The rewrite started
-from M2.2; the [M2.5 parity audit and plan](docs/M2_5_PARITY_PLAN.md) records the
-remaining differences and separately evaluates newer shared-P4 beta/master work.
+Ruzina is a Rust rewrite of the C firmware
+[Pajoniiir](https://github.com/dvucinozd/Pajoniiir), which started from its M2.2. Its
+**M2.5** release is the functional reference: the
+[M2.5 parity audit and plan](docs/M2_5_PARITY_PLAN.md) records the remaining differences.
+Pajoniiir's DDJ-FLX4 profile and its Censor were carried over.
 
-## Development boards
+## Build from source
 
-| Model | Documented display | Controller / touch | Documented memory |
-|---|---|---|---|
-| JC1060P470C_I_W_Y | 7 inch, 1024x600 | JD9165 / GT911 | 16 MiB flash, 32 MiB PSRAM |
-| JC8012P4A1C_I_W_Y | 10.1 inch, 800x1280 | JD9365 / GSL3680 | 16 MiB flash, 32 MiB PSRAM |
+The deck image is built with ESP-IDF **6.1** and Rust **1.95.0**, into a new output
+directory, from the repository root:
 
-The JC1060 has arrived: its unit is an ESP32-P4 v1.3 (rev103), recorded with the
-[COM3 evidence](docs/boards/evidence/jc1060-20261030-com3). The JC8012 is still a
-source-audited candidate. See the [hardware matrix](docs/boards/GUITION_HARDWARE_MATRIX_2026-10-20.md).
+```sh
+python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --slint-ui --fill-iram --usb-stick --version sNNN
+python firmware-idf/legacy-jc1060/tools/ota_bundle.py bundle --private-key KEY.pem --input /absolute/new/play/build/ruzina_legacy_probe.bin --output sNNN.ddjota
+python -m unittest discover -s firmware-idf/legacy-jc1060/tools/tests -v
+```
 
-## Software available
+The [legacy README](firmware-idf/legacy-jc1060/README.md#build-recipes-for-the-deck-screen-image)
+has every flag and the profile images. The deck screen's pages can be drawn on the PC:
 
-- Two-deck semantic transport, controller profiles, Hot Cues, loops, Sync and Beat Jump.
-- Bounded WAV/MP3/FLAC source decoding, PCM history, Master Tempo, scratch,
-  mixer, Beat/Pad FX and separate MAIN/headphone render paths.
-- Rekordbox PDB and DAT/EXT analysis with media/load generation fencing.
-- Interactive Slint simulator, RGB565 waveform rendering and UI screenshot goldens.
-- Bounded service/health observations and optional analysis diagnostics.
-- Per-board diagnostic packages, read-only flash RDID, an opt-in PSRAM scratch
-  test, and inactive display/touch adapter contracts.
+```sh
+cd firmware-idf/legacy-jc1060/rust-core
+cargo run --example render_screens --features "idf-soak-autoplay idf-slint-ui" -- /absolute/out
+```
 
-The default firmware runs the scheduler. Guition diagnostics do not start
-product USB, storage or audio owners. `integration-check` compiles reusable owner
-modules without acquiring their board resources or starting them. It cannot be
-combined with a Guition selector.
-
-Experimental APTA remains excluded from simulator/default firmware dependencies.
-The original `codex/native-apta-consumer` branch remains unmerged.
-
-## Next software work
-
-PDB titles, S3CP v2/v3/v4, CUE/VINYL/CDJ, load lock, playlists, artwork/PWV4
-and indexed MP3 seeking have shared implementations and host coverage.
-The simulator serves the Web Remote page and status/control/library/load APIs.
-
-HTTP profile/network configuration and diagnostics are connected to host owners;
-incremental signed OTA has HTTP/A-B composition tests with explicit synthetic
-trust. The demo simulator leaves OTA upload unavailable until a product
-trust/project/slot adapter is selected. Next: extend permitted real-media fixtures,
-then wire and qualify the per-board product runtime. The [current status matrix](docs/DEVELOPMENT_STATUS.md)
-distinguishes host, simulator, target compilation and physical evidence.
-Extra controllers and Pro DJ Link remain separate optional scope.
-
-## Audio policy
-
-MAIN automatically prefers a present, initialized external stereo DAC, then a
-compatible controller's MAIN output; otherwise MAIN is muted.
-**Headphones/CUE/PFL always use the controller.** MAIN switching does not reroute
-headphones. External DAC detection and I2S output remain planned. FLX4 UAC headphone
-playback has bounded device evidence; two-deck MAIN/PFL requires its own campaign.
-The [external audio plan](docs/boards/JC1060_EXTERNAL_AUDIO_PLAN.md) also records
-a later optional headphone DAC and independent Settings; that extension is not
-the current implemented headphone policy.
-The boards' onboard mono speaker codec is not the stereo MAIN/headphone path.
-
-## Build and simulate
-
-Use the committed Rust 1.95.0 toolchain and lockfiles. From `firmware-rust`:
+The shared Rust workspace, the desktop simulator and the native firmware, from
+`firmware-rust`:
 
 ```sh
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo run --locked -p desktop-simulator -- --board jc1060
-cargo run --locked -p desktop-simulator -- --board jc8012
 python3 tools/check_docs.py
 ```
 
-Linux simulator builds need the platform font/window libraries installed by
-[host CI](.github/workflows/rust-host.yml). For P4, from
-`firmware-rust/apps/m1-firmware`:
+For the native P4 firmware, from `firmware-rust/apps/m1-firmware`:
 
 ```sh
 rustup target add --toolchain 1.95.0 riscv32imafc-unknown-none-elf
 cargo +1.95.0 build --locked --release --features board-jc1060,board-diagnostics
-cargo +1.95.0 build --locked --release --features board-jc8012,board-diagnostics
 ```
 
-Build each model separately. The [first-boot package tool](firmware-rust/tools/guition_first_boot.py)
-retains per-model ELFs, source/build identity and hashes before another build can
-replace the target output. These are compile instructions; no programming layout
-or flash command is selected.
+Generated builds, `sdkconfig` files and signing keys stay out of Git. The bring-up build
+variants of October and November 2026 are in the tag `bringup-archive`.
 
-## Documentation
+## Project status and documentation
 
-- [Start here: agent handoff and exact continuation branch](docs/HANDOFF.md)
-- [Native firmware plan and next steps](docs/DEVELOPMENT.md)
-- [M2.5 parity audit, priorities and acceptance](docs/M2_5_PARITY_PLAN.md)
-- [Architecture](docs/M1_RUST_ARCHITECTURE.md)
+- [Online user manual](http://docs.ruzina.top/)
+- [Development status](docs/DEVELOPMENT_STATUS.md): each feature with its evidence, and
+  the board's images
+- [Handoff](docs/HANDOFF.md): the full log, newest last
+- [Legacy JC1060 path](firmware-idf/legacy-jc1060/README.md)
+- [JC1060 recovery](docs/boards/JC1060_LEGACY_RECOVERY.md)
+- [Native firmware plan](docs/DEVELOPMENT.md)
+- [M2.5 parity audit](docs/M2_5_PARITY_PLAN.md)
+- [Architecture](docs/M1_RUST_ARCHITECTURE.md) and [decisions](docs/adr/)
 - [Product requirements](docs/M1_RUST_PRODUCT_REQUIREMENTS.md)
-- [First boot and diagnostic packages](docs/boards/GUITION_FIRST_BOOT_2026-10-20.md)
-- [Board source fingerprints](docs/boards/source-manifest.json)
-- [Panel/touch source fingerprints](docs/boards/guition-display-sources-2026-10-21.json)
 - [Validation scope](docs/VALIDATION.md)
-- [Architecture decisions](docs/adr/)
 - [Rust workspace](firmware-rust/README.md)
 
 ## Repository layout
 
 ```text
-firmware-rust/apps/       desktop simulator and P4 firmware
-firmware-rust/crates/     reusable product, media, audio, controller and board modules
-firmware-rust/tools/      validation, stress and diagnostic packaging tools
 firmware-idf/legacy-jc1060/  the ESP-IDF 6.1 path with the shared Rust core: what runs on the JC1060
-tools/                   offline source, budget and readiness analyses
-docs/                    current product, board and development documentation
-.github/workflows/       host and P4 checks
+firmware-rust/apps/          desktop simulator and native P4 firmware
+firmware-rust/crates/        product, media, audio, controller, web and board modules
+firmware-rust/tools/         validation, stress and diagnostic packaging tools
+tools/                       offline source, budget and readiness analyses
+docs/                        product, board and development documentation; docs/manual is the user manual
+.github/workflows/           host, P4 and legacy checks
 ```
 
-For each new board: identify the unit, preserve factory firmware, establish ROM
-recovery, then qualify boot, memory, display/touch, storage, USB and audio
-independently for each exact image. Host tests and builds do not establish those
-physical results.
-- [C01/C02 operator preparation and recovery gates](docs/boards/GUITION_C01_C02_READINESS.md)
-- [Per-model peripheral ownership cards](docs/boards/GUITION_PERIPHERAL_OWNERSHIP.md)
+For each new board: identify the unit, keep its factory firmware, establish ROM recovery,
+then qualify boot, memory, display and touch, storage, USB and audio for each exact
+image. Host tests and builds do not establish those physical results.
