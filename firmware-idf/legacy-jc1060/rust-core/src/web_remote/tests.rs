@@ -500,9 +500,10 @@ fn the_status_shows_the_loaded_tracks_title_and_duration() {
 }
 
 /// A firmware upload's request head for `len` body bytes, with or without the marker.
+/// The sample bundle is no newer than any build, so it asks for an older one.
 fn ota_head(len: usize, marker: bool) -> std::string::String {
     std::format!(
-        "POST /api/ota/p4 HTTP/1.1\r\nHost: 192.168.4.1\r\n{}Content-Type: application/octet-stream\r\nContent-Length: {len}\r\n\r\n",
+        "POST /api/ota/p4?older=1 HTTP/1.1\r\nHost: 192.168.4.1\r\n{}Content-Type: application/octet-stream\r\nContent-Length: {len}\r\n\r\n",
         if marker { "X-DDJ-Control: 1\r\n" } else { "" }
     )
 }
@@ -553,6 +554,15 @@ fn a_streamed_firmware_upload_passes_the_guard_and_answers_what_ended_it() {
     assert_eq!(stream_feed(token, &tampered), 400);
     assert!(stream_finish(token, 400).starts_with("HTTP/1.1 400"));
     assert!(stream_finish(token, 0).starts_with("HTTP/1.1 409"));
+    // Without `older=1`, a build no newer than the one running is refused at its header.
+    let plain = ota_head(SAMPLE.len(), true).replace("?older=1", "");
+    let (status, token) = stream_open(&plain);
+    assert_eq!(status, 0);
+    assert_eq!(stream_feed(token, &SAMPLE[..212]), 412);
+    assert!(stream_finish(token, 412).starts_with("HTTP/1.1 412"));
+    // Any other query is not taken.
+    let other = ota_head(SAMPLE.len(), true).replace("?older=1", "?older=yes");
+    assert_eq!(stream_open(&other).0, 400);
 }
 
 #[test]

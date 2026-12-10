@@ -467,6 +467,7 @@ function renderSettings(data) {
   const info = data.info || {};
   $('#info-network').textContent = info.network || '—';
   $('#info-firmware').textContent = info.firmware || '—';
+  runningFirmware = info.firmware || '';
   $('#info-slot').textContent = info.slot || '—';
   $('#info-built').textContent = info.built || '—';
   $('#info-controller').textContent = info.controller || 'none';
@@ -555,24 +556,52 @@ function firmwareProblem(file) {
   if (file.size < BUNDLE_MIN || file.size > BUNDLE_MAX) return 'That file is not a firmware bundle';
   return null;
 }
+// The firmware the deck runs, as its settings last said.
+let runningFirmware = '';
+// A build's number: the digits after its version's leading `s` (s291, s254f).
+function buildNumber(version) {
+  const match = /^s(\d+)/.exec(version || '');
+  return match ? Number(match[1]) : null;
+}
+// Whether `version` is a later build than `running`, as the deck judges it.
+function newerBuild(version, running) {
+  const next = buildNumber(version);
+  const now = buildNumber(running);
+  return next !== null && now !== null && next > now;
+}
+// The bundle's signed version: its header's bytes 52 to 84, up to the first zero.
+async function bundleVersion(file) {
+  const bytes = new Uint8Array(await file.slice(52, 84).arrayBuffer());
+  const end = bytes.indexOf(0);
+  return String.fromCharCode(...bytes.subarray(0, end < 0 ? bytes.length : end));
+}
 // What the deck's refusal means.
 function firmwareRefusal(status, text) {
   return {
     400: 'Not a bundle signed for this deck',
     409: 'Stop both decks first',
+    412: 'Not newer than the firmware the deck runs',
     413: 'That file is not a firmware bundle',
     500: 'The deck could not write the firmware; it keeps the one it runs',
     503: 'Another update is in progress',
   }[status] || text || `Update failed (${status})`;
 }
 // Sends the bundle whole as the request body, showing its progress. The deck answers
-// once the firmware is in its slot and checked, then restarts into it.
-function installFirmware(file) {
+// once the firmware is in its slot and checked, then restarts into it. A build no newer
+// than the one running goes only once the owner confirms it: the deck refuses it
+// otherwise, and this asks before the upload rather than after.
+async function installFirmware(file) {
   const problem = firmwareProblem(file);
   if (problem) { message(problem); return false; }
+  const version = await bundleVersion(file);
+  const older = !newerBuild(version, runningFirmware);
+  if (older && !confirm(`${version || 'This bundle'} is not newer than ${runningFirmware || 'the firmware'} on the deck. Install it anyway?`)) {
+    message('Not installed: the deck keeps its firmware');
+    return false;
+  }
   const progress = $('#firmware-progress');
   const request = new XMLHttpRequest();
-  request.open('POST', '/api/ota/p4');
+  request.open('POST', older ? '/api/ota/p4?older=1' : '/api/ota/p4');
   request.setRequestHeader('X-DDJ-Control', '1');
   request.setRequestHeader('Content-Type', 'application/octet-stream');
   progress.hidden = false;

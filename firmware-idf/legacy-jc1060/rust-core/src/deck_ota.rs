@@ -12,6 +12,12 @@
 //!
 //! The slot is written while USB audio runs, which stalls its fills, so an update starts
 //! only with both decks stopped (as a change of the network's password does).
+//!
+//! A bundle must also be newer than the firmware running: its signed version's build
+//! number (`s292` after `s291`, [`build_number`]) is higher. An older or the same build,
+//! or a version without a number, goes in only when the page asked for it
+//! (`?older=1`, after the owner confirmed): a way back to a build known to work, never
+//! one a stray file takes.
 use core::sync::atomic::{AtomicBool, Ordering};
 use ruzina_ota::bundle::{ESP32P4_CHIP_ID, Expected, SLOT_IMAGE_SIZE_MAX, TARGET_P4};
 use ruzina_ota::install::{Playback, SlotFlash};
@@ -54,9 +60,15 @@ pub(crate) struct Upload {
 }
 
 impl Upload {
-    pub(crate) fn new(total: usize) -> Result<Self, PushError> {
+    /// `older`: the owner confirmed a build no newer than the one running.
+    pub(crate) fn new(total: usize, older: bool) -> Result<Self, PushError> {
+        let push = Push::new(total, EXPECTED.max_image_size)?;
         Ok(Self {
-            push: Push::new(total, EXPECTED.max_image_size)?,
+            push: if older {
+                push
+            } else {
+                push.admitting(newer_than_running)
+            },
         })
     }
 
@@ -75,6 +87,25 @@ impl Upload {
     pub(crate) fn cancel(&mut self) {
         self.push.cancel(&mut Slot, &mut Decks);
     }
+}
+
+/// A build's number: the digits after its version's leading `s` (`s291`, `s254f`), as
+/// the builds are named; `None` for any other version.
+pub(crate) fn build_number(version: &str) -> Option<u32> {
+    let digits = version.strip_prefix('s')?;
+    let end = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
+    digits[..end].parse().ok()
+}
+
+/// Whether `version` is a later build than `running`: both numbered, and its number higher.
+pub(crate) fn newer(version: &str, running: &str) -> bool {
+    matches!((build_number(version), build_number(running)), (Some(new), Some(old)) if new > old)
+}
+
+fn newer_than_running(version: &str) -> bool {
+    newer(version, crate::web_remote::firmware_texts().0)
 }
 
 /// The slot the deck is not running (`main/ota_slot.c`).
@@ -223,7 +254,7 @@ mod tests {
             bundle::parse_header(&other_key, &EXPECTED).err(),
             Some(bundle::ManifestError::Key)
         );
-        let mut upload = Upload::new(SAMPLE.len()).unwrap();
+        let mut upload = Upload::new(SAMPLE.len(), true).unwrap();
         let mut tampered = SAMPLE.to_vec();
         tampered[100] ^= 1;
         // The host's slot has no room, so even a good header stops there; a tampered
@@ -232,12 +263,35 @@ mod tests {
             upload.feed(&tampered[..HEADER_SIZE + 24]),
             Err(PushError::Invalid)
         );
-        let mut upload = Upload::new(SAMPLE.len()).unwrap();
+        let mut upload = Upload::new(SAMPLE.len(), true).unwrap();
         assert_eq!(
             upload.feed(&SAMPLE[..HEADER_SIZE + 24]),
             Err(PushError::Flash)
         );
         assert!(!restart_due());
+    }
+
+    #[test]
+    fn a_build_no_newer_than_the_running_one_needs_the_owner_to_ask_for_it() {
+        assert_eq!(build_number("s291"), Some(291));
+        assert_eq!(build_number("s254f"), Some(254));
+        assert_eq!(build_number("test-sample"), None);
+        assert_eq!(build_number("0.1.0-legacy-eval"), None);
+        assert_eq!(build_number("s"), None);
+        assert!(newer("s292", "s291"));
+        assert!(newer("s300p", "s291"));
+        assert!(!newer("s291", "s291"));
+        assert!(!newer("s290", "s291"));
+        assert!(!newer("s292", "0.1.0-legacy-eval"));
+        assert!(!newer("test-sample", "s291"));
+        // The sample bundle (`test-sample`) is not newer than any build: refused before
+        // the decks stop or the slot is touched, unless confirmed.
+        let mut upload = Upload::new(SAMPLE.len(), false).unwrap();
+        assert_eq!(
+            upload.feed(&SAMPLE[..HEADER_SIZE + 24]),
+            Err(PushError::Refused)
+        );
+        assert!(!crate::screen_idle::updating());
     }
 
     #[test]
@@ -265,8 +319,8 @@ mod tests {
 
     #[test]
     fn a_bundle_larger_than_a_slot_is_refused_at_once() {
-        assert!(Upload::new(HEADER_SIZE + SLOT_IMAGE_SIZE_MAX as usize).is_ok());
-        assert!(Upload::new(HEADER_SIZE + SLOT_IMAGE_SIZE_MAX as usize + 1).is_err());
-        assert!(Upload::new(100).is_err());
+        assert!(Upload::new(HEADER_SIZE + SLOT_IMAGE_SIZE_MAX as usize, false).is_ok());
+        assert!(Upload::new(HEADER_SIZE + SLOT_IMAGE_SIZE_MAX as usize + 1, false).is_err());
+        assert!(Upload::new(100, false).is_err());
     }
 }
