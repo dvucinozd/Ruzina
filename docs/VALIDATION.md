@@ -57,7 +57,7 @@ cargo +1.95.0 build --locked --release --features board-jc8012,guition-flash-pro
 cargo +1.95.0 check --locked --features integration-check,render-graph-bringup,sdmmc-profile-storage-bringup,runtime-health
 ```
 
-[P4 CI](../.github/workflows/rust-esp32p4.yml) lists the complete current
+[P4 CI](https://github.com/dvucinozd/ruzina-apta/blob/main/.github/workflows/rust-esp32p4.yml) lists the complete current
 compile/link matrix and independent Guition package variants. Its integration
 configurations only compile owner modules; they do not establish a product
 runtime or hardware task wiring. [Host CI](../.github/workflows/rust-host.yml)

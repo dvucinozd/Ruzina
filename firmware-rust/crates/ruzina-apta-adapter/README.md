@@ -10,8 +10,8 @@ The default crate is a workspace member for explicit tests and portability check
 `default-members`. The desktop simulator and default firmware do not depend on it. Explicit firmware
 `apta-usb0-bringup` compiles it only with `integration-check`; no resource or
 task startup is provided by that feature. See the
-[USB0 service gate](../../../docs/DEVELOPMENT.md).
-`check_apta_core_boundary.py` checks exclusion in desktop, default firmware and full audio
+[USB0 service gate](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/DEVELOPMENT.md).
+ruzina-apta's `check_apta_core_boundary.py` checks exclusion in desktop, default firmware and full audio
 owner dependency graphs, plus positive presence for the explicit opt-in profile. Production provider selection and Rekordbox ANLZ remain
 under their existing owners. Headphones remain controller-only.
 
@@ -115,7 +115,8 @@ cargo check --locked -p ruzina-apta-adapter --lib --features owned-handoff --tar
 ```
 
 The `library-deck-load` adapter feature is solely the host test's cfg name for
-including the actual Library-enabled product source. Native FAT32/exFAT tests
+including the actual Library-enabled product source; those tests (`product`, `usb0`)
+are in [ruzina-apta](https://github.com/dvucinozd/ruzina-apta). Native FAT32/exFAT tests
 retain real scanner/worker/consumer coverage; the older copied product-owner
 composition is replaced by tests of today's product/transport implementation.
 USB0/USB1 wiring, production scheduling/capacities, compressed analysis input,

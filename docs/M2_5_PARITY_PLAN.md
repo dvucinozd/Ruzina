@@ -122,7 +122,7 @@ The next software work can proceed while the boards are in transit:
    additional UAC format/controller selected for the product. They must not
    obscure incomplete P0 work or silently become support claims.
 
-The [board arrival sequence](DEVELOPMENT.md#board-arrival-sequence) continues in
+The [board arrival sequence](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/DEVELOPMENT.md#board-arrival-sequence) continues in
 parallel. `integration-check` remains compile-only. Each implementation batch
 requires its targeted regressions and relevant workspace/UI/target checks;
 physical acceptance, signing and public release require their own exact-image

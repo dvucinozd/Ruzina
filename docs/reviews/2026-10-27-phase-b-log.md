@@ -5,7 +5,7 @@ Phase A working changes preserved. No commit/push/flash performed.
 
 | Task | Host result | Evidence / limit |
 |---|---|---|
-| B01 | Implemented | [HTTP contract](../WEB_INTEGRATION_CONTRACT.md) was written before API implementation; strict config/schema, sizes, status codes and cancellation policy |
+| B01 | Implemented | [HTTP contract](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/WEB_INTEGRATION_CONTRACT.md) was written before API implementation; strict config/schema, sizes, status codes and cancellation policy |
 | B02 | Implemented | no_std server leases, <=4096-byte chunks, exact lengths; nonblocking simulator body state, absolute 30 s deadline, EOF/error cancellation, one active upload |
 | B03 | Implemented | HTTP config→SettingsOwner→RAM NOR→reload; HTTP S3CP→ProfileScanBuffers::install→RAM FS→rescan→activation validation→ProfileRuntime→semantic event |
 | B04 | Host composition verified | Incremental signed local Push owner→SlotFlash→A/B boot model through real WebServer admission/stream/finish. Demo Session upload deliberately 503 until explicit trust/project/slot adapter is selected |

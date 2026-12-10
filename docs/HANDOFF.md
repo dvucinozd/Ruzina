@@ -623,6 +623,15 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   fixes (#244). A firmware bundle must be a newer build than the running one, unless the
   owner confirms an older one on the page (#245, HTTP 412 otherwise). On s292 (all of
   main `b95a2db`): "sve radi".
+- **Native firmware split (2026-12-11):** the owner will build the native `esp-hal`
+  firmware later, in its own repository: [ruzina-apta](https://github.com/dvucinozd/ruzina-apta) (private). It took, with
+  their history (`git filter-repo` from main `2c99227`), `apps/m1-firmware`,
+  `apps/m1-factory`, the desktop simulator, `ruzina-service`, `ruzina-board-profile`,
+  `ruzina-media-usb-msc`, the APTA adapter's `product` and `usb0` tests, the native tools,
+  the P4 workflow and the native docs (the plan, architecture, ADR-001, first boot, C01/C02
+  readiness, peripheral ownership, the source manifest, the web management contract). It
+  takes the crates shared with the deck from Ruzina by git, pinned to one commit; the APTA
+  adapter stays here. Ruzina's host CI no longer installs Slint's system packages.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
@@ -1085,12 +1094,12 @@ baseline.
 
 1. [M2.5 parity audit and acceptance plan](M2_5_PARITY_PLAN.md): 20 open work
    items, pinned sources, implementation evidence, priorities and source links.
-2. [Development status](DEVELOPMENT.md) and [product requirements](M1_RUST_PRODUCT_REQUIREMENTS.md).
-3. [Architecture](M1_RUST_ARCHITECTURE.md), [validation](VALIDATION.md),
+2. [Development status](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/DEVELOPMENT.md) and [product requirements](M1_RUST_PRODUCT_REQUIREMENTS.md).
+3. [Architecture](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/M1_RUST_ARCHITECTURE.md), [validation](VALIDATION.md),
    [controller ADR](adr/ADR-004-controller-profile-platform.md) and
    [OTA ADR](adr/ADR-007-ota-boot-recovery.md).
 4. [Board matrix](boards/GUITION_HARDWARE_MATRIX_2026-10-20.md) and
-   [first-boot procedure](boards/GUITION_FIRST_BOOT_2026-10-20.md) before hardware work.
+   [first-boot procedure](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/boards/GUITION_FIRST_BOOT_2026-10-20.md) before hardware work.
 
 Repository: `https://github.com/dvucinozd/Ruzina.git`.
 Continuation branch: **`ogranak/m25-rust-parity-plan`**. Audit/planning commit:

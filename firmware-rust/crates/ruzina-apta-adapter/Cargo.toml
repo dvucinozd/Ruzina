@@ -29,7 +29,6 @@ ruzina-controller-session.workspace = true
 ruzina-mixer.workspace = true
 ruzina-hot-cues.workspace = true
 ruzina-audio-runtime.workspace = true
-ruzina-service.workspace = true
 
 [features]
 default = []
@@ -62,10 +61,3 @@ required-features = ["workers"]
 [[test]]
 name = "worker"
 required-features = ["workers"]
-[[test]]
-name = "product"
-required-features = ["library-deck-load"]
-
-[[test]]
-name = "usb0"
-required-features = ["library-deck-load"]

@@ -16,7 +16,7 @@ The owner supplied the current vendor packages in:
 - `C:/Users/Daniel/Desktop/ESP-BOARDS/JC1060P470C_I_W_Y`
 - `C:/Users/Daniel/Desktop/ESP-BOARDS/JC8012P4A1C_I_W_Y`
 
-These packages take precedence over older public demos for this preparation. Selected immutable file hashes and relative paths are recorded in [source-manifest.json](source-manifest.json). No vendor executables were run. Vendor code, firmware payloads and panel tables were inspected only in the external research directory and are not imported into the Rust source tree.
+These packages take precedence over older public demos for this preparation. Selected immutable file hashes and relative paths are recorded in [source-manifest.json](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/boards/source-manifest.json). No vendor executables were run. Vendor code, firmware payloads and panel tables were inspected only in the external research directory and are not imported into the Rust source tree.
 
 The public comparison baseline is [guitionofficial/P4-series at 9f151095](https://github.com/guitionofficial/P4-series/tree/9f1510954d281e30b19cd8baf115e2ed2a65a90a). Its older JC8012 schematic PNGs are secondary to the local seven-page PDF. The vendor's [model-selection table](https://www.guition.com/model-selection) incorrectly lists 1024x600 for JC8012; the supplied specification p3/p4 and actual JD9365 BSP branch establish the documented 800x1280 candidate.
 
@@ -95,7 +95,7 @@ or GSL3680 payload is bundled or selected for the arriving units.
 
 ## First work after arrival
 
-Use the [first-boot procedure](GUITION_FIRST_BOOT_2026-10-20.md). Record exact
+Use the [first-boot procedure](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/boards/GUITION_FIRST_BOOT_2026-10-20.md). Record exact
 unit/panel/PCB identity, eFuse revision, flash identity and actual memory mode/size.
 Capture factory logs and a verified backup, establish ROM recovery and choose a
 board-specific programming procedure before any firmware replacement.
@@ -106,4 +106,4 @@ attaching powered host peripherals. The onboard mono speaker path is separate
 from the required stereo MAIN and controller-only headphones.
 
 Every result belongs to one board/unit and exact image. See
-[development status](../DEVELOPMENT.md) and [validation](../VALIDATION.md).
+[development status](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/DEVELOPMENT.md) and [validation](../VALIDATION.md).
