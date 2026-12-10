@@ -3,9 +3,7 @@
 #include <stdio.h>
 #include "sdkconfig.h"
 #include "esp_chip_info.h"
-#if !CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
 #include "esp_flash.h"
-#endif
 #include "esp_idf_version.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -185,7 +183,6 @@ done:
 #endif
 #endif
 
-#if !CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
 static void restart_console(void *unused)
 {
     (void)unused;
@@ -205,7 +202,6 @@ static void restart_console(void *unused)
         vTaskDelay(pdMS_TO_TICKS(20));
     }
 }
-#endif
 
 void app_main(void)
 {
@@ -217,15 +213,11 @@ void app_main(void)
         printf("result=WRONG_UNIT_REVISION\nreadiness=NOT_QUALIFIED\n");
         return;
     }
-#if !CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
     uint32_t flash_bytes = 0;
     if (esp_flash_get_size(NULL, &flash_bytes) != ESP_OK || flash_bytes != 16777216) {
         printf("result=FLASH_GEOMETRY_MISMATCH\nreadiness=NOT_QUALIFIED\n");
         return;
     }
-#else
-    printf("execution=PURE_RAM\nflash_bytes=NOT_MEASURED\n");
-#endif
     const uint16_t raw[] = {0, 8192, 16383, UINT16_MAX};
     const int16_t expected[] = {1000, 0, -999, -999};
     for (unsigned i = 0; i < sizeof(raw) / sizeof(raw[0]); ++i) {
@@ -236,32 +228,8 @@ void app_main(void)
             return;
         }
     }
-#if !CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
     printf("flash_bytes=%" PRIu32 "\n", flash_bytes);
-#endif
     printf("result=SCALAR_RUST_CALLS_MATCH\nreadiness=NOT_QUALIFIED\n");
-#if CONFIG_RUZINA_MEMORY_TASK
-    extern bool ruzina_memory_task_probe(void);
-    if (!ruzina_memory_task_probe()) {
-        printf("s5_result=FAIL\nreadiness=NOT_QUALIFIED\n");
-        fflush(stdout);
-        return;
-    }
-    printf("s5_result=BOUNDED_MEMORY_FPU_EQ_SMOKE_MATCH\nreadiness=NOT_QUALIFIED\n");
-#endif
-#if CONFIG_RUZINA_DISPLAY_TOUCH
-    extern esp_err_t ruzina_display_touch_start(void);
-    if (ruzina_display_touch_start() != ESP_OK) {
-        printf("s6_result=INIT_FAILED\nreadiness=NOT_QUALIFIED\n");
-    }
-#endif
-#if CONFIG_RUZINA_SD_READONLY
-    extern esp_err_t ruzina_sd_readonly_start(void);
-    if (ruzina_sd_readonly_start() != ESP_OK) {
-        printf("sd_result=INIT_FAILED\nreadiness=NOT_QUALIFIED\n");
-    }
-#endif
-#if CONFIG_RUZINA_DECK_ENGINE
     /* Erasing flash stalls everything that runs from flash and PSRAM, the USB audio fill
      * included. Before the screen and USB audio start, the Hot Cue journal erases its
      * stale spare sectors, so that saves later need no erase. */
@@ -275,10 +243,8 @@ void app_main(void)
     const uint32_t settings = ruzina_legacy_settings_load();
     printf("settings state=%" PRIu32 " backlight_percent=%" PRIu32 " spare_erased=%" PRIu32 " us=%" PRId64 "\n",
            (settings >> 8) & 0xf, settings & 0xff, (settings >> 12) & 1, esp_timer_get_time() - settings_start);
-#if CONFIG_RUZINA_DISPLAY_TOUCH || CONFIG_RUZINA_LOAD_DISPLAY
     extern void ruzina_display_backlight(uint32_t percent);
     ruzina_display_backlight(settings & 0xff);
-#endif
 #if CONFIG_RUZINA_WIFI_REMOTE
     /* The deck's network's password, from NVS, before USB audio runs (wifi_remote.c). */
     extern void ruzina_wifi_load_password(void);
@@ -291,28 +257,21 @@ void app_main(void)
 #endif
 #endif
     fflush(stdout);
-#endif
-#if CONFIG_RUZINA_LOAD_DISPLAY
     /* Panel first, so the screen shows the mount; the load runs without it. */
     extern esp_err_t ruzina_load_display_start(void);
     if (ruzina_load_display_start() != ESP_OK) {
         printf("load_display=INIT_FAILED\n");
     }
-#endif
-#if CONFIG_RUZINA_SD_RUST_BRIDGE
     extern esp_err_t ruzina_sd_bridge_start(void);
     if (ruzina_sd_bridge_start() != ESP_OK) {
         printf("rust_sd_bridge=INIT_FAILED\nreadiness=NOT_QUALIFIED\n");
     }
-#endif
-#if CONFIG_RUZINA_USB_HOST_ENUM
     /* After the screen, so controller actions find it ready. */
     extern esp_err_t ruzina_usb_host_enum_start(void);
     esp_err_t usb_err = ruzina_usb_host_enum_start();
     if (usb_err != ESP_OK) {
         printf("usb_host=INIT_FAILED error=%s\n", esp_err_to_name(usb_err));
     }
-#endif
 #if CONFIG_RUZINA_WIFI_REMOTE
     /* Last, once USB audio runs: the deck's Wi-Fi and the Web Remote. */
     extern esp_err_t ruzina_wifi_start(void);
@@ -320,16 +279,12 @@ void app_main(void)
         printf("wifi=INIT_FAILED\n");
     }
 #endif
-#if !CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
     if (xTaskCreate(restart_console, "probe_restart", 2048, NULL, 1, NULL) != pdPASS) {
         printf("result=CONSOLE_TASK_CREATE_FAILED\n");
         fflush(stdout);
         return;
     }
     printf("execution=FLASH_BACKED\nrestart_command=UPPERCASE_R\n");
-#else
-    printf("restart_command=DISABLED_IN_PURE_RAM\n");
-#endif
     fflush(stdout);
     uint32_t heartbeat = 0;
     for (;;) {
@@ -337,10 +292,8 @@ void app_main(void)
         printf("heartbeat=%" PRIu32 " uptime_us=%" PRId64 "\n",
                ++heartbeat, esp_timer_get_time());
         fflush(stdout);
-#if CONFIG_RUZINA_DECK_ENGINE
         /* The deck's settings are saved here, on this internal-RAM stack, card or not. */
         extern void ruzina_legacy_settings_service(void);
         ruzina_legacy_settings_service();
-#endif
     }
 }

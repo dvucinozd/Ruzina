@@ -11,20 +11,14 @@ extern uint32_t ruzina_legacy_uac2_clock_begin(uint8_t *out, uint32_t *reply);
 extern int32_t ruzina_legacy_uac2_clock_done(int32_t ok, const uint8_t *bytes, uint32_t len, uint32_t now_ms,
                                              uint8_t *out, uint32_t *out_len, uint32_t *reply, uint32_t *wait_ms);
 extern void ruzina_legacy_uac2_clock_status(uint32_t *out);
-#if CONFIG_RUZINA_DECK_PLAY
 extern void ruzina_legacy_play_diagnostics(uint32_t *out);
-#endif
-#if CONFIG_RUZINA_DECK_MIX
 #include <stdatomic.h>
 #include "esp_timer.h"
 #include "fill_gap.h"
-#if CONFIG_RUZINA_DECK_ENGINE
 #include "esp_heap_caps.h"
-#endif
 /* Rust (deck_mix.rs): rendered frames, underrun blocks per deck, buffered
  * frames and rate per deck, limited MAIN samples. */
 extern void ruzina_legacy_mix_stats(uint32_t *out);
-#if CONFIG_RUZINA_DECK_ENGINE
 /* Rust (deck_engine.rs, deck_mix.rs): position ms and flags per deck;
  * unexecuted effects and refused loads. */
 extern void ruzina_legacy_engine_status(uint32_t *out);
@@ -32,15 +26,10 @@ extern uint32_t ruzina_legacy_engine_refused_loads(void);
 /* Rust (deck_mix.rs): Censor per deck: blocks held, starts, backward frames, history
  * edges, forced ends. */
 extern void ruzina_legacy_censor_stats(uint32_t *out);
-#endif
 /* Longest Rust fill of one transfer (six 1 ms packets of both decks). */
 static uint32_t uac_fill_max_us;
 static uac_fill_timing_t uac_fill_timing;
 static bool uac_any_iso_submitted;
-#elif CONFIG_RUZINA_DECK_PLAY
-/* Rust (deck_play.rs): played frames, underrun packets, buffered frames, rate. */
-extern void ruzina_legacy_play_stats(uint32_t *out);
-#endif
 
 /* Four isochronous OUT transfers of six 1 ms packets keep 24 ms queued. At
  * high speed a 1 ms bInterval is 8 microframes, and esp-usb fits at most
@@ -106,14 +95,11 @@ typedef struct { uint32_t generation; unsigned slot; } uac_context_t;
 static uac_context_t uac_context[UAC_TRANSFERS], uac_control_context, uac_fb_context;
 static void uac_start_stream(enum uac_fill_phase phase);
 static void uac_begin_selected(void);
-#if CONFIG_RUZINA_DECK_ENGINE
 extern uint32_t ruzina_legacy_resources_state(void);
 static bool uac_wait_resources;
-#endif
 
 static void uac_start_poll(void)
 {
-#if CONFIG_RUZINA_DECK_ENGINE
     if (!uac_wait_resources) return;
     if (gone || !device) { uac_wait_resources=false; return; }
     uint32_t state=ruzina_legacy_resources_state();
@@ -128,10 +114,8 @@ static void uac_start_poll(void)
         printf("usb_uac unavailable=RESOURCE_INIT_FAILED\n"); return;
     }
     uac_begin_selected();
-#endif
 }
 
-#if CONFIG_RUZINA_DECK_MIX
 /* The fills as the screen's core sees them (fill_gap.h): odd edges while one runs, the
  * last one's start and end, and the period between them. The screen waits for a gap
  * before each step of memory work, asleep, so the decoders keep their core meanwhile;
@@ -203,7 +187,6 @@ uint32_t ruzina_uac_decoder_wait_gap(uint32_t budget_us)
     atomic_store_explicit(&uac_decoder_waiting,false,memory_order_release);
     return (uint32_t)esp_timer_get_time()-start;
 }
-#endif
 
 static bool uac_refill(usb_transfer_t *transfer, enum uac_fill_phase phase)
 {
@@ -223,13 +206,10 @@ static bool uac_refill(usb_transfer_t *transfer, enum uac_fill_phase phase)
     uac_irq_stamp_t irq_before=ruzina_uac_irq_stamp();
     const uac_activity_stamp_t activity_before=ruzina_uac_activity_stamp();
 #endif
-#if CONFIG_RUZINA_DECK_MIX
     int64_t start = esp_timer_get_time();
     uac_fill_began((uint32_t)start);
-#endif
     uint32_t bytes = ruzina_legacy_uac_fill(transfer->data_buffer, (uint32_t)transfer->data_buffer_size,
                                             sizes, (uint32_t)uac_packets);
-#if CONFIG_RUZINA_DECK_MIX
     int64_t elapsed = esp_timer_get_time() - start;
     uint32_t took = elapsed > UINT32_MAX ? UINT32_MAX : (uint32_t)elapsed;
     uac_fill_ended((uint32_t)(start + elapsed));
@@ -260,9 +240,6 @@ static bool uac_refill(usb_transfer_t *transfer, enum uac_fill_phase phase)
 #endif
     if (took > uac_fill_max_us) uac_fill_max_us = took;
     uac_timing_record(&uac_fill_timing,phase,took,uac_any_iso_submitted,!bytes);
-#else
-    (void)phase;
-#endif
     if (!bytes) { uac_fill_errors++; return false; }
     for (int i = 0; i < uac_packets; ++i) transfer->isoc_packet_desc[i].num_bytes = (int)sizes[i];
     transfer->num_bytes = (int)bytes;
@@ -313,10 +290,7 @@ typedef struct {
 #endif
     uint32_t completed, stats[3], iso_errors, packet_errors, submit_errors, log_drops;
     uint32_t feedback_endpoint, feedback[4], feedback_errors;
-#if CONFIG_RUZINA_DECK_PLAY
     uint32_t diagnostics[4];
-#endif
-#if CONFIG_RUZINA_DECK_MIX
     uint32_t mix[8], fill_max_us;
     uint32_t generation;
     uac_fill_timing_t timing;
@@ -329,12 +303,7 @@ typedef struct {
     uint32_t cal_generation;
     bool profile_seen, over_seen, headroom_seen, cal_passed, irq_cal_passed;
 #endif
-#if CONFIG_RUZINA_DECK_ENGINE
     uint32_t engine[4], refused_loads, censor[10], usb_stack_free;
-#endif
-#elif CONFIG_RUZINA_DECK_PLAY
-    uint32_t play[4];
-#endif
 } uac_log_snapshot_t;
 static QueueHandle_t uac_log_queue;
 
@@ -362,7 +331,6 @@ static void uac_log_profile(const char *name,const uac_profile_record_t *r,bool 
 }
 #endif
 
-#if CONFIG_RUZINA_DECK_ENGINE
 static void uac_log_resources(const uac_log_snapshot_t *sample)
 {
     /* Heap walks and formatting stay on the low-priority logger, never
@@ -378,7 +346,6 @@ static void uac_log_resources(const uac_log_snapshot_t *sample)
            (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT),
            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
 }
-#endif
 
 static void uac_log_task(void *unused)
 {
@@ -421,10 +388,8 @@ static void uac_log_task(void *unused)
             " total_us=%" PRIu64 " max_us=%" PRIu32 " invalid=%" PRIu32 " saturated=%" PRIu32 "\n",
             service->generation,names[i],metrics[i]->count,metrics[i]->total_us,metrics[i]->max_us,service->invalid,service->saturated);
 #endif
-#if CONFIG_RUZINA_DECK_PLAY
         printf("producer_water low_us=%" PRIu32 "/%" PRIu32 " prime_max_us=%" PRIu32 "/%" PRIu32 " log_drops=%" PRIu32 "\n",
             sample.diagnostics[0],sample.diagnostics[1],sample.diagnostics[2],sample.diagnostics[3],sample.log_drops);
-#endif
         printf("usb_uac_stats transfers=%" PRIu32 " packets=%" PRIu32 " frames=%" PRIu32 " tone_packets=%" PRIu32
                " iso_errors=%" PRIu32 " packet_errors=%" PRIu32 " submit_errors=%" PRIu32 "\n",
                sample.completed, sample.stats[0], sample.stats[1], sample.stats[2],
@@ -433,7 +398,6 @@ static void uac_log_task(void *unused)
             printf("usb_uac_feedback ep=%02" PRIx32 " updates=%" PRIu32 " empty=%" PRIu32 " invalid=%" PRIu32
                    " frames_q16=%" PRIu32 " errors=%" PRIu32 "\n", sample.feedback_endpoint, sample.feedback[0],
                    sample.feedback[1], sample.feedback[2], sample.feedback[3], sample.feedback_errors);
-#if CONFIG_RUZINA_DECK_MIX
         printf("deck_mix_stats rendered=%" PRIu32 " underruns=%" PRIu32 "/%" PRIu32 " buffered=%" PRIu32 "/%" PRIu32
                " rate=%" PRIu32 "/%" PRIu32 " limited=%" PRIu32 " fill_max_us=%" PRIu32 "\n",
                sample.mix[0],sample.mix[1],sample.mix[2],sample.mix[3],sample.mix[4],sample.mix[5],sample.mix[6],sample.mix[7],sample.fill_max_us);
@@ -499,7 +463,6 @@ static void uac_log_task(void *unused)
         }
         printf("uac_profile_logger stack_free=%u\n",(unsigned)uxTaskGetStackHighWaterMark(NULL));
 #endif
-#if CONFIG_RUZINA_DECK_ENGINE
         uac_log_resources(&sample);
         printf("deck_engine_stats d1_ms=%" PRIu32 " d1_flags=%" PRIu32 " d2_ms=%" PRIu32 " d2_flags=%" PRIu32
                " refused_loads=%" PRIu32 "\n",
@@ -510,11 +473,6 @@ static void uac_log_task(void *unused)
                    sample.censor[0],sample.censor[1],sample.censor[2],sample.censor[3],sample.censor[4],
                    sample.censor[5],sample.censor[6],sample.censor[7],sample.censor[8],sample.censor[9]);
         }
-#endif
-#elif CONFIG_RUZINA_DECK_PLAY
-        printf("deck_play_stats played=%" PRIu32 " underruns=%" PRIu32 " buffered=%" PRIu32 " rate=%" PRIu32 "\n",
-               sample.play[0],sample.play[1],sample.play[2],sample.play[3]);
-#endif
     }
 }
 
@@ -531,10 +489,7 @@ static void uac_report(void)
     sample.producer_mask=ruzina_legacy_producer_profile_snapshot(sample.producers,3*PRODUCER_PROFILE_WORDS);
     sample.service=producer_service;
 #endif
-#if CONFIG_RUZINA_DECK_PLAY
     ruzina_legacy_play_diagnostics(sample.diagnostics);
-#endif
-#if CONFIG_RUZINA_DECK_MIX
     ruzina_legacy_mix_stats(sample.mix); sample.fill_max_us=uac_fill_max_us;
     sample.generation=uac_generation; sample.timing=uac_fill_timing;
 #if CONFIG_RUZINA_UAC_PROFILE
@@ -554,16 +509,11 @@ static void uac_report(void)
     sample.cal_generation=uac_cal_generation; sample.cal_passed=uac_cal_passed;
     sample.profile_seen=uac_profile_seen;sample.over_seen=uac_profile_over_seen;
 #endif
-#if CONFIG_RUZINA_DECK_ENGINE
     /* This is the client loop, not uac_iso_done/refill. The watermark belongs
      * to the USB client; the logger's own watermark is reported separately. */
     sample.usb_stack_free=(uint32_t)uxTaskGetStackHighWaterMark(NULL);
     ruzina_legacy_engine_status(sample.engine);sample.refused_loads=ruzina_legacy_engine_refused_loads();
     ruzina_legacy_censor_stats(sample.censor);
-#endif
-#elif CONFIG_RUZINA_DECK_PLAY
-    ruzina_legacy_play_stats(sample.play);
-#endif
     if (!uac_log_queue || uxQueueMessagesWaiting(uac_log_queue)) uac_log_drops++;
     sample.log_drops=uac_log_drops;
     if (uac_log_queue) (void)xQueueOverwrite(uac_log_queue,&sample);
@@ -615,12 +565,10 @@ static bool uac_fb_start(void)
 
 static void uac_start_stream(enum uac_fill_phase phase)
 {
-#if CONFIG_RUZINA_DECK_ENGINE
     if (ruzina_legacy_resources_state()!=2) {
         uac_step=UAC_OFF; uac_health.state=UAC_HEALTH_FAULT_HELD;
         return;
     }
-#endif
     uint32_t mps = uac_info[3];
     int started = 0;
     /* Allocate the complete pool before publishing any transfer. */
@@ -641,9 +589,7 @@ static void uac_start_stream(enum uac_fill_phase phase)
             uac_submit_errors++; uac_recovery_fault(&uac_health); break;
         }
         uac_iso_busy[i] = true; started++;
-#if CONFIG_RUZINA_DECK_MIX
         uac_any_iso_submitted=true;
-#endif
     }
     if (started == UAC_TRANSFERS) uac_health.state = UAC_HEALTH_STREAMING;
     printf("usb_uac stream=%s transfers=%d packets_per_transfer=%d generation=%" PRIu32 "\n",
@@ -809,15 +755,11 @@ static void uac_start(const usb_config_desc_t *config, usb_speed_t speed)
         uac_log_reject();
         return;
     }
-#if CONFIG_RUZINA_DECK_ENGINE
     /* Keep only the selected scalar format; never retain config's borrowed pointer. */
     uac_step=UAC_OFF;
     uac_health.state=UAC_HEALTH_STARTING;
     uac_wait_resources=true;
     uac_start_poll();
-#else
-    uac_begin_selected();
-#endif
 }
 
 static void uac_begin_selected(void)
@@ -829,9 +771,7 @@ static void uac_begin_selected(void)
 #if CONFIG_RUZINA_UAC_PROFILE
     uac_profile_ordinal=0;
 #endif
-#if CONFIG_RUZINA_DECK_MIX
     uac_timing_connection_begin(&uac_fill_timing); uac_any_iso_submitted=false;
-#endif
     uac_recovery_begin(&uac_health,uac_generation);
 #if CONFIG_RUZINA_UAC_PROFILE
     /* This is the USB-client task, before this connection's first audio submit.
@@ -889,9 +829,7 @@ static void uac_begin_selected(void)
 /* Waits for every audio transfer to leave the host, then frees and releases. */
 static bool uac_stop(void)
 {
-#if CONFIG_RUZINA_DECK_ENGINE
     uac_wait_resources=false;
-#endif
     if (uac_interface == 0xff) return true;
     uac_step = UAC_OFF;
     uac_health.state=UAC_HEALTH_STOPPING;

@@ -26,16 +26,12 @@ static void dark(uint16_t *fb) { memset(fb, 0, WIDTH * HEIGHT * 2); }
 unsigned ruzina_touch_poll(unsigned *raw_x, unsigned *raw_y, unsigned *x, unsigned *y, uint32_t *errors);
 /* Rust: asks the load task to preflight a track out of turn and report it. */
 extern void ruzina_legacy_load_select(uint32_t index);
-#if CONFIG_RUZINA_DECK_PLAY
 /* Rust (deck_play.rs): queue the track for the deck 1 decoder. */
 extern void ruzina_legacy_play_load(uint32_t deck, uint32_t index);
-#endif
-#if CONFIG_RUZINA_DECK_ENGINE
 /* Rust (deck_engine.rs): position ms and flags (1 loaded, 2 playing) per
  * deck, published atomically for this task. */
 extern void ruzina_legacy_engine_status(uint32_t *out);
 extern int32_t ruzina_legacy_engine_track(uint32_t deck);
-#endif
 
 #define COLS (WIDTH / 2 / FONT24_WIDTH)
 #define BANDS (HEIGHT / FONT24_HEIGHT)
@@ -137,14 +133,13 @@ static void band(unsigned row, void (*paint)(unsigned y, const status_t *), cons
 static void paint_header(unsigned y, const status_t *s)
 {
     if (s->deck_track[0] < 0 && s->deck_track[1] < 0) {
-        text(12, y, 80, ACCENT, "RUZINA  sd-rust-load  JC1060 v1.3  read-only SD  tap or browse a track");
+        text(12, y, 80, ACCENT, "RUZINA  status  JC1060 v1.3  read-only media  tap or browse a track");
         return;
     }
     for (unsigned deck = 0; deck < 2; ++deck) {
         unsigned x = deck * (WIDTH / 2) + 12;
         int32_t track = s->deck_track[deck];
         text(x, y, 3, ACCENT, deck ? "D2" : "D1");
-#if CONFIG_RUZINA_DECK_ENGINE
         /* "> m:ss" playing, "| m:ss" paused, then the title. */
         char clock[16];
         snprintf(clock, sizeof(clock), "%s%2" PRIu32 ":%02" PRIu32, (s->deck_flags[deck] & 2) ? ">" : "|",
@@ -152,9 +147,6 @@ static void paint_header(unsigned y, const status_t *s)
         text(x + 36, y, 7, (s->deck_flags[deck] & 2) ? ACCENT : FOREGROUND, clock);
         text(x + 36 + 8 * FONT24_WIDTH, y, COLS - 12, track >= 0 ? FOREGROUND : DIM,
              track >= 0 ? s->title[track] : "empty");
-#else
-        text(x + 36, y, COLS - 4, track >= 0 ? FOREGROUND : DIM, track >= 0 ? s->title[track] : "empty");
-#endif
     }
 }
 
@@ -266,13 +258,10 @@ static void ui_task(void *unused)
     drawn.selected = -1;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(100));
-#if CONFIG_RUZINA_DECK_ENGINE
         uint32_t engine[4];
         ruzina_legacy_engine_status(engine);
         int32_t confirmed[2] = {ruzina_legacy_engine_track(1), ruzina_legacy_engine_track(2)};
-#endif
         portENTER_CRITICAL(&lock);
-#if CONFIG_RUZINA_DECK_ENGINE
         for (unsigned deck = 0; deck < 2; ++deck) {
             if (shared.deck_track[deck] != confirmed[deck]) {
                 shared.deck_track[deck] = confirmed[deck]; shared.version++;
@@ -284,7 +273,6 @@ static void ui_task(void *unused)
                 shared.version++;
             }
         }
-#endif
         bool changed = shared.version != drawn.version;
         if (changed) now = shared;
         portEXIT_CRITICAL(&lock);
@@ -422,15 +410,10 @@ void ruzina_load_display_load(uint32_t deck)
     portENTER_CRITICAL(&lock);
     int32_t index = shared.selected;
     if (index >= 0) {
-#if !CONFIG_RUZINA_DECK_ENGINE
-        shared.deck_track[deck - 1] = index;
-#endif
         shared.version++;
     }
     portEXIT_CRITICAL(&lock);
-#if CONFIG_RUZINA_DECK_PLAY
     if (index >= 0) ruzina_legacy_play_load(deck, (uint32_t)index);
-#endif
 }
 #endif
 

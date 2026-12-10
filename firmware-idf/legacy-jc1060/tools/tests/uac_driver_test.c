@@ -6,12 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "uac_recovery.h"
-#ifndef UAC_TEST_TIMING
-#define UAC_TEST_TIMING 0
-#endif
-#define CONFIG_RUZINA_DECK_MIX UAC_TEST_TIMING
-#define CONFIG_RUZINA_DECK_PLAY UAC_TEST_TIMING
-#define CONFIG_RUZINA_DECK_ENGINE UAC_TEST_TIMING
+/* The driver always carries both decks and the engine: every image is the deck engine's
+ * (the bring-up builds without them live on in the tag bringup-archive). */
+#define UAC_TEST_TIMING 1
 static uint32_t resource_state=2;
 uint32_t ruzina_legacy_resources_state(void) { return resource_state; }
 #ifndef UAC_TEST_PROFILE

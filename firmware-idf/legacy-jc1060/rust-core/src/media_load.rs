@@ -5,7 +5,7 @@
 //! filesystem operation, cache hits included. The caller keeps the catalog,
 //! the deck's load gate and the final commit. Analysis publication allocates;
 //! the `idf-media-load` target form takes those allocations from the IDF PSRAM
-//! heap (`idf_alloc`); the `sd-rust-load` profile selects it.
+//! heap (`idf_alloc`); the deck engine builds on it.
 #![forbid(unsafe_code)]
 
 use crate::exfat_fixture::Volume;

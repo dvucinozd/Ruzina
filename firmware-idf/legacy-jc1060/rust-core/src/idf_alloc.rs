@@ -2,9 +2,9 @@
 //!
 //! Memory policy (ADR-008): library and analysis data live in PSRAM; internal
 //! SRAM stays for DMA bounce buffers, queues and task stacks. There is no
-//! internal-RAM fallback, so a profile selecting this feature must initialize
+//! internal-RAM fallback, so the build must initialize
 //! PSRAM for capability allocation (`CONFIG_SPIRAM`, `CONFIG_SPIRAM_USE_CAPS_ALLOC`,
-//! as the memory profile does), or every allocation fails. A failed allocation
+//! as `sdkconfig.deck-engine.defaults` does), or every allocation fails. A failed allocation
 //! returns null; Rust's allocation-error handler then panics, and the panic
 //! handler aborts into IDF's reset policy. PSRAM placement claims no DMA or
 //! cache coherency: these buffers are CPU-only.
