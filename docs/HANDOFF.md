@@ -614,7 +614,15 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
 - **Playlist trees freed (2026-12-09):** [every tree taken down is freed](reviews/2026-12-09-shelf-retire.md),
   branch `ogranak/shelf-retire`, finding 6 of the review of main `f68993c` (finding 8 of
   `2993aac`). Trees taken down go onto one list, freed together once no read is in;
-  `publish_shelf` no longer spins. Host-tested; not yet on the board.
+  `publish_shelf` no longer spins. On s292 (main `b95a2db`): "sve radi".
+- **Review of main `dbcd56f` (2026-12-10):** a whole-main review, 24 findings, fixed in
+  #240–#245. CI builds and tests the image the board plays (#240). A stick that cannot be
+  read says so, and the old status screen leaves Slint builds (#241). The engine counters
+  say what they count, and loads read no more than they use (#242). The deck screen takes
+  one snapshot per read and builds its texts when they change (#243). Small C and comment
+  fixes (#244). A firmware bundle must be a newer build than the running one, unless the
+  owner confirms an older one on the page (#245, HTTP 412 otherwise). On s292 (all of
+  main `b95a2db`): "sve radi".
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

@@ -1,18 +1,21 @@
 # Current development status
 
-Updated 2026-12-09. This page is the one place that names the board's images; the other
+Updated 2026-12-10. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s291 (app `1c8ceb50…`, version `s291`), in slot ota_0: main
-  `f823260`, both rounds of review fixes (main `2993aac`: #233–#235; main `f68993c`:
-  #236 and #237). Sent from the Web Remote and kept. The owner played the AIFF and WAV
-  test tracks to their end, set Hot Cues and stored memory cues on both decks, loaded one
-  track on both decks and reloaded: "sve radi", 0/0 underruns, longest fill 2788 µs
-  ([cue durability](reviews/2026-12-09-cue-durability.md),
-  [view identity](reviews/2026-12-09-view-identity.md)).
+- **On the board:** s292 (app `0efeee73…`, version `s292`), in slot ota_1: main
+  `b95a2db`, the fixes from the whole-main review of `dbcd56f` (#240–#245) on top of
+  s291's. Sent from the Web Remote and kept; the owner played it: "sve radi". From s292 on,
+  the Web Remote installs only a newer build unless the owner confirms an older one (#245).
 - **Before it:**
+  - s291 (`1c8ceb50…`), main `f823260`, both rounds of review fixes (main `2993aac`:
+    #233–#235; main `f68993c`: #236 and #237), in ota_0. The owner played the AIFF and
+    WAV test tracks to their end, set Hot Cues and stored memory cues on both decks,
+    loaded one track on both decks and reloaded: "sve radi", 0/0 underruns, longest fill
+    2788 µs ([cue durability](reviews/2026-12-09-cue-durability.md),
+    [view identity](reviews/2026-12-09-view-identity.md)).
   - s290 (`c86dcab1…`), main `f68993c`, in ota_1. Kept, never played.
   - s289 (`8aa97062…`), main `c8a3093` with cue edits reaching both decks of one track
     (`1b173b0`). The owner edited memory cues and Hot Cues of one track on both decks and
