@@ -343,16 +343,18 @@ them. The owner's listening checks are separate, shorter runs. The
 
 - **Physical:** the JC1060 above, on the legacy path, each with its image and its kind of
   evidence (log and counters, the owner's observation, or both).
-- **Host and simulator:** [`firmware-rust`](../firmware-rust/README.md), with the shared
-  crates' tests and the desktop simulator.
-- **Native `esp-hal` firmware** (`apps/m1-firmware`, silicon rev 302 and up): compiles
-  only; this unit is rev103.
+- **Host:** [`firmware-rust`](../firmware-rust/README.md), the shared crates' tests.
+- **Native `esp-hal` firmware and the desktop simulator** (silicon rev 302 and up), in
+  [ruzina-apta](https://github.com/dvucinozd/ruzina-apta) since 2026-12-11: compiles only; this unit is rev103.
 - **The JC8012:** not qualified.
 
 The bring-up campaign of 2026-11-01 to 2026-11-03 (s07, history 44) is
 [archived](reviews/2026-11-03-checkpoint-archive.md).
 
 ## Native/shared host matrix — historical pre-legacy integration snapshot
+
+The native firmware and the simulator this table names moved to
+[ruzina-apta](https://github.com/dvucinozd/ruzina-apta) on 2026-12-11.
 
 The table below describes the native/shared owners and simulator. Its target
 and hardware columns do not erase the later legacy adapter evidence above.

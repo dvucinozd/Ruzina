@@ -32,20 +32,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Slint Linux dependencies
-        working-directory: .
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config \
-            libfontconfig1-dev \
-            libx11-xcb-dev \
-            xinput \
-            libxcursor-dev \
-            libxkbcommon-x11-dev \
-            libx11-dev \
-            fonts-dejavu-core
-
       - name: Check repository documentation links
         run: python3 tools/check_docs.py
 
@@ -75,46 +61,13 @@ jobs:
           cargo clippy --locked -p ruzina-media-io --features read-ahead --all-targets -- -D warnings
           cargo test --locked -p ruzina-media-io --features read-ahead
 
-      - name: Desktop simulator compile gate
-        run: cargo check --locked -p desktop-simulator
-
-      - name: Experimental APTA core portability and product exclusion
+      - name: Experimental APTA core portability
         run: |
           rustup target add --toolchain 1.95.0 riscv32imafc-unknown-none-elf
           cargo check --locked -p ruzina-apta-adapter --lib --no-default-features --target riscv32imafc-unknown-none-elf
-          python3 tools/check_apta_core_boundary.py
 
-      - name: Experimental APTA worker lifecycle and current product handoff
+      - name: Experimental APTA worker lifecycle
         run: |
           cargo clippy --locked -p ruzina-apta-adapter --all-features --all-targets -- -D warnings
           cargo test --locked -p ruzina-apta-adapter --all-features --release
           cargo check --locked -p ruzina-apta-adapter --lib --features owned-handoff --target riscv32imafc-unknown-none-elf
-
-      - name: Repeated APTA owner lifecycle and Guition package tools
-        run: |
-          python3 -m unittest discover -s tools/tests -v
-          python3 tools/run_apta_stress.py --iterations 25 --output target/apta-stress
-
-      - name: Composed runtime owner recovery evidence
-        run: |
-          mkdir -p target
-          cargo test --locked -p ruzina-service --features runtime-owners --test runtime_owners -- --nocapture --test-threads=1 > target/runtime-owners.log 2>&1
-          cargo clippy --locked -p ruzina-service --features runtime-owners --tests -- -D warnings
-          cargo test --locked -p ruzina-service --features runtime-owners --test composed_failures -- --nocapture --test-threads=1 > target/composed-failures.log 2>&1
-
-      - name: Interactive UI and screenshot goldens
-        run: |
-          cargo run --locked -p desktop-simulator -- --smoke target/ui-smoke
-          python3 tools/check_ui_goldens.py target/ui-smoke
-
-      - name: Retain UI snapshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: slint-ui-snapshots
-          path: |
-            firmware-rust/target/ui-smoke/*.ppm
-            firmware-rust/target/ui-smoke/*.txt
-            firmware-rust/target/runtime-owners.log
-            firmware-rust/target/composed-failures.log
-            firmware-rust/target/apta-stress/**

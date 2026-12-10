@@ -55,8 +55,8 @@ Profiles are chosen by the controller's VID:PID. Only the FLX4 has played on thi
 | Target | Path | Display | Evidence |
 | --- | --- | --- | --- |
 | JC1060P470C_I_W_Y, ESP32-P4 v1.3 (rev103) | ESP-IDF 6.1 with the Rust core, `firmware-idf/legacy-jc1060` | 7 inch, 1024×600, JD9165 / GT911 | Runs on the owner's unit; each image on the [status page](docs/DEVELOPMENT_STATUS.md#the-boards-images) |
-| JC1060P470C_I_W_Y, ESP32-P4 v3.2 (rev302) or newer | Native `esp-hal` firmware, `firmware-rust/apps/m1-firmware` | as above | Compiles only |
-| JC8012P4A1C_I_W_Y | Native `esp-hal` firmware | 10.1 inch, 800×1280, JD9365 / GSL3680 | Source-audited candidate, not qualified |
+| JC1060P470C_I_W_Y, ESP32-P4 v3.2 (rev302) or newer | Native `esp-hal` firmware, in [ruzina-apta](https://github.com/dvucinozd/ruzina-apta) | as above | Compiles only |
+| JC8012P4A1C_I_W_Y | Native `esp-hal` firmware, in [ruzina-apta](https://github.com/dvucinozd/ruzina-apta) | 10.1 inch, 800×1280, JD9365 / GSL3680 | Source-audited candidate, not qualified |
 
 Both boards have 16 MiB of flash and 32 MiB of PSRAM. See the
 [hardware matrix](docs/boards/GUITION_HARDWARE_MATRIX_2026-10-20.md).
@@ -195,8 +195,9 @@ counters only; the owner's listening checks are separate, shorter runs.
 
 **Evidence layers:** each claim names its layer.
 - **Physical:** this JC1060 on the ESP-IDF path.
-- **Host and simulator:** [`firmware-rust`](firmware-rust/README.md).
-- **Native `esp-hal` firmware** (silicon rev 302 and up): compiles only.
+- **Host:** the shared crates' tests in [`firmware-rust`](firmware-rust/README.md).
+- **Native `esp-hal` firmware and the desktop simulator** (silicon rev 302 and up), in
+  [ruzina-apta](https://github.com/dvucinozd/ruzina-apta): compiles only.
 - **The JC8012:** not qualified.
 
 ## Origin
@@ -226,22 +227,17 @@ cd firmware-idf/legacy-jc1060/rust-core
 cargo run --example render_screens --features "idf-soak-autoplay idf-slint-ui" -- /absolute/out
 ```
 
-The shared Rust workspace, the desktop simulator and the native firmware, from
-`firmware-rust`:
+The shared Rust crates, from `firmware-rust`:
 
 ```sh
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo run --locked -p desktop-simulator -- --board jc1060
 python3 tools/check_docs.py
 ```
 
-For the native P4 firmware, from `firmware-rust/apps/m1-firmware`:
-
-```sh
-rustup target add --toolchain 1.95.0 riscv32imafc-unknown-none-elf
-cargo +1.95.0 build --locked --release --features board-jc1060,board-diagnostics
-```
+The native `esp-hal` firmware and the desktop simulator are in
+[ruzina-apta](https://github.com/dvucinozd/ruzina-apta), which takes these crates from Ruzina by git, pinned to one
+commit. A change to a shared crate is made here first.
 
 Generated builds, `sdkconfig` files and signing keys stay out of Git. The bring-up build
 variants of October and November 2026 are in the tag `bringup-archive`.
@@ -254,9 +250,9 @@ variants of October and November 2026 are in the tag `bringup-archive`.
 - [Handoff](docs/HANDOFF.md): the full log, newest last
 - [Legacy JC1060 path](firmware-idf/legacy-jc1060/README.md)
 - [JC1060 recovery](docs/boards/JC1060_LEGACY_RECOVERY.md)
-- [Native firmware plan](docs/DEVELOPMENT.md)
+- [ruzina-apta](https://github.com/dvucinozd/ruzina-apta): the native firmware, the desktop simulator and their plan
 - [M2.5 parity audit](docs/M2_5_PARITY_PLAN.md)
-- [Architecture](docs/M1_RUST_ARCHITECTURE.md) and [decisions](docs/adr/)
+- [Architecture decisions](docs/adr/)
 - [Product requirements](docs/M1_RUST_PRODUCT_REQUIREMENTS.md)
 - [Validation scope](docs/VALIDATION.md)
 - [Rust workspace](firmware-rust/README.md)
@@ -265,12 +261,11 @@ variants of October and November 2026 are in the tag `bringup-archive`.
 
 ```text
 firmware-idf/legacy-jc1060/  the ESP-IDF 6.1 path with the shared Rust core: what runs on the JC1060
-firmware-rust/apps/          desktop simulator and native P4 firmware
-firmware-rust/crates/        product, media, audio, controller, web and board modules
-firmware-rust/tools/         validation, stress and diagnostic packaging tools
+firmware-rust/crates/        product, media, audio, controller and web modules, shared with ruzina-apta
+firmware-rust/tools/         the documentation link check
 tools/                       offline source, budget and readiness analyses
 docs/                        product, board and development documentation; docs/manual is the user manual
-.github/workflows/           host, P4 and legacy checks
+.github/workflows/           host and legacy checks
 ```
 
 For each new board: identify the unit, keep its factory firmware, establish ROM recovery,

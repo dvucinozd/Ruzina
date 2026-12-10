@@ -1,12 +1,10 @@
 [workspace]
 members = [
     "crates/ruzina-apta-adapter",
-    "apps/desktop-simulator",
     "crates/ruzina-audio-dsp",
     "crates/ruzina-audio-keylock",
     "crates/ruzina-audio-runtime",
     "crates/ruzina-audio-scratch",
-    "crates/ruzina-board-profile",
     "crates/ruzina-core",
     "crates/ruzina-controller-core",
     "crates/ruzina-controller-profile",
@@ -28,9 +26,7 @@ members = [
     "crates/ruzina-media-load",
     "crates/ruzina-media-partition",
     "crates/ruzina-media-session",
-    "crates/ruzina-media-usb-msc",
     "crates/ruzina-rekordbox",
-    "crates/ruzina-service",
     "crates/ruzina-settings",
     "crates/ruzina-track-analysis",
     "crates/ruzina-uac",
@@ -39,12 +35,10 @@ members = [
     "crates/ruzina-web",
 ]
 default-members = [
-    "apps/desktop-simulator",
     "crates/ruzina-audio-dsp",
     "crates/ruzina-audio-keylock",
     "crates/ruzina-audio-runtime",
     "crates/ruzina-audio-scratch",
-    "crates/ruzina-board-profile",
     "crates/ruzina-core",
     "crates/ruzina-controller-core",
     "crates/ruzina-controller-profile",
@@ -67,7 +61,6 @@ default-members = [
     "crates/ruzina-media-partition",
     "crates/ruzina-media-session",
     "crates/ruzina-rekordbox",
-    "crates/ruzina-service",
     "crates/ruzina-settings",
     "crates/ruzina-track-analysis",
     "crates/ruzina-uac",
@@ -90,8 +83,6 @@ exfat-embedded = { version = "=0.1.3", default-features = false }
 libm = "=0.2.16"
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
 sha2 = { version = "=0.10.9", default-features = false }
-slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit-x11", "renderer-software", "compat-1-18"] }
-slint-build = { version = "=1.18.1" }
 
 ruzina-audio-dsp = { path = "crates/ruzina-audio-dsp" }
 ruzina-audio-keylock = { path = "crates/ruzina-audio-keylock" }
@@ -118,9 +109,7 @@ ruzina-media-io = { path = "crates/ruzina-media-io" }
 ruzina-media-load = { path = "crates/ruzina-media-load" }
 ruzina-media-partition = { path = "crates/ruzina-media-partition" }
 ruzina-media-session = { path = "crates/ruzina-media-session" }
-ruzina-media-usb-msc = { path = "crates/ruzina-media-usb-msc" }
 ruzina-rekordbox = { path = "crates/ruzina-rekordbox" }
-ruzina-service = { path = "crates/ruzina-service" }
 ruzina-settings = { path = "crates/ruzina-settings" }
 ruzina-track-analysis = { path = "crates/ruzina-track-analysis" }
 ruzina-uac = { path = "crates/ruzina-uac" }

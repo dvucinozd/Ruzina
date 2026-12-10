@@ -66,7 +66,7 @@ Sve relativne putanje u nastavku računaju se od korijena repoa. Cargo/Node
 naredbe, osim posebno navedenih, izvršavaju se iz `firmware-rust/`.
 Rust verziju i Linux native ovisnosti preuzmi iz
 [host workflowa](../../.github/workflows/rust-host.yml).
-Za target koristi [P4 workflow](../../.github/workflows/rust-esp32p4.yml).
+Za target koristi [P4 workflow](https://github.com/dvucinozd/ruzina-apta/blob/main/.github/workflows/rust-esp32p4.yml).
 Na Windowsu se može koristiti WSL; Git operacije nad Windows managed
 worktreeom izvršavaj Windows Gitom. Ne koristi audit cache kao čistu bazu:
 `/home/daniel/.cache/ruzina-review-20261027/repo` sadrži namjerno dodane

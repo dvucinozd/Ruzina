@@ -54,11 +54,11 @@ remote CI archive as the same binary as a local cb70a42 kit.
 
 ## C01/C02 operator starting point
 
-Read [backup/recovery and diagnostic procedure](../boards/GUITION_C01_C02_READINESS.md)
-and [peripheral ownership cards](../boards/GUITION_PERIPHERAL_OWNERSHIP.md).
+Read [backup/recovery and diagnostic procedure](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/boards/GUITION_C01_C02_READINESS.md)
+and [peripheral ownership cards](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/boards/GUITION_PERIPHERAL_OWNERSHIP.md).
 Templates are separate for
-[JC1060](../boards/readiness/jc1060-unit-template.json) and
-[JC8012](../boards/readiness/jc8012-unit-template.json).
+[JC1060](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/boards/readiness/jc1060-unit-template.json) and
+[JC8012](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/boards/readiness/jc8012-unit-template.json).
 
 Record actual unit/panel/PCB/chip/geometry/connector first. Preserve two
 independent whole-flash readbacks, compare observed sizes and SHA-256, retain a

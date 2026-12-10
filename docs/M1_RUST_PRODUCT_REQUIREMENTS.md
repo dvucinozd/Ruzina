@@ -58,7 +58,7 @@ No requirement may be promoted from COMPILE_VERIFIED to HARDWARE_VERIFIED by inf
 The table's evidence column specifies the required verification level, not a
 claim that every requirement is implemented. General settings persistence,
 OTA/rollback and networking/Web Remote remain unfinished. Current implementation
-and open gates are recorded in [development status](DEVELOPMENT.md) and
+and open gates are recorded in [development status](https://github.com/dvucinozd/ruzina-apta/blob/main/docs/DEVELOPMENT.md) and
 [validation scope](VALIDATION.md). Host results never establish device acceptance.
 
 ### 5.1 Platform and board contract
