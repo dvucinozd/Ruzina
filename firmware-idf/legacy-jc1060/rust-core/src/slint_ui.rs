@@ -1943,6 +1943,42 @@ struct DeckTexts {
     ending: bool,
 }
 
+/// All a deck's texts are made of, to the second they show: compared each frame in
+/// their place, so the texts (strings on the PSRAM heap) are built only when it changes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct TextsKey {
+    track: Option<u32>,
+    flags: u32,
+    elapsed_s: u32,
+    left_s: u32,
+    bpm_x100: u32,
+    pitch_centipercent: i32,
+    ending: bool,
+}
+
+fn texts_key(track: Option<&LoadedTrack>, deck: DeckSnapshot) -> TextsKey {
+    let loaded = deck.has(deck_view::LOADED);
+    let duration = track.map_or(0, |track| track.duration_ms);
+    let timed = loaded && duration != 0;
+    let left_ms = duration.saturating_sub(deck.position_ms);
+    TextsKey {
+        track: track.map(|track| track.serial),
+        flags: deck.flags
+            & (deck_view::LOADED
+                | deck_view::PLAYING
+                | deck_view::SYNC
+                | deck_view::LOOPING
+                | deck_view::MASTER_TEMPO
+                | deck_view::QUANTIZE),
+        elapsed_s: if loaded { deck.position_ms / 1_000 } else { 0 },
+        left_s: if timed { left_ms.div_ceil(1_000) } else { 0 },
+        bpm_x100: deck.bpm_x100,
+        pitch_centipercent: deck.pitch_centipercent,
+        ending: timed && left_ms <= ENDING_MS,
+    }
+}
+
+/// The texts [`texts_key`] stands for: change one, and change the other.
 fn texts(track: Option<&LoadedTrack>, deck: DeckSnapshot) -> DeckTexts {
     let loaded = deck.has(deck_view::LOADED);
     let duration = track.map_or(0, |track| track.duration_ms);
@@ -2552,6 +2588,8 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     // A cover decoded after its track came, waiting for that track (`PendingCover`).
     let mut pending_covers: [deck_view::PendingCover; 2] = Default::default();
     let mut shown_texts: [Option<DeckTexts>; 2] = [None, None];
+    let mut shown_text_keys: [Option<TextsKey>; 2] = [None, None];
+    let mut shown_reference_label: Option<(usize, Option<u32>)> = None;
     let mut shown_fx = None;
     // The channel meters' lit segments; they fall a segment a frame.
     let mut meters = [0i32; 2];
@@ -2653,9 +2691,8 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         let show_us = now as u32;
         // Then from a steady clock that follows the engine slowly (`deck_view::steady`).
         let decks: [deck_view::DeckSnapshot; 2] = core::array::from_fn(|deck| {
-            let live = &deck_view::LIVE[deck];
-            let snapshot = live.load();
-            let read = deck_view::ahead(snapshot, show_us.wrapping_sub(live.stored_us()));
+            let (snapshot, stored_us) = deck_view::LIVE[deck].load_stamped();
+            let read = deck_view::ahead(snapshot, show_us.wrapping_sub(stored_us));
             let (drawn, state, gap) = deck_view::steady(steadies[deck], read, show_us);
             steadies[deck] = state;
             if gap != 0 && gap.abs() < 30_000 {
@@ -2757,10 +2794,14 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                     track.cover = Some(cover.pixels);
                 }
             }
-            let texts = texts(tracks[deck].as_deref(), decks[deck]);
-            if shown_texts[deck].as_ref() != Some(&texts) {
-                show_texts(&ui, deck, &texts);
-                shown_texts[deck] = Some(texts);
+            let key = texts_key(tracks[deck].as_deref(), decks[deck]);
+            if shown_text_keys[deck] != Some(key) {
+                shown_text_keys[deck] = Some(key);
+                let texts = texts(tracks[deck].as_deref(), decks[deck]);
+                if shown_texts[deck].as_ref() != Some(&texts) {
+                    show_texts(&ui, deck, &texts);
+                    shown_texts[deck] = Some(texts);
+                }
             }
         }
         // A track's last stretch: its time left blinks.
@@ -2865,8 +2906,9 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         let filter = bpm_filter.get();
         let level = deck_view::level();
         let shelf = deck_view::shelf_generation();
-        // The tempo counts to a tenth of a BPM, so a moving pitch does not rebuild the list
-        // at every frame.
+        // The reference deck and its tempo choose rows only with the filter on: without
+        // it, the other deck starting does not rebuild the list. The tempo counts to a
+        // tenth of a BPM, so a moving pitch does not rebuild it at every frame.
         let view = (
             library_version,
             stick,
@@ -2874,7 +2916,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
             level,
             sort,
             filter,
-            reference,
+            filter.then_some(reference),
             if filter {
                 reference_bpm.map(|bpm| bpm / 10)
             } else {
@@ -2924,12 +2966,17 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
             ui.set_library_sort_column(sort.map_or(-1, |sort| sort.column.index()));
             ui.set_library_sort_descending(sort.is_some_and(|sort| sort.descending));
             ui.set_library_bpm_filter(filter);
+            view_version = view_version.wrapping_add(1);
+            shown_view = Some(view);
+        }
+        // The filter's reference, beside it: its own text, filter on or off.
+        let reference_label = (reference, reference_bpm);
+        if shown_reference_label != Some(reference_label) {
             ui.set_library_bpm_reference(match reference_bpm {
                 Some(bpm) => alloc::format!("D{} {}", reference + 1, deck_view::bpm(bpm, 0)).into(),
                 None => "NO TRACK".into(),
             });
-            view_version = view_version.wrapping_add(1);
-            shown_view = Some(view);
+            shown_reference_label = Some(reference_label);
         }
         if library_open {
             let level = deck_view::level();
