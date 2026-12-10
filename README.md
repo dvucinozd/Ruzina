@@ -4,7 +4,7 @@
 
 # Ruzina
 
-[![User manual](https://img.shields.io/badge/manual-docs.ruzina.top-E64C0C)](http://docs.ruzina.top/)
+[![User manual](https://img.shields.io/badge/manual-docs.ruzina.top-E64C0C)](https://docs.ruzina.top/)
 [![Platform](https://img.shields.io/badge/platform-ESP32--P4-E7352C?logo=espressif&logoColor=white)](https://www.espressif.com/en/products/socs/esp32-p4)
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.1-B7410E)](firmware-idf/legacy-jc1060/README.md)
 [![Rust](https://img.shields.io/badge/Rust-1.95.0-B7410E?logo=rust&logoColor=white)](firmware-rust/README.md)
@@ -23,7 +23,7 @@ It runs on the Guition **JC1060P470C_I_W_Y**, a 7-inch 1024×600 touchscreen boa
 the **Pioneer DDJ-FLX4**. ESP-IDF 6.1 hosts the shared `no_std` Rust core
 ([`firmware-idf/legacy-jc1060`](firmware-idf/legacy-jc1060)).
 
-Read the **[online user manual](http://docs.ruzina.top/)** for setup, controls and
+Read the **[online user manual](https://docs.ruzina.top/)** for setup, controls and
 firmware updates.
 
 - No PC is needed during a performance.
@@ -248,7 +248,7 @@ variants of October and November 2026 are in the tag `bringup-archive`.
 
 ## Project status and documentation
 
-- [Online user manual](http://docs.ruzina.top/)
+- [Online user manual](https://docs.ruzina.top/)
 - [Development status](docs/DEVELOPMENT_STATUS.md): each feature with its evidence, and
   the board's images
 - [Handoff](docs/HANDOFF.md): the full log, newest last
