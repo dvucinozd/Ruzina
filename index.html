@@ -50,10 +50,10 @@
     <main id="prirucnik" tabindex="-1">
       <section id="brzi-pocetak">
         <h2><span class="section-icon" aria-hidden="true">▶️</span>Quick start</h2>
-        <p>This guide is for the <strong>JC1060P470C_I_W_Y with ESP32-P4 silicon revision 1.3 (103)</strong> and the matching Ruzina firmware already installed. It covers the build with the Slint touchscreen and a USB drive as its music source.</p>
+        <p>This guide is for the <strong>JC1060P470C_I_W_Y with ESP32-P4 silicon revision 1.3 (103)</strong> and the matching Ruzina firmware already installed. It covers the build with the Slint touchscreen and one or two USB drives as its music source.</p>
         <ol class="steps">
           <li><strong>Prepare two tracks.</strong> Analyze them in rekordbox and export them to an exFAT USB drive with the classic Device Library database. <a href="#izvoz">USB export instructions</a></li>
-          <li><strong>Connect your equipment.</strong> Plug the DDJ-FLX4 and USB drive into a hub connected to the JC1060’s HS port. Connect your speakers and headphones to the FLX4 with their levels turned down. <a href="#oprema">Connection diagram</a></li>
+          <li><strong>Connect your equipment.</strong> Plug the DDJ-FLX4 and one or two USB drives into a hub connected to the JC1060’s HS port. Connect your speakers and headphones to the FLX4 with their levels turned down. <a href="#oprema">Connection diagram</a></li>
           <li><strong>Start Ruzina.</strong> Power the board through its FS USB-C port. Wait for the startup screen and library scan to finish. Open <b>LIBRARY</b>, select a track, then press <b>LOAD</b> for deck 1.</li>
           <li><strong>Check both outputs.</strong> Center the crossfader, raise channel 1’s fader, press <b>PLAY</b>, and slowly bring up the volume. To check the headphones, turn <b>HEADPHONES MIX</b> toward <b>MASTER</b> and raise <b>HEADPHONES LEVEL</b>. <a href="#miks">Headphone cueing and your first mix</a></li>
         </ol>
@@ -64,7 +64,7 @@
         <ul>
           <li>Guition <strong>JC1060P470C_I_W_Y</strong> rev 1.3 with compatible Ruzina firmware.</li>
           <li>Pioneer <strong>DDJ-FLX4</strong> with a USB data cable for its computer or mobile-device port.</li>
-          <li>USB hub and an exFAT USB drive with a rekordbox export.</li>
+          <li>USB hub and one or two exFAT USB drives with a rekordbox export.</li>
           <li>Powered speakers or an amplifier with a line input, a stereo RCA cable, and headphones.</li>
         </ul>
         <figure class="wiring manual-visual">
@@ -82,10 +82,10 @@
             <span class="wiring-arrow" aria-hidden="true">→</span>
             <ul class="wiring-branches">
               <li class="wiring-node"><span aria-hidden="true">🎛️</span> DDJ-FLX4</li>
-              <li class="wiring-node"><span aria-hidden="true">💾</span> exFAT USB drive</li>
+              <li class="wiring-node"><span aria-hidden="true">💾</span> exFAT USB drives (USB 1, USB 2)</li>
             </ul>
           </div>
-          <p>Use the HS port for both the controller and the music drive.</p>
+          <p>Use the HS port for both the controller and the music drives.</p>
           <div class="wiring-route">
             <span class="wiring-node"><span aria-hidden="true">🎛️</span> DDJ-FLX4</span>
             <span class="wiring-arrow" aria-hidden="true">→</span>
@@ -97,7 +97,7 @@
         </figure>
         <aside class="note">
           <h3>USB hub power</h3>
-          <p>The tested hub ran without its external power adapter. With its adapter connected, that hub fed about 5 V upstream to the board while the board was already receiving power through FS USB-C. For this setup, use a hub that has been verified to avoid feeding power back to the board. <a href="https://github.com/dvucinozd/Ruzina/blob/7a5ea749fcc7a72b5804d7b2f018e6b047f0f9c5/docs/reviews/2026-11-19-usb-stick-hub.md#hub-power">Hub power measurement</a></p>
+          <p>The tested hub runs without its external power adapter: with the FLX4 and two drives on it, both decks playing and the screen at full brightness, the board ran 11 minutes on a computer’s USB port with no reset or USB dropout. With its adapter connected, that hub fed about 5 V upstream to the board while the board was already receiving power through FS USB-C. For this setup, use a hub that has been verified to avoid feeding power back to the board. <a href="https://github.com/dvucinozd/Ruzina/blob/7a5ea749fcc7a72b5804d7b2f018e6b047f0f9c5/docs/reviews/2026-11-19-usb-stick-hub.md#hub-power">Hub power measurement</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/reviews/2026-12-08-hub-unpowered.md">Hub without its adapter</a></p>
         </aside>
       </section>
 
@@ -105,10 +105,10 @@
         <h2><span class="section-icon" aria-hidden="true">💾</span>Prepare a USB drive</h2>
         <ol>
           <li>Use a USB drive formatted as <strong>exFAT</strong>. If you need to format it, back up any existing files first because formatting erases the drive.</li>
-          <li>Import your music into the desktop version of rekordbox and analyze it. For your first test, pick two local <strong>MP3, FLAC, or 16-bit PCM WAV</strong> files. Check their BPM and beatgrids if you plan to use SYNC or Quantize.</li>
+          <li>Import your music into the desktop version of rekordbox and analyze it. For your first test, pick two local <strong>MP3, FLAC, WAV, or AIFF</strong> files. Ruzina plays WAV and AIFF at 16, 24, or 32 bits or as floating point, and sample rates up to 96 kHz. Check their BPM and beatgrids if you plan to use SYNC or Quantize.</li>
           <li>In <b>EXPORT</b> mode, export tracks or a playlist to the USB drive. Ruzina reads the classic <b>Device Library</b>. On your computer, check that the drive contains <code>PIONEER/rekordbox/export.pdb</code>. OneLibrary, formerly Device Library Plus, can coexist with that database.</li>
           <li>Keep the folder structure created by rekordbox. Ruzina uses the database to locate the music and analysis files at their exported paths. Safely eject the drive when the export finishes.</li>
-          <li>Plug the drive into Ruzina’s hub. In <b>LIBRARY</b>, check that your tracks and playlists appear, then load one track onto each deck.</li>
+          <li>Plug the drive into Ruzina’s hub. In <b>LIBRARY</b>, check that your tracks and playlists appear, then load one track onto each deck. You can use a second drive at the same time: the first drive plugged in is <b>USB 1</b>, the second <b>USB 2</b>.</li>
         </ol>
         <p>The rekordbox export links the tracks in the library to their audio files. If BPM, beatgrids, cue points, or cover art are missing, check that those items were available in the export. <a href="https://rekordbox.com/en/support/usb-export/">Official rekordbox USB export guide</a></p>
       </section>
@@ -116,9 +116,9 @@
       <section id="zaslon">
         <h2><span class="section-icon" aria-hidden="true">🖥️</span>Screen and library</h2>
         <dl class="definitions">
-          <div><dt>OVERVIEW</dt><dd>Shows both decks with their waveforms in rekordbox’s three-band colors and a red playhead, available cover art, position, time, BPM, and pitch, with markers for beats, cues, and loops. The track overviews show Hot Cues as flagged lines, and the strip between the two waveforms shows each deck’s beats, deck 1 in red and deck 2 in blue. The time remaining blinks red in a track’s last 30 seconds, the key appears in green, and a tag beside the title shows SYNC, LOOP, or EMPTY. It has touchscreen PLAY and CUE controls, Master Tempo and Quantize indicators, and a Beat FX panel. On this build, turning the browse knob on the Overview zooms the waveforms.</dd></div>
-          <div><dt>LIBRARY</dt><dd>Shows all tracks, folders, and playlists from the export, ten rows per page. A track row can display its artist, BPM, key, and duration, plus a D1 or D2 label when loaded. Tap a column heading, or <b>TRACK</b>, <b>ARTIST</b>, or <b>BPM</b> on the right, to sort the list; tap again to reverse it. <b>BPM ±4%</b> shows only tracks within 4 percent of the playing deck’s tempo. A key is green when it fits the playing deck’s key, yellow for +2, and blue for +7.</dd></div>
-          <div><dt>HOT CUES</dt><dd>Eight Hot Cue slots per deck, A through H, and a list of imported Memory Cues.</dd></div>
+          <div><dt>OVERVIEW</dt><dd>Shows both decks with their waveforms in rekordbox’s three-band colors and a red playhead, available cover art, position, time, BPM, and pitch, with markers for beats, cues, and loops. The track overviews show Hot Cues as flagged lines, and the strip between the two waveforms shows each deck’s beats, deck 1 in red and deck 2 in blue. The time remaining blinks red in a track’s last 30 seconds, the key appears in green, and a tag beside the title shows SYNC, LOOP, or EMPTY. It has touchscreen PLAY and CUE controls, Master Tempo and Quantize indicators, and a Beat FX panel. Tap a deck’s track overview to jump to that point in its track. On this build, turning the browse knob on the Overview zooms the waveforms.</dd></div>
+          <div><dt>LIBRARY</dt><dd>Shows all tracks, folders, and playlists from the export, ten rows per page. A track row can display its artist, BPM, key, and duration, plus a D1 or D2 label when loaded. Tap a column heading, or <b>TRACK</b>, <b>ARTIST</b>, or <b>BPM</b> on the right, to sort the list; tap again to reverse it. <b>BPM ±4%</b> shows only tracks within 4 percent of the playing deck’s tempo. A key is green when it fits the playing deck’s key, yellow for +2, and blue for +7. With two drives, <b>USB 1</b> and <b>USB 2</b> choose which drive’s tracks and playlists are shown; a drive that is not plugged in is grey.</dd></div>
+          <div><dt>HOT CUES</dt><dd>Eight Hot Cue slots per deck, A through H, and each track’s Memory Cues, which you can add to and delete.</dd></div>
           <div><dt>SETTINGS</dt><dd>Device settings, firmware and controller information, playback diagnostics, and Wi-Fi credentials. With Wi-Fi, <b>DEFAULT</b> beside <b>WI-FI PASSWORD</b> restores the network password the firmware was built with.</dd></div>
         </dl>
         <figure class="manual-shot device-shot">
@@ -131,7 +131,7 @@
           <a href="docs/manual/screen-library.webp">
             <img src="docs/manual/screen-library.webp" width="1024" height="600" loading="lazy" decoding="async" alt="The Library: ten track rows with title, artist, BPM, key and time, sorted by BPM, with LOAD D1, LOAD D2, PLAYLIST, BPM ±4%, TRACK, ARTIST and BPM buttons on the right.">
           </a>
-          <figcaption>LIBRARY sorted by BPM. Keys are colored against the playing deck’s key.</figcaption>
+          <figcaption>LIBRARY sorted by BPM, showing USB 1. Keys are colored against the playing deck’s key.</figcaption>
         </figure>
         <h3>Browse and load with the DDJ-FLX4</h3>
         <div class="table-wrap">
@@ -143,7 +143,8 @@
               <tr><th scope="row">Press the knob on a folder or playlist</th><td>Opens the selected item. On the screen, tap the selected row again to open it. Pressing the knob on a track returns to the Overview.</td></tr>
               <tr><th scope="row">SHIFT + browse knob press</th><td>Goes up one level. From the top-level playlist view, it returns to all tracks.</td></tr>
               <tr><th scope="row">On-screen PLAYLIST</th><td>Opens the playlist view from all tracks, and from inside a folder or playlist goes straight back to the playlist view. In the playlist view, tap it again to return to all tracks. It is lit green while you are in the playlists and grey when the drive has no playlists.</td></tr>
-              <tr><th scope="row">LOAD for deck 1 or deck 2</th><td>Loads the selected track onto that deck. If you selected a folder or playlist, LOAD opens it first. With LOAD LOCK enabled, a playing deck refuses a replacement track.</td></tr>
+              <tr><th scope="row">LOAD for deck 1 or deck 2</th><td>Loads the selected track onto that deck, from the drive LIBRARY shows. If you selected a folder or playlist, LOAD opens it first. With LOAD LOCK enabled, a playing deck refuses a replacement track.</td></tr>
+              <tr><th scope="row">On-screen USB 1 or USB 2</th><td>Shows that drive’s tracks and playlists. Each drive keeps its own place in the list.</td></tr>
             </tbody>
           </table>
         </div>
@@ -153,7 +154,7 @@
         <h2><span class="section-icon" aria-hidden="true">🎧</span>First mix and headphones</h2>
         <dl class="definitions">
           <div><dt>MAIN / MASTER</dt><dd>The audience hears the stereo mix through the FLX4’s RCA MASTER output. Its level depends on the channel faders, crossfader, MASTER LEVEL, and MAIN TRIM.</dd></div>
-          <div><dt>PFL / HEADPHONES CUE</dt><dd>The mixer’s channel CUE button selects that channel for pre-fader listening. <b>HEADPHONES MIX</b> blends the selected PFL channels with MASTER. <b>HEADPHONES LEVEL</b> adjusts the overall headphone volume.</dd></div>
+          <div><dt>PFL / HEADPHONES CUE</dt><dd>The mixer’s channel CUE button selects that channel for pre-fader listening. <b>HEADPHONES MIX</b> blends the selected PFL channels with MASTER. <b>HEADPHONES LEVEL</b> adjusts the overall headphone volume. With <b>HEADPHONES SPLIT</b> in SETTINGS, the left ear hears MASTER and the right ear the PFL channels, both in mono, and HEADPHONES MIX has no effect.</dd></div>
           <div><dt>Transport CUE</dt><dd>The CUE button beside PLAY controls the deck’s cue point and returns to it. Use the mixer’s channel CUE to preview a deck in your headphones.</dd></div>
         </dl>
         <ol>
@@ -232,6 +233,8 @@
         </figure>
         <h3>Loops</h3>
         <p>Press <b>4 BEAT/EXIT</b> on the FLX4 to start a four-beat loop or exit an active loop. To set boundaries manually, press <b>IN</b> at the start and <b>OUT</b> at the end. In <b>BEAT LOOP</b> mode, choose the length with a pad. The waveform shows the active boundaries. After you exit, playback continues through the loop end.</p>
+        <h3>Censor</h3>
+        <p>On the FLX4, hold <b>SHIFT + PLAY</b> on a playing deck. The track plays backward while you hold it, and the deck keeps running underneath. When you release the buttons, playback returns to where the track would have been.</p>
       </section>
 
       <section id="cue">
@@ -240,9 +243,10 @@
         <ol>
           <li>Load a track and open <b>HOT CUES</b> or select <b>HOT CUE</b> mode on the FLX4. Tap or press an empty A–H slot to set a cue at the playhead. Tap or press a populated slot to recall its cue.</li>
           <li>To delete a Hot Cue, tap <b>DELETE</b> on the appropriate side of the touchscreen, then tap the populated slot. On the FLX4, press <b>SHIFT + pad</b> in HOT CUE mode. Ruzina saves cue edits on the device. Pause both decks and leave the device on for a few seconds to let it save.</li>
-          <li>To recall a cue imported from rekordbox, tap it in the <b>MEMORY</b> list. On the FLX4, select <b>SAMPLER</b> for that deck. Pads 1–8 recall cues 1–8. Hold SHIFT for cues 9–16. The deck stays in its current play or pause state. Recalling a Memory Loop activates the loop.</li>
+          <li>To recall a Memory Cue, tap <b>MEMORY</b> on that deck’s side and tap the cue in the list. On the FLX4, select <b>SAMPLER</b> for that deck. Pads 1–8 recall cues 1–8. Hold SHIFT for cues 9–16. The deck stays in its current play or pause state. Recalling a Memory Loop activates the loop.</li>
+          <li>In the MEMORY list, <b>STORE</b> adds a Memory Cue where CUE returns to, or the active loop as a Memory Loop. To delete one, tap <b>DELETE</b>, then the cue. <b>RESET</b> brings back the list from the rekordbox export. Ruzina saves these edits on the device with the Hot Cues.</li>
         </ol>
-        <p>To carry cue edits to other players, make the edits in rekordbox and export the media again.</p>
+        <p>Cue edits made on Ruzina stay on Ruzina. To carry cue edits to other players, make the edits in rekordbox and export the media again.</p>
         <figure class="manual-visual">
           <figcaption>Hot Cue pads on one deck</figcaption>
           <div class="pad-reference">
@@ -264,6 +268,12 @@
             <img src="docs/manual/screen-hot-cues.webp" width="1024" height="600" loading="lazy" decoding="async" alt="The Hot Cues page: pads A to H for deck 1 and deck 2, set pads filled in their cue colors with their times, MEMORY and DELETE buttons above each deck.">
           </a>
           <figcaption>HOT CUES. Filled pads hold a cue; outlined pads are empty.</figcaption>
+        </figure>
+        <figure class="manual-shot device-shot">
+          <a href="docs/manual/screen-memory-cues.webp">
+            <img src="docs/manual/screen-memory-cues.webp" width="1024" height="600" loading="lazy" decoding="async" alt="The Hot Cues page showing both decks' MEMORY lists: a Memory Cue at 0:32.0 and a Memory Loop at 1:04.0 on each deck, with STORE, RESET, MEMORY and DELETE above each list; on deck 2 DELETE is lit.">
+          </a>
+          <figcaption>The MEMORY lists. Deck 1’s list has been edited, so its RESET is available; on deck 2, DELETE is lit and the next tap deletes a cue.</figcaption>
         </figure>
         <h3>Beat FX and Pad FX</h3>
         <p>On the Overview, tap the <b>FX</b> panel to the right of the waveforms. Choose <b>Filter</b>, <b>Echo</b>, <b>Flanger</b>, or <b>Delay</b>, then choose a beat value from ¼ to 4 and a target (<b>deck 1</b>, <b>deck 2</b>, or <b>both</b>). Set <b>DEPTH</b> and press <b>FX ON</b>. Start with a low depth and raise it by ear. <b>CLOSE</b> returns to the Overview. <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/DEVELOPMENT_STATUS.md#open">Device validation status for effects and channel selection</a></p>
@@ -287,6 +297,7 @@
               <tr><th scope="row">JOG DECK 1 / 2</th><td><b>VINYL</b> (default) enables scratching. In <b>CDJ</b> mode, touching the top of the jog wheel leaves playback running.</td></tr>
               <tr><th scope="row">BRIGHTNESS</th><td>The − and + buttons change brightness in five-percentage-point steps between 10 and 100 percent. The default is 25 percent.</td></tr>
               <tr><th scope="row">MAIN TRIM</th><td>0, −3, or −6 dB. Adjusts MAIN gain before the limiter. Use HEADPHONES LEVEL for headphone volume.</td></tr>
+              <tr><th scope="row">HEADPHONES</th><td><b>STEREO</b> (default) mixes PFL and MASTER with HEADPHONES MIX. <b>SPLIT</b> puts MASTER in mono in the left ear and the PFL channels in mono in the right ear. HEADPHONES LEVEL still sets the volume.</td></tr>
               <tr><th scope="row">SCREENSAVER</th><td>OFF, 2, 5, or 10 minutes. The default is 2 minutes. Playback keeps the screen awake. When the screensaver is visible, the first touch, button or pad press, or jog or browse knob movement wakes the screen. Faders and mixer knobs continue to affect the mix.</td></tr>
             </tbody>
           </table>
@@ -295,7 +306,7 @@
         <p>For troubleshooting, see <b>Controller</b>, <b>Firmware</b>, <b>Built</b>, and <b>ELF</b>. SETTINGS also shows audio buffer and underrun counters.</p>
         <figure class="manual-shot device-shot">
           <a href="docs/manual/screen-settings.webp">
-            <img src="docs/manual/screen-settings.webp" width="1024" height="600" loading="lazy" decoding="async" alt="The SETTINGS page: network name, password (hidden here) and web address, LOAD LOCK, jog mode for each deck, brightness, MAIN TRIM, screensaver, firmware, build time and controller.">
+            <img src="docs/manual/screen-settings.webp" width="1024" height="600" loading="lazy" decoding="async" alt="The SETTINGS page: network name, password (hidden here) and web address, LOAD LOCK, jog mode for each deck, brightness, MAIN TRIM, headphones STEREO or SPLIT, screensaver, firmware, build time and controller.">
           </a>
           <figcaption>SETTINGS. The password is hidden in this picture; on the device it is shown.</figcaption>
         </figure>
@@ -315,11 +326,11 @@
           <li>On Ruzina, open <b>SETTINGS</b> and look for <b>Wi-Fi</b> and <b>Password</b>.</li>
           <li>On your phone or computer, join the displayed network and enter the password. If your device reports that the network has no internet access, choose to stay connected.</li>
           <li>Enter <code>http://192.168.4.1</code> in your browser’s address bar. The page shows both decks, the mixer, and the library.</li>
-          <li>Open <b>LIBRARY</b>, search by title or artist, and load the track onto the intended deck. Check the load confirmation or rejection message.</li>
+          <li>Open <b>LIBRARY</b>, choose <b>USB 1</b> or <b>USB 2</b>, search by title or artist, and load the track onto the intended deck. Check the load confirmation or rejection message.</li>
           <li>Each deck shows its waveform overview. Tap the overview to jump to that point in the track. The deck card shows the tempo, the pitch, <b>SYNC</b>, and the tempo fader. Under each deck are <b>HOT 1</b>–<b>HOT 8</b>, CUE, PLAY, <b>4B LOOP</b>, and <b>CLEAR</b>. A Hot Cue pad lights in its cue color when it holds a cue. Tap an empty pad to set a cue there.</li>
           <li>The mixer offers EQ knobs, filters, channel meters and faders, PFL, MASTER, headphone mix, and SMART CFX and SMART FADER. To turn a knob, drag it up or down. Double-tap a knob or fader to reset it. The crossfader stays at the bottom of the screen. Check the control positions if several people are using the remote.</li>
           <li>The page works with the phone upright or turned sideways. Turned sideways, deck 1, the mixer, and deck 2 sit side by side. Use <b>DECK 1</b> or <b>DECK 2</b> at the top to show only one deck, or <b>DUAL / MIX</b> to show both.</li>
-          <li><b>SETUP</b>, the fourth tab, holds the device settings from the SETTINGS page (LOAD LOCK, jog mode per deck, brightness, MAIN TRIM, and screensaver), the device information, and the list of controller profiles. Changes take effect on the device at once and are saved like changes made on the touchscreen.</li>
+          <li><b>SETUP</b>, the fourth tab, holds the device settings from the SETTINGS page (LOAD LOCK, jog mode per deck, brightness, MAIN TRIM, headphones, and screensaver), the device information, and the list of controller profiles. The device information shows each drive (<b>NO STICK</b>, <b>READING…</b>, or its track count) and the device’s clock. The clock has a backup battery; when it is unset or more than a few seconds off, the Web Remote sets it from your phone or computer. Changes take effect on the device at once and are saved like changes made on the touchscreen.</li>
           <li>Under <b>WI-FI PASSWORD</b> in SETUP, enter a new password of 8 to 63 characters and press <b>SAVE</b>. Stop both decks first. Connected phones drop and must join again with the new password. The network name stays the same.</li>
         </ol>
         <figure class="manual-shot">
@@ -351,7 +362,7 @@
         <ol>
           <li>Pause both decks. If you edited settings or Hot Cues, wait a few seconds for the device to save them.</li>
           <li>Turn down the outputs before shutting down or changing connections. To shut down normally, disconnect USB power from the board.</li>
-          <li>If you unplug the drive while the device is running, LIBRARY shows <b>MEDIA REMOVED</b> and both decks are cleared. When you plug the USB drive back in, Ruzina reads its library again without restarting.</li>
+          <li>If you unplug a drive while the device is running, its LIBRARY shows <b>MEDIA REMOVED</b> and the decks playing from it stop. A deck playing from the other drive keeps playing. When you plug the drive back in, Ruzina reads its library again without restarting.</li>
           <li>If a drive is plugged in but cannot be read, LIBRARY shows <b>STICK FAILED</b> and <b>PULL IT OUT</b>. Unplug it and plug it back in; Ruzina reads it again from the start.</li>
           <li>Wait for the library to return and load your tracks again.</li>
         </ol>
@@ -360,7 +371,7 @@
           <li>Get a firmware file ending in <code>.ddjota</code> that is made for your board. Ruzina accepts only files signed with the Ruzina key.</li>
           <li>Stop both decks. Open the Web Remote, select <b>SETUP</b>, and under <b>FIRMWARE UPDATE</b> choose the file and press <b>INSTALL</b>. The page shows the upload’s progress, which takes one to two minutes.</li>
           <li>While the file is written, the screen shows <b>UPDATING FIRMWARE</b> and the controller’s audio stops. Do not disconnect power.</li>
-          <li>Ruzina then restarts into the new firmware. Your phone may need to join the Wi-Fi network again. The new firmware is kept once the Web Remote answers again. If it fails to start, Ruzina returns to the previous firmware at the next restart.</li>
+          <li>Ruzina then restarts into the new firmware. Your phone may need to join the Wi-Fi network again. The new firmware is kept once the Web Remote answers again and neither deck is playing. If it fails to start, Ruzina returns to the previous firmware at the next restart.</li>
           <li>In SETTINGS or SETUP, check the <b>Firmware</b> version and the slot it runs from.</li>
         </ol>
         <p>If the page reports that both decks must stop first, stop them and try again. A file that is not signed for this board is refused, and Ruzina keeps its current firmware.</p>
@@ -381,7 +392,7 @@
         <h2><span class="section-icon" aria-hidden="true">🛠️</span>Troubleshooting</h2>
         <details open>
           <summary>The library is empty or playlists are missing</summary>
-          <p>Check that the exFAT USB drive is in the hub on the HS port and contains the classic <code>PIONEER/rekordbox/export.pdb</code>. Under Devices in rekordbox, check that your tracks and playlists appear in Device Library. Start with a small export of two familiar tracks and wait for the library scan to finish.</p>
+          <p>Check that the exFAT USB drive is in the hub on the HS port and contains the classic <code>PIONEER/rekordbox/export.pdb</code>. With two drives, check that LIBRARY shows the drive you mean (<b>USB 1</b> or <b>USB 2</b>). Under Devices in rekordbox, check that your tracks and playlists appear in Device Library. Start with a small export of two familiar tracks and wait for the library scan to finish.</p>
         </details>
         <details>
           <summary>A track is listed but LOAD does not load it</summary>
@@ -423,6 +434,7 @@
             <tbody>
               <tr><th scope="row">JC1060 rev 1.3 + DDJ-FLX4</th><td>Tested on hardware with the ESP-IDF build, a USB drive, and RCA MAIN and headphones on the FLX4. Validation of individual features depends on the exact firmware image.</td></tr>
               <tr><th scope="row">DDJ-400 and Numark DJ2GO2 Touch</th><td>Controller profiles are present. Playback and control validation with physical units on this board is pending.</td></tr>
+              <tr><th scope="row">Pioneer DDJ-SB3</th><td>The controller profile and USB audio are present. Its VINYL button switches the jog wheel between VINYL and CDJ. Hardware validation is pending.</td></tr>
               <tr><th scope="row">Hercules DJControl Inpulse 500</th><td>The controller profile and USB audio are present: 44.1 kHz, with the controller mixing its own headphones. Connect it directly to the HS port, without a hub. Hardware validation is pending.</td></tr>
               <tr><th scope="row">Traktor Kontrol S2 MK3</th><td>The controller profile and USB audio (USB Audio 2.0) are present. Connect it in MIDI mode by holding the left FLX button while plugging it in. Hardware validation is pending.</td></tr>
               <tr><th scope="row">Native esp-hal build</th><td>Separate compile-checked target for ESP32-P4 revision 3.2 (302) or newer. The rev 1.3 instructions cover the ESP-IDF build.</td></tr>
@@ -431,12 +443,12 @@
             </tbody>
           </table>
         </div>
-        <p>See the development documentation for individual firmware images, listening checks, and longer test runs. <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/DEVELOPMENT_STATUS.md">Development status</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/056915509a324f4c87cb557376105a27144dc868/docs/reviews/2026-11-21-controller-profiles.md">Additional controller profiles</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/056915509a324f4c87cb557376105a27144dc868/docs/reviews/2026-11-26-s2-inpulse-audio.md">S2 MK3 and Inpulse 500 audio</a></p>
+        <p>See the development documentation for individual firmware images, listening checks, and longer test runs. <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/DEVELOPMENT_STATUS.md">Development status</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/056915509a324f4c87cb557376105a27144dc868/docs/reviews/2026-11-21-controller-profiles.md">Additional controller profiles</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/056915509a324f4c87cb557376105a27144dc868/docs/reviews/2026-11-26-s2-inpulse-audio.md">S2 MK3 and Inpulse 500 audio</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/89c7de929ffe124d8ef81dd153c1f2ef97b2e4fd/docs/reviews/2026-12-08-ddj-sb3.md">DDJ-SB3</a></p>
       </section>
 
       <footer class="manual-footer">
-        <p>This manual was checked against the public source at commit <a href="https://github.com/dvucinozd/Ruzina/commit/056915509a324f4c87cb557376105a27144dc868"><code>0569155</code></a>.</p>
-        <p>Maintainer references. <a href="https://github.com/dvucinozd/Ruzina/blob/056915509a324f4c87cb557376105a27144dc868/firmware-idf/legacy-jc1060/rust-core/ui/overview.slint">Device screen</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/056915509a324f4c87cb557376105a27144dc868/firmware-rust/crates/ruzina-web/web/index.html">Web Remote</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/7a5ea749fcc7a72b5804d7b2f018e6b047f0f9c5/firmware-rust/crates/ruzina-controller-profile/fixtures/pioneer_ddj_flx4.json">FLX4 profile</a> · <a href="https://www.pioneerdj.com/-/media/pioneerdj/software-info/controller/ddj-flx4/ddj-flx4_midi_message_list_e1.pdf">FLX4 MIDI reference</a></p>
+        <p>This manual was checked against the public source at commit <a href="https://github.com/dvucinozd/Ruzina/commit/89c7de929ffe124d8ef81dd153c1f2ef97b2e4fd"><code>89c7de9</code></a>.</p>
+        <p>Maintainer references. <a href="https://github.com/dvucinozd/Ruzina/blob/89c7de929ffe124d8ef81dd153c1f2ef97b2e4fd/firmware-idf/legacy-jc1060/rust-core/ui/overview.slint">Device screen</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/89c7de929ffe124d8ef81dd153c1f2ef97b2e4fd/firmware-rust/crates/ruzina-web/web/index.html">Web Remote</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/7a5ea749fcc7a72b5804d7b2f018e6b047f0f9c5/firmware-rust/crates/ruzina-controller-profile/fixtures/pioneer_ddj_flx4.json">FLX4 profile</a> · <a href="https://www.pioneerdj.com/-/media/pioneerdj/software-info/controller/ddj-flx4/ddj-flx4_midi_message_list_e1.pdf">FLX4 MIDI reference</a></p>
         <a href="#vrh">Back to top ↑</a>
       </footer>
     </main>
