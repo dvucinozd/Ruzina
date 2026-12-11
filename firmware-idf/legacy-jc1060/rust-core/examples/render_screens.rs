@@ -2,7 +2,9 @@
 //! images (the same `ui/overview.slint` the build compiles), into `OUT/<page>.ppm`: the
 //! overview, the Library, Hot Cues, Settings, FX, the boot screen, the screensaver and
 //! UPDATING FIRMWARE. What Rust draws itself on the board (waveforms, overviews, meters,
-//! the phase strip) is left as the page's own background. Demonstration texts only.
+//! the phase strip) is left as the page's own background; `tools/full_screens.py` adds
+//! them for the manual, matching the demo below (its cue times, memory cues and decks).
+//! Demonstration texts only.
 //! Then it times frames as the board draws them and prints their parts (`frame_parts`).
 //!
 //! cargo run --example render_screens --features "idf-soak-autoplay idf-slint-ui" -- OUT
@@ -50,14 +52,14 @@ const CUES: [(u8, u8, u8); 8] = [
     (0xb6, 0xff, 0x00),
 ];
 
-fn cues(set: &[usize]) -> ModelRc<CueTile> {
+fn cues(set: &[usize], times: &[&str]) -> ModelRc<CueTile> {
     model(
         (0..8)
             .map(|pad| {
                 let (r, g, b) = CUES[pad];
                 CueTile {
                     letter: text(&((b'A' + pad as u8) as char).to_string()),
-                    time: text(if set.contains(&pad) { "1:12.4" } else { "" }),
+                    time: text(set.iter().position(|&p| p == pad).map_or("", |i| times[i])),
                     set: set.contains(&pad),
                     tint: Color::from_rgb_u8(r, g, b),
                 }
@@ -87,6 +89,7 @@ fn demo(ui: &Overview) {
     ui.set_ending_2(true);
     ui.set_blink(true);
     ui.set_playing_1(true);
+    ui.set_playing_2(true);
     ui.set_loaded_1(true);
     ui.set_loaded_2(true);
     // A stand-in cover: a gradient where the track's artwork goes.
@@ -104,8 +107,8 @@ fn demo(ui: &Overview) {
     ui.set_fx_depth(60);
     ui.set_fx_target(1);
     ui.set_fx_on(true);
-    ui.set_cues_1(cues(&[0, 1, 3]));
-    ui.set_cues_2(cues(&[2, 4]));
+    ui.set_cues_1(cues(&[0, 1, 3], &["1:12.4", "1:21.0", "1:25.5"]));
+    ui.set_cues_2(cues(&[2, 4], &["3:06.0", "2:30.0"]));
     ui.set_memory_1(model(vec![
         MemoryLine {
             number: text("1"),
@@ -116,6 +119,11 @@ fn demo(ui: &Overview) {
             number: text("2"),
             time: text("1:04.0"),
             looped: true,
+        },
+        MemoryLine {
+            number: text("3"),
+            time: text("1:25.0"),
+            looped: false,
         },
     ]));
     ui.set_library_heading(text("ALL TRACKS"));
@@ -145,12 +153,12 @@ fn demo(ui: &Overview) {
     };
     ui.set_settings_left(model(vec![
         line("NETWORK", "Ruzina-AB2D"),
-        line("PASSWORD", "12345678"),
+        line("PASSWORD", "********"),
         line("WEB", "192.168.4.1"),
     ]));
     ui.set_settings_right(model(vec![
-        line("FIRMWARE", "s219"),
-        line("BUILT", "Nov 26 2026 14:00"),
+        line("FIRMWARE", "s292"),
+        line("BUILT", "Dec  9 2026 18:00"),
         line("CONTROLLER", "Pioneer DDJ-FLX4"),
     ]));
 }

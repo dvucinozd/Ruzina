@@ -69,3 +69,4 @@ FLX4 (lent out).
   waking it by touch and from the Web Remote all work ("Sve radi").
 - **Log:** about 6 minutes, no errors; the settings record loaded as stored.
 - **Not yet tested:** waking from the FLX4, which comes back later.
+- **FLX4 wake (2026-12-12):** the owner checked it on the board's image (s292): it works.

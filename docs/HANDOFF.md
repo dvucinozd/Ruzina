@@ -419,7 +419,8 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   after an idle wait set on the Settings page (OFF, 2, 5, 10 minutes; 2 by default). A
   playing deck holds it off. A touch or a controller press only wakes it; faders, knobs and
   the Web Remote act too. s172 (app `d0863dcc…`): all of it works by touch and from the Web
-  Remote, owner "Sve radi"; the FLX4's wake waits for the controller.
+  Remote, owner "Sve radi"; the FLX4's wake waits for the controller. 2026-12-12: the
+  FLX4 wakes it too (the owner, on s292).
 - **The donor's controller profiles (2026-11-21):** [the donor's other controller profiles](reviews/2026-11-21-controller-profiles.md).
   The deck now carries the DDJ-400, Numark DJ2GO2 Touch, Traktor S2 MK3 and Hercules
   Inpulse 500 profiles besides the FLX4's, chosen by VID:PID. It sends a profile's initial
