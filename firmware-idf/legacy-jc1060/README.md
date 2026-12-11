@@ -65,6 +65,13 @@ cd firmware-idf/legacy-jc1060/rust-core
 cargo run --example render_screens --features "idf-soak-autoplay idf-slint-ui" -- /absolute/out
 ```
 
+`tools/full_screens.py` adds the parts Rust draws, with `slint_ui.rs`'s areas, colours
+and rules and a made-up waveform, and writes the manual's screen pictures (Pillow):
+
+```sh
+python ../tools/full_screens.py /absolute/out ../../../docs/manual --webp
+```
+
 | Flag | What it does | Requires |
 |---|---|---|
 | `--variant deck-engine` | The deck engine, the one build (the default) | — |
