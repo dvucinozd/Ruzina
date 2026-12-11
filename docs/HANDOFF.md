@@ -682,8 +682,10 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   - The SD image s136 (app `a666ac6e…`) is from before even fills.
   Each flash keeps its live pre-write backup (`restore-*.bin`) in
   `D:\BoardEvidence\JC1060-20261030-COM3\s<n>-*-flash`.
-- **Parked work:** the matched control/opt3 source-compare preparation is on
-  `ogranak/jc1060-source-compare-parked`, not for merge.
+- **Parked work, deleted (2026-12-12):** the matched control/opt3 source-compare
+  preparation was parked on `ogranak/jc1060-source-compare-parked`, not for merge. It
+  planned a return to s07, which the board left long ago, so the owner had the branch
+  deleted; its last commit was `2ea5c22c`.
 - **Open:** the current open items are on the [status page](DEVELOPMENT_STATUS.md#open),
   with the latest fill figures (s252p, 2026-12-02: 1.7 % of Master Tempo fills over 3 ms,
   longest 3727 µs). The items below are older, each with its campaign:
