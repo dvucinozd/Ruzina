@@ -49,7 +49,7 @@ def oversized_rust_frames(disassembly, limit=RUST_FRAME_LIMIT):
 
 def deepest_stack(disassembly, root):
     """Worst-case stack of `root`: its frame plus the deepest chain of direct
-    calls (`jal`/`jalr` with a symbol, and tail `j`). Indirect calls through
+    calls (`jal`/`jalr` with a symbol, and resolved tail `j`/`jr`). Indirect calls through
     pointers are not followed and recursion is cut, so this is an estimate
     that only grows the frames already measured; it returns (bytes, path)."""
     sizes, calls, func = frame_sizes(disassembly), {}, None
@@ -59,7 +59,11 @@ def deepest_stack(disassembly, root):
             func = header[1]
             calls.setdefault(func, set())
             continue
-        target = re.search(r'\t(?:jalr?|j)\s.*<([^>+]+)>', line)
+        # A long tail call is auipc + jr with the target in objdump's
+        # comment. A return via ra and an unresolved indirect jump have no edge.
+        if re.search(r'\tjr\s+(?:ra\b|[-\w]*\(ra\))', line):
+            continue
+        target = re.search(r'\t(?:jalr?|jr?)\s.*<([^>+]+)>', line)
         if func and target and target[1] != func:
             calls[func].add(target[1])
 
@@ -72,4 +76,6 @@ def deepest_stack(disassembly, root):
         return sizes.get(name, 0) + best[0], (name,) + best[1]
 
     total, path = walk(root, 0)
+    if root not in calls or total == 0:
+        raise ValueError(f'No measurable stack path from {root}')
     return total, list(path)

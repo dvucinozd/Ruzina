@@ -147,4 +147,5 @@ jobs:
           path: |
             ${{ runner.temp }}/legacy-${{ matrix.variant }}/manifest.json
             ${{ runner.temp }}/legacy-${{ matrix.variant }}/*build.log
+            ${{ runner.temp }}/legacy-${{ matrix.variant }}/*-stack.log
             ${{ runner.temp }}/legacy-${{ matrix.variant }}/build/ruzina_legacy_probe.*

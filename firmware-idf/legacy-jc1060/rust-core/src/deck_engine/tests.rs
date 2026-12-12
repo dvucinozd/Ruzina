@@ -2700,7 +2700,7 @@ fn refused_banks_go_oldest_first_and_a_new_refusal_of_an_old_one_is_newest() {
     assert_eq!(tracks(&mut mix), [3, 4, 1, 5]);
     assert_eq!(mix.engine().hot_cues_lost, lost + 1);
     assert_eq!(
-        mix.engine().unsaved_hot_cues(MediaTrackId([1; 16])),
+        mix.engine().hot_cues_for_load(MediaTrackId([1; 16])),
         Some(bank(1, 2).hot())
     );
 }
@@ -3928,7 +3928,7 @@ fn hot_cues_set_on_both_decks_of_one_track_keep_both() {
     }
     let saved = mix
         .engine()
-        .unsaved_hot_cues(MediaTrackId([31; 16]))
+        .hot_cues_for_load(MediaTrackId([31; 16]))
         .unwrap();
     assert_eq!(saved.exists_mask(), 0b1001);
     // Deck 1's pads show deck 2's cue too.
@@ -4146,7 +4146,7 @@ fn a_late_load_of_a_track_on_the_other_deck_takes_that_decks_cues() {
         mix.control(&action);
     }
     assert_eq!(
-        mix.engine().unsaved_hot_cues(id).unwrap().exists_mask(),
+        mix.engine().hot_cues_for_load(id).unwrap().exists_mask(),
         0b1001
     );
 }
@@ -4394,4 +4394,110 @@ fn a_late_touch_cannot_delete_a_hot_cue_or_call_a_memory_cue_on_the_next_track()
         serial: 36,
     };
     assert!(mix.engine().takes_touch(0, now));
+}
+
+#[test]
+fn same_deck_reload_keeps_a_bank_acknowledged_after_the_read() {
+    use crate::deck_transport::HOT_CUE_SAVES;
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = MediaTrackId([31; 16]);
+    let mut mix = mix_with_cues(31, HotCueBank::empty(id), None);
+    mix.control(&hot_cue_pad(0, true));
+    mix.control(&hot_cue_pad(0, false));
+    mix.engine().flush_hot_cues();
+    // The producer passed its save check, then completed the reload with the old bank.
+    post_load_with_cues(
+        &mut mix,
+        LoadFixture {
+            ready: true,
+            index: 31,
+            bpm_x100: 12_000,
+            track_id: id.0,
+        },
+        NO_CUES,
+        None,
+    );
+    let pending = LOAD_RESULTS[0].take().unwrap();
+    // The next producer turn saves before handing over the completed load.
+    mix.tick();
+    assert_eq!(HOT_CUE_SAVES.take().unwrap().hot().exists_mask(), 1);
+    save_done();
+    mix.engine().flush_hot_cues();
+    assert_eq!(mix.engine().unsaved().count(), 0);
+    LOAD_RESULTS[0]
+        .put(LoadResult {
+            serial: 32,
+            ..pending
+        })
+        .unwrap();
+    mix.tick();
+    for pressed in [true, false] {
+        mix.control(&hot_cue_pad(3, pressed));
+    }
+    mix.engine().flush_hot_cues();
+    let saved = HOT_CUE_SAVES.take().unwrap().hot();
+    assert_eq!(
+        saved.exists_mask(),
+        0b1001,
+        "the next flash write must keep A and D"
+    );
+    save_done();
+    mix.engine().flush_hot_cues();
+    assert!(mix.engine().saved_for_load.is_none());
+}
+
+#[test]
+fn same_deck_reload_keeps_a_saved_deletion_memory_store_and_reset() {
+    use crate::deck_transport::HOT_CUE_SAVES;
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = MediaTrackId([31; 16]);
+    let mut source = HotCueBank::empty(id);
+    assert!(source.set_single(0, 3_000));
+    let mut mix = mix_with_cues(31, source, None);
+    let reload = |mix: &mut Mix, old_memory, expected: CueSave| {
+        mix.engine().flush_hot_cues();
+        post_load_with_memory(
+            mix,
+            LoadFixture {
+                ready: true,
+                index: 31,
+                bpm_x100: 12_000,
+                track_id: id.0,
+            },
+            source,
+            None,
+            old_memory,
+        );
+        assert_eq!(HOT_CUE_SAVES.take(), Some(expected));
+        save_done();
+        mix.engine().flush_hot_cues();
+        mix.tick();
+        mix.engine().flush_hot_cues();
+        assert!(mix.engine().saved_for_load.is_none());
+    };
+
+    let mut clear = hot_cue_pad(0, true);
+    if let ControlValue::PadAction(ref mut pad) = clear.value {
+        pad.shifted = true;
+    }
+    mix.control(&clear);
+    mix.control(&hot_cue_pad(0, false));
+    let mut deleted = HotCueBank::empty(id);
+    assert!(deleted.clear(0));
+    reload(&mut mix, None, CueSave::Hot(deleted));
+    assert_eq!(mix.engine().hot_cue_masks()[0], 0);
+
+    let mut memory = MemoryCueBank::empty(id);
+    memory
+        .put(MemoryCue {
+            start_ms: 2_000,
+            end_ms: None,
+        })
+        .unwrap();
+    mix.engine().keep_memory(memory);
+    reload(&mut mix, None, CueSave::Memory(memory));
+    assert_eq!(mix.engine().memory_own[0], Some(memory));
+    assert!(reset(&mut mix, DeckId::One));
+    reload(&mut mix, Some(memory), CueSave::MemoryReset(id));
+    assert_eq!(mix.engine().memory_own[0], None);
 }

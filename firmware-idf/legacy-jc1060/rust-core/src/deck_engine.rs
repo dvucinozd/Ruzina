@@ -229,6 +229,9 @@ pub(crate) struct Engine {
     /// The bank offered to the flash owner until it reports the save done, and
     /// the owner's count of finished saves at that moment.
     hot_cue_in_flight: Option<(CueSave, u32)>,
+    /// A completed write can overtake a LOAD that already read the old bank.
+    /// Pin exactly that acknowledgement until those permits finish or are cancelled.
+    saved_for_load: Option<(CueSave, [Option<LoadPermit>; 2])>,
     /// Banks the journal refused (`SaveOutcome::Refused`), oldest first: not offered
     /// again, as flash would refuse them again, but a reload in this session still finds
     /// them. A newer bank of the same track and kind takes over from one.
@@ -285,6 +288,7 @@ impl Engine {
             unread_edited: [0; 2],
             hot_cue_saves: [None; HOT_CUE_SAVES_QUEUED],
             hot_cue_in_flight: None,
+            saved_for_load: None,
             hot_cues_refused: [None; HOT_CUES_REFUSED_KEPT],
             hot_cues_lost: 0,
             #[cfg(feature = "soak-autoplay")]
@@ -1296,6 +1300,14 @@ impl Engine {
         };
         use core::sync::atomic::Ordering;
         let (done, outcome) = hot_cue_saves_done();
+        // Only one write may overtake these reads. Subsequent edits coalesce in
+        // the normal queue and take precedence over this saved copy. Later loads
+        // cannot extend the wait by replacing a permit on the same deck.
+        if let Some((_, readers)) = &self.saved_for_load
+            && !(0..2).any(|i| readers[i].is_some() && self.pending_load[i] == readers[i])
+        {
+            self.saved_for_load = None;
+        }
         let mut offer = true;
         if let Some((bank, offered_at)) = self.hot_cue_in_flight {
             if offered_at == done {
@@ -1303,13 +1315,18 @@ impl Engine {
             } else {
                 self.hot_cue_in_flight = None;
                 match outcome {
-                    SaveOutcome::Saved => {}
+                    SaveOutcome::Saved => {
+                        if self.pending_load.iter().any(Option::is_some) {
+                            self.saved_for_load = Some((bank, self.pending_load));
+                        }
+                    }
                     SaveOutcome::Failed => self.requeue_hot_cues(bank),
                     SaveOutcome::Refused => self.refuse_hot_cues(bank),
                 }
             }
         }
         if offer
+            && self.saved_for_load.is_none()
             && HOT_CUE_STORE_UP.load(Ordering::Acquire)
             && let Some(bank) = self.hot_cue_saves[0]
             && HOT_CUE_SAVES.put(bank).is_ok()
@@ -1347,9 +1364,16 @@ impl Engine {
             .chain(self.hot_cues_refused.iter().rev().flatten())
     }
 
-    /// The newest bank of `id` that flash may not hold yet.
-    fn unsaved_hot_cues(&self, id: MediaTrackId) -> Option<HotCueBank> {
-        for save in self.unsaved() {
+    /// A pending edit wins over a write acknowledged since the load began.
+    /// The latter is already durable and is excluded from the unsaved counters.
+    fn load_overrides(&self) -> impl Iterator<Item = &CueSave> {
+        self.unsaved()
+            .chain(self.saved_for_load.as_ref().map(|(bank, _)| bank))
+    }
+
+    /// The newest local bank that supersedes a load's flash snapshot.
+    fn hot_cues_for_load(&self, id: MediaTrackId) -> Option<HotCueBank> {
+        for save in self.load_overrides() {
             if let CueSave::Hot(bank) = save
                 && bank.track_id() == id
             {
@@ -1359,10 +1383,8 @@ impl Engine {
         None
     }
 
-    /// Deck `i`'s track `id` takes its own memory cues: the newest still waiting for
-    /// flash, else `persisted` from flash, else none. Out of line, so the bank's copies
-    /// stay out of the load's frame in the audio fill. True when it came from a list still
-    /// waiting for flash.
+    /// True if a local edit overrides the memory list read by this load.
+    /// Keep bank copies out of the audio fill's transport frame.
     #[inline(never)]
     fn take_own_memory(
         &mut self,
@@ -1372,7 +1394,7 @@ impl Engine {
     ) -> bool {
         let mut own = persisted.filter(|bank| bank.track_id() == id);
         let mut waiting = false;
-        for save in self.unsaved() {
+        for save in self.load_overrides() {
             match save {
                 CueSave::Memory(bank) if bank.track_id() == id => {
                     own = Some(bank);
@@ -1630,7 +1652,7 @@ impl Engine {
             let peer = (0..2)
                 .find(|&j| j != i && self.source[j].is_some() && self.track_id[j] == Some(id));
             let from_peer = peer.map_or(0, |j| !self.cues_unread[j] | self.unread_edited[j]);
-            let waiting = self.unsaved_hot_cues(id);
+            let waiting = self.hot_cues_for_load(id);
             let persisted = match peer {
                 Some(j) if from_peer & UNREAD_HOT != 0 => self.deck.local_hot_cues(DECKS[j]),
                 _ => waiting.or(result.persisted_cues.filter(|bank| bank.track_id() == id)),

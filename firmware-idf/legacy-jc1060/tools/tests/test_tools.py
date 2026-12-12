@@ -60,6 +60,29 @@ class Tests(unittest.TestCase):
         self.assertEqual(deepest_stack(text, 'root'), (1120, ['root', 'deep', 'leaf']))
         self.assertEqual(deepest_stack(text, 'small'), (10, ['small']))
 
+    def test_review_0d5e_resolved_long_tail_jump_reaches_the_media_task(self):
+        from stack_frames import deepest_stack
+        # The product ELF uses auipc + jr for the Rust entry wrapper.
+        text = '\n'.join([
+            '400640e2 <ruzina_legacy_load_run>:',
+            '400640e2:\tauipc\tt1,0xfffe9',
+            '400640e6:\tjr\t838(t1) # 4004d428 <sticks_run>',
+            '4004d428 <sticks_run>:',
+            '4004d428:\taddi\tsp,sp,-256',
+            '4004d42a:\tret',
+        ])
+        self.assertEqual(deepest_stack(text, 'ruzina_legacy_load_run'),
+                         (256, ['ruzina_legacy_load_run', 'sticks_run']))
+
+    def test_unmeasured_stack_is_not_a_pass(self):
+        from stack_frames import deepest_stack
+        for jump in ('jr\tt1', 'jr\tra # 40000010 <unrelated>', 'ret'):
+            text = f'40000000 <root>:\n40000000:\t{jump}\n40000010 <unrelated>:\n40000010:\taddi\tsp,sp,-32'
+            with self.assertRaises(ValueError):
+                deepest_stack(text, 'root')
+        with self.assertRaises(ValueError):
+            deepest_stack('', 'missing')
+
     def test_unit_record(self):
         path = REPO / 'docs/boards/readiness/jc1060-20261030-com3.json'
         unit = validate(path)
