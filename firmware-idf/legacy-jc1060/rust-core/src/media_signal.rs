@@ -89,14 +89,14 @@ pub(crate) enum StickState {
 
 #[cfg(any(feature = "idf-deck-engine", feature = "web-remote"))]
 static STICKS: [core::sync::atomic::AtomicU8; SOURCES] =
-    [const { core::sync::atomic::AtomicU8::new(0) }; SOURCES];
+    [const { core::sync::atomic::AtomicU8::new(StickState::Empty as u8) }; SOURCES];
 
 #[cfg(any(feature = "idf-deck-engine", feature = "web-remote"))]
 pub(crate) fn set_stick(source: usize, state: StickState) {
     STICKS[source].store(state as u8, Ordering::Release);
 }
 
-#[cfg(any(feature = "web-remote", feature = "idf-slint-ui"))]
+#[cfg(any(feature = "web-remote", all(feature = "idf-slint-ui", not(test))))]
 pub(crate) fn stick_state(source: usize) -> StickState {
     // The owner can also fail before a binding exists. While the failed
     // device is physically present, both views must ask for its removal.

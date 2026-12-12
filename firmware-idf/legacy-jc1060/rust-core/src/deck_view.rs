@@ -1874,6 +1874,12 @@ pub(crate) fn publish_track(deck: usize, mut track: Box<LoadedTrack>) -> u32 {
     serial
 }
 
+/// The latest track published by the media client, even before the UI draws it.
+#[cfg(feature = "idf-slint-ui")]
+pub(crate) fn track_current(deck: usize, serial: u32) -> bool {
+    SERIALS[deck].load(Ordering::Acquire) == serial
+}
+
 /// Hands deck `deck`'s cover for its track `serial` to the UI.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn publish_cover(deck: usize, serial: u32, pixels: Vec<u16>) {

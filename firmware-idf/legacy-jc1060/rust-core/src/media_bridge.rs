@@ -1,4 +1,4 @@
-//! Read-only single-slot protocol for an IDF-owned blocking SD task.
+//! Read-only, single-worker protocol for an IDF-owned blocking SD task.
 //!
 //! This module has no RTOS/FFI dependency. A platform port must serialize every
 //! queue access and wake the client after completion/invalidation. The worker
@@ -82,13 +82,14 @@ enum Slot<B> {
     },
 }
 
-/// Exactly one hardware owner and one outstanding request, without allocation.
+/// One hardware owner, one active transfer. Slot 0 carries foreground reads;
+/// slot 1 lets a cover wait independently without delaying an audio submission.
 /// Handles must uniquely identify that hardware owner within this runtime.
 pub struct ReadQueue<B> {
     session: MediaSession,
     binding: Option<Binding>,
     sequence: u64,
-    slot: Slot<B>,
+    slots: [Slot<B>; 2],
 }
 
 impl<B: AsRef<[u8]> + AsMut<[u8]>> Default for ReadQueue<B> {
@@ -103,7 +104,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
             session: MediaSession::new(),
             binding: None,
             sequence: 0,
-            slot: Slot::Empty,
+            slots: [Slot::Empty, Slot::Empty],
         }
     }
 
@@ -115,7 +116,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
         handle: MediaHandle,
         geometry: BlockGeometry,
     ) -> Result<Binding, Error> {
-        if self.binding.is_some() || !matches!(self.slot, Slot::Empty) {
+        if self.binding.is_some() || self.slots.iter().any(|slot| !matches!(slot, Slot::Empty)) {
             return Err(Error::Busy);
         }
         if geometry.block_size != 512
@@ -150,40 +151,46 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
         if let Some(binding) = self.binding.take() {
             self.session.on_disconnect(Some(binding.handle));
         }
-        let slot = core::mem::replace(&mut self.slot, Slot::Empty);
-        self.slot = match slot {
-            Slot::Queued(request) => Slot::Complete {
-                ticket: request.ticket,
-                result: Err((Error::Stale, request.buffer)),
-            },
-            Slot::Complete { ticket, result } => {
-                let buffer = match result {
-                    Ok(buffer) | Err((_, buffer)) => buffer,
-                };
-                Slot::Complete {
-                    ticket,
-                    result: Err((Error::Stale, buffer)),
+        for slot in &mut self.slots {
+            *slot = match core::mem::replace(slot, Slot::Empty) {
+                Slot::Queued(request) => Slot::Complete {
+                    ticket: request.ticket,
+                    result: Err((Error::Stale, request.buffer)),
+                },
+                Slot::Complete { ticket, result } => {
+                    let buffer = match result {
+                        Ok(buffer) | Err((_, buffer)) => buffer,
+                    };
+                    Slot::Complete {
+                        ticket,
+                        result: Err((Error::Stale, buffer)),
+                    }
                 }
-            }
-            other => other,
-        };
+                other => other,
+            };
+        }
     }
 
     /// After `invalidate`, once no worker holds a buffer: drops a stale completion whose
     /// client is gone (a media session that ended), so the queue can be activated again
     /// for the next medium. Returns whether one was dropped.
     pub fn forget_stale(&mut self) -> bool {
-        if self.binding.is_none() && matches!(self.slot, Slot::Complete { .. }) {
-            self.slot = Slot::Empty;
-            return true;
+        let mut dropped = false;
+        if self.binding.is_none() {
+            for slot in &mut self.slots {
+                if matches!(slot, Slot::Complete { .. }) {
+                    *slot = Slot::Empty;
+                    dropped = true;
+                }
+            }
         }
-        false
+        dropped
     }
 
     /// False while a worker can still be using DMA/card memory. A completed
     /// buffer may await client recovery after it is safe to deinitialize hardware.
     pub fn can_deinitialize(&self) -> bool {
-        self.binding.is_none() && !matches!(self.slot, Slot::Active(_))
+        self.binding.is_none() && !self.active()
     }
 
     pub fn submit(
@@ -192,6 +199,17 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
         first_block: u64,
         block_count: u32,
         buffer: B,
+    ) -> Result<Ticket, (Error, B)> {
+        self.enqueue(binding, first_block, block_count, buffer, false)
+    }
+
+    pub(crate) fn enqueue(
+        &mut self,
+        binding: Binding,
+        first_block: u64,
+        block_count: u32,
+        buffer: B,
+        cover: bool,
     ) -> Result<Ticket, (Error, B)> {
         if !self.is_current(binding) {
             return Err((Error::Stale, buffer));
@@ -206,7 +224,8 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
         if buffer.as_ref().len() > MAX_READ_BYTES {
             return Err((Error::TooLarge, buffer));
         }
-        if !matches!(self.slot, Slot::Empty) {
+        let slot = &mut self.slots[usize::from(cover)];
+        if !matches!(slot, Slot::Empty) {
             return Err((Error::Busy, buffer));
         }
         let Some(sequence) = self.sequence.checked_add(1) else {
@@ -214,7 +233,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
         };
         self.sequence = sequence;
         let ticket = Ticket { binding, sequence };
-        self.slot = Slot::Queued(ReadRequest {
+        *slot = Slot::Queued(ReadRequest {
             ticket,
             first_block,
             block_count,
@@ -223,14 +242,46 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
         Ok(ticket)
     }
 
+    /// Cancel only the cover slot. Never take a buffer still owned by DMA.
+    /// The caller drops the returned allocation after leaving the queue lock.
+    #[cfg(feature = "idf-slint-ui")]
+    pub(crate) fn cancel_cover(&mut self, binding: Binding) -> Result<Option<B>, ()> {
+        if self.binding != Some(binding) {
+            return Ok(None);
+        }
+        let slot = &mut self.slots[1];
+        if matches!(slot, Slot::Active(_)) {
+            return Err(());
+        }
+        Ok(match core::mem::replace(slot, Slot::Empty) {
+            Slot::Queued(request) => Some(request.buffer),
+            Slot::Complete {
+                result: Ok(buffer) | Err((_, buffer)),
+                ..
+            } => Some(buffer),
+            Slot::Empty => None,
+            Slot::Active(_) => unreachable!(),
+        })
+    }
+
+    fn active(&self) -> bool {
+        self.slots
+            .iter()
+            .any(|slot| matches!(slot, Slot::Active(_)))
+    }
+
     pub fn take_request(&mut self) -> Option<ReadRequest<B>> {
-        if !matches!(self.slot, Slot::Queued(_)) {
+        if self.active() {
             return None;
         }
-        let Slot::Queued(request) = core::mem::replace(&mut self.slot, Slot::Empty) else {
+        let slot = self
+            .slots
+            .iter_mut()
+            .find(|slot| matches!(slot, Slot::Queued(_)))?;
+        let Slot::Queued(request) = core::mem::replace(slot, Slot::Empty) else {
             unreachable!()
         };
-        self.slot = Slot::Active(request.ticket);
+        *slot = Slot::Active(request.ticket);
         Some(request)
     }
 
@@ -241,9 +292,13 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
         request: ReadRequest<B>,
         result: Result<usize, i32>,
     ) -> Result<(), ReadRequest<B>> {
-        if !matches!(self.slot, Slot::Active(ticket) if ticket == request.ticket) {
+        let Some(index) = self
+            .slots
+            .iter()
+            .position(|slot| matches!(slot, Slot::Active(ticket) if *ticket == request.ticket))
+        else {
             return Err(request);
-        }
+        };
         let expected = request.block_count as usize * 512;
         let status = if !self.is_current(request.ticket.binding) {
             Err(Error::Stale)
@@ -258,7 +313,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
             Ok(()) => Ok(request.buffer),
             Err(error) => Err((error, request.buffer)),
         };
-        self.slot = Slot::Complete {
+        self.slots[index] = Slot::Complete {
             ticket: request.ticket,
             result,
         };
@@ -266,10 +321,11 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ReadQueue<B> {
     }
 
     pub fn take_completion(&mut self, expected: Ticket) -> Option<ReadResult<B>> {
-        if !matches!(self.slot, Slot::Complete { ticket, .. } if ticket == expected) {
-            return None;
-        }
-        let Slot::Complete { result, .. } = core::mem::replace(&mut self.slot, Slot::Empty) else {
+        let slot = self
+            .slots
+            .iter_mut()
+            .find(|slot| matches!(slot, Slot::Complete { ticket, .. } if *ticket == expected))?;
+        let Slot::Complete { result, .. } = core::mem::replace(slot, Slot::Empty) else {
             unreachable!()
         };
         Some(result)

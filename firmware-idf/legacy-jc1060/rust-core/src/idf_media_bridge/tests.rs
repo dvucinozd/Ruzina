@@ -550,3 +550,54 @@ fn review_0d5e_bad_volume_must_not_stay_reading() {
     crate::deck_view::take_library(1);
     media_signal::reset();
 }
+
+#[cfg(feature = "idf-slint-ui")]
+#[test]
+fn cover_read_yields_between_chunks_falls_back_and_discards_a_stale_serial() {
+    use crate::stick_volume::tests::{entries, formatted, ready, setup_with};
+    use core::cell::Cell;
+    use core::task::Waker;
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut bytes, heap) = formatted(100);
+    let mut jpeg = include_bytes!("../../../../../firmware-rust/crates/ruzina-media-catalog/tests/fixtures/artwork/cover-420.jpg").to_vec();
+    jpeg.resize(12_288, 0);
+    let root = (1 + heap as usize) * 512;
+    let mut offset = root;
+    for (name, cluster, data) in [
+        ("art_m.jpg", 3, &b"bad"[..]),
+        ("art.jpg", 4, jpeg.as_slice()),
+    ] {
+        for entry in entries(name, cluster, data.len() as u64, false) {
+            bytes[offset..offset + 32].copy_from_slice(&entry);
+            offset += 32;
+        }
+        let start = root + (cluster as usize - 2) * 512;
+        bytes[start..start + data.len()].copy_from_slice(data);
+    }
+    let (_, binding, client) = setup_with(bytes);
+    let mut volume = ready(crate::stick_volume::mount_owned(
+        client,
+        binding.lease,
+        &|| true,
+    ))
+    .unwrap();
+    let valid = Cell::new(true);
+    let current = || valid.get();
+    let mut cx = Context::from_waker(Waker::noop());
+    for cancel in [false, true] {
+        let mut read = std::boxed::Box::pin(read_cover(&mut volume, "/art.jpg", &current));
+        assert!(read.as_mut().poll(&mut cx).is_pending());
+        valid.set(!cancel);
+        if !cancel {
+            assert!(read.as_mut().poll(&mut cx).is_pending());
+        }
+        let Poll::Ready(images) = read.as_mut().poll(&mut cx) else {
+            panic!()
+        };
+        if cancel {
+            assert!(images.is_empty());
+        } else {
+            assert_eq!(images.as_slice(), core::slice::from_ref(&jpeg));
+        }
+    }
+}

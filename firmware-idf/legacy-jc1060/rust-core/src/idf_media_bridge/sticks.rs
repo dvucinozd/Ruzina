@@ -252,23 +252,41 @@ impl Ready {
         (cues, view)
     }
 
-    /// Track `index`'s cover files, for the cover task to decode.
+    /// Reuse the validated partition and geometry, but give the artwork a
+    /// separate filesystem cursor. No borrow of the decoder volume spans a turn.
     #[cfg(feature = "idf-slint-ui")]
-    fn cover(
-        &mut self,
-        index: u32,
-        report: &impl Fn(u32, u32),
-    ) -> Option<alloc::vec::Vec<alloc::vec::Vec<u8>>> {
-        let path = self
-            .stage
-            .current()?
-            .get(index as usize)
-            .map(|track| track.artwork_path)?;
-        let current = live(self.source, self.binding);
-        let start = now_us();
-        let jpegs = super::read_cover(&mut self.volume, path.as_str(), &current);
-        report(COVER_US, took((self.source as u32) << 24, start));
-        (!jpegs.is_empty()).then_some(jpegs)
+    fn cover(&self, deck: usize, index: u32, serial: u32) -> Option<CoverRead> {
+        let path = self.stage.current()?.get(index as usize)?.artwork_path;
+        if !path.as_str().ends_with(".jpg") {
+            return None;
+        }
+        let (source, binding) = (self.source, self.binding);
+        let range = self.volume.device().range();
+        let boot = self.volume.boot_info();
+        let future = Box::pin(async move {
+            use ruzina_media_io::{AsyncPartitionDevice, OwnedBlockDevice, read_ahead::ReadAhead};
+            let port = super::CoverPort(Port(source), deck, serial);
+            let client = ReadClient::new(port, binding);
+            let device = Sliced(ReadAhead::try_new(client).ok()?);
+            let mut partition = AsyncPartitionDevice::new(device, range);
+            // ExFatAsyncVolume::new treats its scratch as the cached boot sector.
+            let scratch = partition.read_blocks_owned(0, 1, [0; 512]).await.ok()?;
+            let mut volume =
+                ruzina_media_exfat::ExFatAsyncVolume::new(partition, scratch, boot, binding.lease)
+                    .ok()?;
+            let current =
+                || live(source, binding)() && crate::deck_view::track_current(deck, serial);
+            let files = super::read_cover(&mut volume, path.as_str(), &current).await;
+            (!files.is_empty() && current()).then_some(files)
+        });
+        Some(CoverRead {
+            deck,
+            source,
+            binding,
+            serial,
+            started: now_us(),
+            future,
+        })
     }
 
     /// The selected track's detail for the C display, as the startup pass reported it.
@@ -401,6 +419,117 @@ impl Ready {
         VolumeFiles {
             volume: &mut self.volume,
             current,
+        }
+    }
+}
+
+#[cfg(feature = "idf-slint-ui")]
+pub(super) async fn yield_cover() {
+    GiveBack(false).await;
+}
+
+#[cfg(feature = "idf-slint-ui")]
+type CoverFiles = alloc::vec::Vec<alloc::vec::Vec<u8>>;
+
+#[cfg(feature = "idf-slint-ui")]
+struct CoverRead {
+    source: usize,
+    binding: Binding,
+    deck: usize,
+    serial: u32,
+    started: u64,
+    future: Pin<Box<dyn Future<Output = Option<CoverFiles>>>>,
+}
+
+#[cfg(feature = "idf-slint-ui")]
+impl CoverRead {
+    fn cancel(&self) -> bool {
+        let returned = with_state(self.source, |slot| {
+            slot.as_mut()
+                .map_or(Ok(None), |s| s.queue.cancel_cover(self.binding))
+        });
+        returned.is_ok()
+    }
+
+    fn poll(&mut self) -> Poll<Option<CoverFiles>> {
+        // SAFETY: the same permanent client task and notifier as catalog imports.
+        let waker = unsafe { Waker::from_raw(raw_waker()) };
+        slice(Some(now_us() as u32));
+        let result = self.future.as_mut().poll(&mut Context::from_waker(&waker));
+        slice(None);
+        result
+    }
+}
+
+/// Reserve a quarter second at the actual sample rate and pitch of each
+/// playing deck. A paused or empty deck cannot starve the artwork.
+#[cfg(feature = "idf-slint-ui")]
+fn cover_budget(playing: [bool; 2], supply: [u64; 2]) -> bool {
+    (0..2).all(|i| !playing[i] || supply[i] >= 250_000)
+}
+
+/// One outstanding JPEG across both decks. The artwork cache is independent
+/// of the decoder cache and is released on completion or cancellation.
+#[cfg(feature = "idf-slint-ui")]
+#[derive(Default)]
+struct Covers {
+    waiting: [Option<(LoadRequest, u32)>; DECKS],
+    active: Option<CoverRead>,
+}
+
+#[cfg(feature = "idf-slint-ui")]
+impl Covers {
+    fn turn(
+        &mut self,
+        sticks: &mut [Stick; 2],
+        loading: &[Option<Loading>; DECKS],
+        pending: &[Option<LoadResult>; DECKS],
+        order: [usize; 2],
+        report: &impl Fn(u32, u32),
+    ) {
+        if let Some(job) = &self.active {
+            if loading[job.deck].is_some()
+                || !crate::deck_view::track_current(job.deck, job.serial)
+                || !Port(job.source).is_current(job.binding)
+            {
+                if job.cancel() {
+                    self.active = None;
+                }
+                // A worker still copying a cancelled transfer keeps its buffer
+                // until the next turn. Never resume that cursor or wait for it.
+                return;
+            }
+        } else if self.waiting.iter().all(Option::is_none) {
+            return;
+        }
+        let pitch = crate::media_signal::pitch();
+        let supply = core::array::from_fn(|i| RINGS[i].supply_us(pitch[i]));
+        if !cover_budget(crate::media_signal::playing(), supply) {
+            return;
+        }
+        if self.active.is_none() {
+            for deck in order {
+                if pending[deck].is_none()
+                    && let Some((request, serial)) = self.waiting[deck].take()
+                    && crate::deck_view::track_current(deck, serial)
+                    && let Some(ready) = sticks[request.source].ready()
+                    && ready.binding.lease == request.lease
+                {
+                    self.active = ready.cover(deck, request.index, serial);
+                    if self.active.is_some() {
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(job) = &mut self.active
+            && let Poll::Ready(files) = job.poll()
+        {
+            report(COVER_US, took((job.source as u32) << 24, job.started));
+            if let Some(files) = files {
+                super::cover::request(job.deck, job.serial, files);
+            }
+            self.active = None;
         }
     }
 }
@@ -734,6 +863,32 @@ struct Loading {
     view: LoadedTrack,
 }
 
+/// The slowest eleven turn gaps suffice for the nearest-rank p99 in a window
+/// of 1023 (first window) or 1024 turns. Avoid sorting or allocating on the client.
+#[cfg(feature = "uac-profile")]
+#[derive(Default)]
+struct Gaps([u32; 11]);
+
+#[cfg(feature = "uac-profile")]
+impl Gaps {
+    fn record(&mut self, us: u64) {
+        let us = us.min(u64::from(u32::MAX)) as u32;
+        if us > self.0[0] {
+            self.0[0] = us;
+            for i in 1..self.0.len() {
+                if self.0[i - 1] <= self.0[i] {
+                    break;
+                }
+                self.0.swap(i - 1, i);
+            }
+        }
+    }
+
+    fn take_p99(&mut self) -> u32 {
+        core::mem::take(self).0[0]
+    }
+}
+
 /// The client task's run: never returns, but for an allocation failure (-7).
 pub(super) fn run() -> i32 {
     use crate::deck_resources::{GATE, prepare, prepare_again};
@@ -760,7 +915,7 @@ pub(super) fn run() -> i32 {
     let mut active_seeks = [None; 2];
     // Each deck's track whose cover is still to be read, with its serial (`deck_view`).
     #[cfg(feature = "idf-slint-ui")]
-    let mut covers_owed: [Option<(LoadRequest, u32)>; 2] = [None; 2];
+    let mut covers = Covers::default();
     let mut hot_cues = Some(hot_cue_flash::store());
     let mut journal_retry = JournalRetry::default();
     crate::deck_transport::HOT_CUE_STORE_UP.store(true, Ordering::Release);
@@ -771,6 +926,10 @@ pub(super) fn run() -> i32 {
     let mut detail_deferred = false;
     let mut last_turn_us = 0u64;
     let mut maximum_gap_us = 0u64;
+    #[cfg(feature = "uac-profile")]
+    let mut gaps = Gaps::default();
+    #[cfg(feature = "uac-profile")]
+    let mut load_started = [None; DECKS];
     let mut turns = 0u32;
     #[cfg(feature = "producer-profile")]
     let mut last_profile_publish = 0u64;
@@ -779,7 +938,10 @@ pub(super) fn run() -> i32 {
     loop {
         let now = now_us();
         if last_turn_us != 0 {
-            maximum_gap_us = maximum_gap_us.max(now.saturating_sub(last_turn_us));
+            let gap = now.saturating_sub(last_turn_us);
+            maximum_gap_us = maximum_gap_us.max(gap);
+            #[cfg(feature = "uac-profile")]
+            gaps.record(gap);
         }
         last_turn_us = now;
         turns = turns.wrapping_add(1);
@@ -800,6 +962,10 @@ pub(super) fn run() -> i32 {
                     producers[deck].forget();
                     deck_stick[deck] = None;
                     sources[deck] = None;
+                    #[cfg(feature = "idf-slint-ui")]
+                    {
+                        covers.waiting[deck] = None;
+                    }
                     if let Some(load) = loading[deck].take() {
                         pending_results[deck] = Some(failed_load(load.request));
                     }
@@ -936,7 +1102,14 @@ pub(super) fn run() -> i32 {
         let mut handed = [false; DECKS];
         for deck in 0..DECKS {
             if let Some(result) = pending_results[deck].take() {
-                if let Err(result) = crate::deck_transport::LOAD_RESULTS[deck].put(result) {
+                let delivered = crate::deck_transport::LOAD_RESULTS[deck].put(result);
+                #[cfg(feature = "uac-profile")]
+                if delivered.is_ok()
+                    && let Some(start) = load_started[deck].take()
+                {
+                    report(71, took((deck as u32) << 24, start));
+                }
+                if let Err(result) = delivered {
                     pending_results[deck] = Some(result);
                 }
                 handed[deck] = true;
@@ -946,18 +1119,6 @@ pub(super) fn run() -> i32 {
                 }
                 handed[deck] = true;
             }
-        }
-
-        // One cover file a turn, in a turn of its own after its track's load.
-        #[cfg(feature = "idf-slint-ui")]
-        if let Some((deck, (request, serial))) =
-            (0..DECKS).find_map(|deck| covers_owed[deck].take().map(|owed| (deck, owed)))
-            && let Some(ready) = sticks[request.source]
-                .ready()
-                .filter(|ready| ready.binding.lease == request.lease)
-            && let Some(jpegs) = ready.cover(request.index, &report)
-        {
-            super::cover::request(deck, serial, jpegs);
         }
 
         let mut busy = false;
@@ -986,6 +1147,10 @@ pub(super) fn run() -> i32 {
                 if !crate::deck_transport::GATES[deck].is_reserved(request.permit) {
                     continue;
                 }
+                #[cfg(feature = "uac-profile")]
+                {
+                    load_started[deck] = Some(now_us());
+                }
                 // The stick the track is on, and the other one.
                 let [usb_1, usb_2] = &mut sticks;
                 let (target, other) = match request.source {
@@ -1012,8 +1177,16 @@ pub(super) fn run() -> i32 {
                 // The deck's track plays on until the load takes its place (a PLAY or a
                 // touch may have cancelled it meanwhile).
                 if crate::deck_transport::claim_load(deck, request, lease).is_err() {
+                    #[cfg(feature = "uac-profile")]
+                    {
+                        load_started[deck] = None;
+                    }
                     (false, None)
                 } else {
+                    #[cfg(feature = "idf-slint-ui")]
+                    {
+                        covers.waiting[deck] = None;
+                    }
                     // A track on the other stick closes there, on its own volume.
                     if deck_stick[deck] == Some(other.source) {
                         match other.ready() {
@@ -1161,7 +1334,7 @@ pub(super) fn run() -> i32 {
                 });
                 #[cfg(feature = "idf-slint-ui")]
                 {
-                    covers_owed[deck] = ready.then_some((request, serial));
+                    covers.waiting[deck] = ready.then_some((request, serial));
                 }
                 #[cfg(not(feature = "idf-slint-ui"))]
                 let _ = serial;
@@ -1196,6 +1369,8 @@ pub(super) fn run() -> i32 {
                 None => {}
             }
         }
+        #[cfg(feature = "idf-slint-ui")]
+        covers.turn(&mut sticks, &loading, &pending_results, order, &report);
         deck_two_first = !deck_two_first;
         #[cfg(feature = "producer-profile")]
         if now.saturating_sub(last_profile_publish) >= 1_000_000 {
@@ -1218,6 +1393,8 @@ pub(super) fn run() -> i32 {
         if turns.is_multiple_of(1024) {
             // The longest stop of these 1,024 turns: one at boot does not hide the rest.
             report(13, maximum_gap_us.min(u64::from(u32::MAX)) as u32);
+            #[cfg(feature = "uac-profile")]
+            report(70, gaps.take_p99());
             maximum_gap_us = 0;
         }
         if !busy {
@@ -1459,6 +1636,34 @@ pub(crate) mod tests {
         retry.worked();
         retry.failed(at);
         assert!(retry.reopen(at + 30 * S, false));
+    }
+
+    #[cfg(feature = "idf-slint-ui")]
+    #[test]
+    fn artwork_waits_for_each_playing_deck_to_have_headroom() {
+        assert!(cover_budget([false, false], [0, 0]));
+        assert!(cover_budget([true, false], [250_000, 0]));
+        assert!(!cover_budget([true, true], [249_999, 500_000]));
+        assert!(!cover_budget([true, true], [500_000, 249_999]));
+    }
+
+    #[cfg(feature = "uac-profile")]
+    #[test]
+    fn turn_gap_p99_matches_sorted_nearest_rank_and_resets() {
+        let mut gaps = Gaps::default();
+        for n in [1023, 1024] {
+            let mut reference: std::vec::Vec<_> =
+                (0..n).map(|i| ((i * 333) % 521) as u64).collect();
+            for &us in &reference {
+                gaps.record(us);
+            }
+            reference.sort_unstable();
+            assert_eq!(
+                u64::from(gaps.take_p99()),
+                reference[(n * 99usize).div_ceil(100) - 1]
+            );
+            assert_eq!(gaps.take_p99(), 0);
+        }
     }
 
     #[test]

@@ -586,3 +586,47 @@ fn completion_before_first_wait_is_not_lost() {
     );
     assert!(!client.has_pending());
 }
+
+#[test]
+fn foreground_preempts_a_queued_cover_and_keeps_its_own_ticket() {
+    let mut queue = ReadQueue::new();
+    let binding = queue.activate(source(), handle(), geometry()).unwrap();
+    let cover = queue.enqueue(binding, 4, 1, buffer(4, 512), true).unwrap();
+    let audio = queue.submit(binding, 8, 1, buffer(8, 512)).unwrap();
+    let first = queue.take_request().unwrap();
+    assert_eq!(first.ticket(), audio);
+    assert!(queue.take_request().is_none());
+    assert!(queue.complete(first, Ok(512)).is_ok());
+    let second = queue.take_request().unwrap();
+    assert_eq!(second.ticket(), cover);
+    assert_eq!(queue.take_completion(audio).unwrap().unwrap().id, 8);
+    let next = queue.submit(binding, 9, 1, buffer(9, 512)).unwrap();
+    assert!(queue.take_request().is_none());
+    queue.invalidate();
+    assert!(!queue.can_deinitialize());
+    assert!(queue.complete(second, Ok(512)).is_ok());
+    assert!(queue.can_deinitialize());
+    for (ticket, id) in [(cover, 4), (next, 9)] {
+        let (error, line) = queue.take_completion(ticket).unwrap().unwrap_err();
+        assert_eq!((error, line.id), (Error::Stale, id));
+    }
+}
+
+#[cfg(feature = "idf-slint-ui")]
+#[test]
+fn cancelling_a_cover_respects_dma_and_a_new_binding() {
+    let mut queue = ReadQueue::new();
+    let binding = queue.activate(source(), handle(), geometry()).unwrap();
+    queue.enqueue(binding, 1, 1, buffer(2, 512), true).unwrap();
+    assert_eq!(queue.cancel_cover(binding).unwrap().unwrap().id, 2);
+    queue.enqueue(binding, 2, 1, buffer(3, 512), true).unwrap();
+    let req = queue.take_request().unwrap();
+    assert!(queue.cancel_cover(binding).is_err());
+    assert!(queue.complete(req, Ok(512)).is_ok());
+    assert_eq!(queue.cancel_cover(binding).unwrap().unwrap().id, 3);
+    queue.invalidate();
+    let new = queue.activate(source(), handle(), geometry()).unwrap();
+    queue.enqueue(new, 1, 1, buffer(4, 512), true).unwrap();
+    assert!(queue.cancel_cover(binding).unwrap().is_none());
+    assert_eq!(queue.cancel_cover(new).unwrap().unwrap().id, 4);
+}

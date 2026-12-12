@@ -392,7 +392,9 @@ session:
     err=start_client();
     if(err!=ESP_OK) goto finish;
     for(;;) {
-        ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(1000));
+        /* A cover and audio may both be queued. Consume one notification
+         * per transfer so the second request never waits for the timeout. */
+        ulTaskNotifyTake(pdFALSE,pdMS_TO_TICKS(1000));
         uint32_t first=0,count=0;
         int32_t taken=ruzina_legacy_bridge_take(source,&first,&count);
         if(taken<0) {err=ESP_ERR_INVALID_STATE;break;}

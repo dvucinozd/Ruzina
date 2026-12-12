@@ -84,22 +84,7 @@ impl ReadPort for Port {
         count: u32,
         buffer: Buffer,
     ) -> Result<Ticket, (crate::media_bridge::Error, Buffer)> {
-        // Keep the bounded owned result in this task's stack frame; no heap or
-        // second large Result value is returned through the lock helper.
-        let mut submitted = None;
-        with_state(self.0, |state| {
-            submitted = Some(match state.as_mut() {
-                Some(s) => s.queue.submit(binding, first, count, buffer),
-                None => Err((crate::media_bridge::Error::Stale, buffer)),
-            });
-        });
-        let result = submitted.expect("locked submission always assigns result");
-        if result.is_ok() {
-            // SAFETY: no queue lock is held; notification is a retained hint to
-            // this source's owner task.
-            unsafe { ruzina_bridge_notify_worker(self.0 as u32) };
-        }
-        result
+        self.enqueue(binding, first, count, buffer, false)
     }
     fn poll_completion(
         &mut self,
@@ -118,6 +103,62 @@ impl ReadPort for Port {
                 Poll::Pending
             }
         })
+    }
+}
+
+impl Port {
+    fn enqueue(
+        &self,
+        binding: Binding,
+        first: u64,
+        count: u32,
+        buffer: Buffer,
+        cover: bool,
+    ) -> Result<Ticket, (crate::media_bridge::Error, Buffer)> {
+        // Keep the bounded owned result in this task's stack frame; no heap or
+        // second large Result value is returned through the lock helper.
+        let mut submitted = None;
+        with_state(self.0, |state| {
+            submitted = Some(match state.as_mut() {
+                Some(s) => s.queue.enqueue(binding, first, count, buffer, cover),
+                None => Err((crate::media_bridge::Error::Stale, buffer)),
+            });
+        });
+        let result = submitted.expect("locked submission always assigns result");
+        if result.is_ok() {
+            // SAFETY: no queue lock is held; notification is a retained hint to
+            // this source's owner task.
+            unsafe { ruzina_bridge_notify_worker(self.0 as u32) };
+        }
+        result
+    }
+}
+
+/// Same client task and static waker, independent low-priority ticket.
+#[cfg(feature = "idf-slint-ui")]
+struct CoverPort(Port, usize, u32);
+
+#[cfg(feature = "idf-slint-ui")]
+impl ReadPort for CoverPort {
+    type Buffer = Buffer;
+    fn is_current(&self, binding: Binding) -> bool {
+        self.0.is_current(binding) && crate::deck_view::track_current(self.1, self.2)
+    }
+    fn submit(
+        &mut self,
+        binding: Binding,
+        first: u64,
+        count: u32,
+        buffer: Buffer,
+    ) -> Result<Ticket, (crate::media_bridge::Error, Buffer)> {
+        self.0.enqueue(binding, first, count, buffer, true)
+    }
+    fn poll_completion(
+        &mut self,
+        ticket: Ticket,
+        cx: &mut Context<'_>,
+    ) -> Poll<ReadResult<Buffer>> {
+        self.0.poll_completion(ticket, cx)
     }
 }
 
@@ -315,6 +356,10 @@ pub unsafe extern "C" fn ruzina_legacy_bridge_complete(
         let s = state.as_mut().expect("a copying request keeps the state");
         s.copying = false;
         if io_result.is_err() {
+            #[cfg(feature = "idf-deck-engine")]
+            if s.queue.is_current(s.binding) {
+                crate::media_signal::set_stick(source, crate::media_signal::StickState::ReadError);
+            }
             s.queue.invalidate();
         }
         let result = match s.queue.complete(request, io_result) {
@@ -801,12 +846,12 @@ pub extern "C" fn ruzina_legacy_load_run() -> i32 {
 
 /// A track's cover file for the deck screen: Rekordbox's larger copy (`a1_m.jpg`) when
 /// its headers pass the deck rules, else the 80-pixel `a1.jpg` when its do. The small
-/// one is not read when the larger passes: one file read at a load, on the task that
-/// feeds the decoders. Only read here: the cover task decodes it (`cover::request`).
+/// one is not read when the larger passes. The client polls this cursor after
+/// the decoders. The cover task decodes the chosen file (`cover::request`).
 /// Empty when the track has no cover, the files are missing, too large or not baseline
 /// JPEGs, or the lease ended.
 #[cfg(feature = "idf-slint-ui")]
-fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
+async fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
     volume: &mut crate::stick_volume::Volume<D>,
     path: &str,
     current: &impl Fn() -> bool,
@@ -822,7 +867,7 @@ fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
         if !current() {
             return alloc::vec::Vec::new();
         }
-        let Ok(mut file) = block_on(volume.open_read(path)) else {
+        let Ok(mut file) = volume.open_read(path).await else {
             continue;
         };
         let len = FileHandle::len(&file);
@@ -833,15 +878,19 @@ fn read_cover<D: OwnedBlockDevice<Buffer = Sector>>(
         if fits {
             jpeg.resize(len as usize, 0);
             let mut filled = 0;
-            while filled < jpeg.len() {
-                match block_on(volume.read(&mut file, &mut jpeg[filled..])) {
+            while filled < jpeg.len() && current() {
+                let end = (filled + 4096).min(jpeg.len());
+                match volume.read(&mut file, &mut jpeg[filled..end]).await {
                     Ok(0) | Err(_) => break,
                     Ok(bytes) => filled += bytes,
+                }
+                if filled < jpeg.len() {
+                    sticks::yield_cover().await;
                 }
             }
             jpeg.truncate(filled);
         }
-        let _ = block_on(volume.close_file(file));
+        let _ = volume.close_file(file).await;
         if fits && jpeg.len() as u64 == len && current() && thumbnail_source(&jpeg).is_ok() {
             files.push(jpeg);
             break;
@@ -892,6 +941,9 @@ pub(crate) mod cover {
                 let Some(job) = jobs.take() else {
                     continue;
                 };
+                if !crate::deck_view::track_current(deck, job.serial) {
+                    continue;
+                }
                 let start = super::sticks::now_us();
                 let mut pixels =
                     alloc::vec![0u16; usize::from(COVER_EDGE) * usize::from(COVER_EDGE)];
@@ -910,7 +962,7 @@ pub(crate) mod cover {
                             | super::sticks::now_us().saturating_sub(start).min(0x7f_ffff) as u32,
                     )
                 };
-                if decoded {
+                if decoded && crate::deck_view::track_current(deck, job.serial) {
                     crate::deck_view::publish_cover(deck, job.serial, pixels);
                 }
             }
