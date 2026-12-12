@@ -409,6 +409,13 @@ impl Mix {
         if self.graph.is_none() {
             build_graph(&mut self.graph);
         }
+        self.render_ready_block(playing);
+    }
+
+    // Keep the graph's temporaries off the LOAD commit path. Both share the
+    // USB task stack, but the transport finishes before this block is mixed.
+    #[inline(never)]
+    fn render_ready_block(&mut self, playing: [bool; 2]) {
         let graph = self.graph.as_mut().expect("graph built above");
         uac_profile::stage(Stage::Transport);
         let mut changed = [false; 2];
