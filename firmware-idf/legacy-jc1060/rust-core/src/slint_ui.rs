@@ -2057,17 +2057,7 @@ fn show_texts(ui: &Overview, deck: usize, texts: &DeckTexts) {
     }
 }
 
-/// What the Library says of the stick shown, beside its rows.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum StickNote {
-    /// Read, or not read yet: its rows load.
-    None,
-    /// It was read and went away: its rows stay, and none of them loads.
-    Removed,
-    /// It is in its slot but could not be read: it is read again once pulled out and put
-    /// back.
-    Failed,
-}
+use crate::media_signal::StickState as StickNote;
 
 /// The Library page as shown: the catalog version, the shelf, the level, the first row,
 /// the selection, each deck's track, and the stick's note (while it is gone or failed,
@@ -2197,7 +2187,10 @@ fn show_library(
     // were read, but none of them loads. A USB stick put back is read again from the
     // start; an SD card needs an app restart.
     let message = match note {
-        StickNote::None => None,
+        StickNote::Empty | StickNote::Ready => None,
+        StickNote::Reading => Some(("READING", "PLEASE WAIT")),
+        StickNote::Unsupported => Some(("CHECK VOLUME", "USE EXFAT")),
+        StickNote::CatalogError => Some(("CATALOG ERROR", "CHECK EXPORT")),
         StickNote::Removed => {
             // SAFETY: reads a build constant.
             let again = unsafe { ruzina_media_reinsertable() };
@@ -2210,7 +2203,7 @@ fn show_library(
                 },
             ))
         }
-        StickNote::Failed => Some(("STICK FAILED", "PULL IT OUT")),
+        StickNote::ReadError => Some(("STICK FAILED", "PULL IT OUT")),
     };
     if let Some((heading, count)) = message {
         ui.set_library_count(count.into());
@@ -3004,14 +2997,13 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                     .filter(|track| usize::from(track.stick) == stick)
                     .map_or(u32::MAX, |track| track.index)
             });
-            let note = if crate::media_signal::failed(stick) {
-                StickNote::Failed
-            } else if crate::media_signal::gone(stick) {
-                StickNote::Removed
-            } else {
-                StickNote::None
-            };
-            let sticks_in = core::array::from_fn(crate::media_signal::present);
+            let note = crate::media_signal::stick_state(stick);
+            let sticks_in = core::array::from_fn(|source| {
+                !matches!(
+                    crate::media_signal::stick_state(source),
+                    StickNote::Empty | StickNote::Removed
+                )
+            });
             let state = (
                 library_version,
                 shelf,

@@ -481,7 +481,8 @@ function renderSettings(data) {
     const stick = sticks[n - 1] || {};
     $(`#info-usb-${n}`).textContent = stick.media === 'ready'
       ? `${stick.tracks} ${stick.tracks === 1 ? 'TRACK' : 'TRACKS'}`
-      : { reading: 'READING…', removed: 'NO STICK' }[stick.media] || '—';
+      : { reading: 'READING…', removed: 'NO STICK', unsupported: 'CHECK VOLUME',
+          catalog_error: 'CATALOG ERROR', read_error: 'STICK FAILED' }[stick.media] || '—';
   }
   $('#info-uptime').textContent = uptime(info.uptime_s);
   $('#info-clock').textContent = typeof info.clock === 'number'

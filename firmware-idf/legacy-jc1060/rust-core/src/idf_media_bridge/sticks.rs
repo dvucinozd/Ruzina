@@ -15,6 +15,7 @@ use super::{
 use crate::deck_play::{COMMANDS, DECKS, Event, Producer, RINGS};
 use crate::deck_transport::{LoadRequest, LoadResult, SeekOutcome, SeekResult};
 use crate::deck_view::LoadedTrack;
+use crate::media_signal::StickState;
 use alloc::boxed::Box;
 use core::future::Future;
 use core::pin::Pin;
@@ -139,6 +140,16 @@ fn live(source: usize, binding: Binding) -> impl Fn() -> bool + Copy {
     move || Port(source).is_current(binding)
 }
 
+pub(super) fn publish_state(source: usize, binding: Binding, state: StickState) -> bool {
+    with_state(source, |slot| {
+        let current = slot.as_ref().is_some_and(|s| s.queue.is_current(binding));
+        if current {
+            crate::media_signal::set_stick(source, state);
+        }
+        current
+    })
+}
+
 /// A stick whose catalog is in: its volume, which owns its client, and the catalog.
 pub(super) struct Ready {
     source: usize,
@@ -157,7 +168,7 @@ impl Ready {
     pub(super) fn go_live(&self) -> bool {
         let lease = self.binding.lease;
         crate::media_signal::activate_source(self.source, lease);
-        if !Port(self.source).is_current(self.binding) {
+        if !publish_state(self.source, self.binding, StickState::Ready) {
             crate::media_signal::revoke_source(self.source);
             return false;
         }
@@ -328,7 +339,7 @@ impl Ready {
 
     /// The stick's catalog for the screen's Library and the soak DJ; USB 1's also for
     /// the C load screen, which builds without the Slint UI have.
-    fn publish(&self) {
+    pub(super) fn publish(&self) {
         let Some(snapshot) = self.stage.current() else {
             return;
         };
@@ -505,7 +516,6 @@ impl Stick {
         let binding = with_state(source, |state| state.as_ref().map(|s| s.binding))
             .filter(|&binding| Port(source).is_current(binding));
         if binding != self.binding {
-            crate::media_signal::attach(source, binding.is_some());
             if self.binding.is_some() {
                 report(GONE, tag);
                 change.gone = self.is_ready();
@@ -545,6 +555,16 @@ impl Stick {
                 Media::Ready(ready)
             }
             Err(code) => {
+                let state = match code >> 8 {
+                    1 if code & 255 != crate::stick_volume::Error::Read as u32 => {
+                        StickState::Unsupported
+                    }
+                    3 => StickState::CatalogError,
+                    _ => StickState::ReadError,
+                };
+                if let Some(binding) = self.binding {
+                    publish_state(source, binding, state);
+                }
                 report(FAILED, tag | code);
                 Media::Failed
             }

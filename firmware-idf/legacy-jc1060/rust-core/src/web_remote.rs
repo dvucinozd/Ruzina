@@ -380,21 +380,26 @@ impl WebBackend for Backend<'_> {
             Some((_, _, Some(name))) => name.into(),
             Some((vid, pid, None)) => alloc::format!("{vid:04X}:{pid:04X}"),
         };
-        // Each stick as the page lists it: its catalog listed, a stick in being read, or
-        // none in the slot.
-        let stick = |stick: usize| match self.state.library(stick as u8 + 1) {
-            Some(library) => StickInfo {
-                tracks: library.rows.len() as u32,
-                media: Media::Ready,
-            },
-            None => StickInfo {
-                tracks: 0,
-                media: if crate::media_signal::attached(stick) {
+        let stick = |source: usize| {
+            use crate::media_signal::{StickState, stick_state};
+            let media = match stick_state(source) {
+                StickState::Ready => {
+                    // A publication can arrive between two web snapshots.
+                    if let Some(library) = self.state.library(source as u8 + 1) {
+                        return StickInfo {
+                            tracks: library.rows.len() as u32,
+                            media: Media::Ready,
+                        };
+                    }
                     Media::Reading
-                } else {
-                    Media::Removed
-                },
-            },
+                }
+                StickState::Reading => Media::Reading,
+                StickState::Unsupported => Media::Unsupported,
+                StickState::CatalogError => Media::CatalogError,
+                StickState::ReadError => Media::ReadError,
+                StickState::Empty | StickState::Removed => Media::Removed,
+            };
+            StickInfo { tracks: 0, media }
         };
         let sticks = [stick(0), stick(1)];
         let uptime_s = (now_us() / 1_000_000).clamp(0, i64::from(u32::MAX));

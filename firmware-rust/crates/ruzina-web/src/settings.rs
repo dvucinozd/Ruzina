@@ -32,6 +32,9 @@ pub enum Media {
     Ready,
     /// Being read: mounted, the catalog not yet in.
     Reading,
+    Unsupported,
+    CatalogError,
+    ReadError,
     /// No stick in the slot, or pulled out.
     Removed,
 }
@@ -49,6 +52,9 @@ impl Media {
         match self {
             Self::Ready => "ready",
             Self::Reading => "reading",
+            Self::Unsupported => "unsupported",
+            Self::CatalogError => "catalog_error",
+            Self::ReadError => "read_error",
             Self::Removed => "removed",
         }
     }

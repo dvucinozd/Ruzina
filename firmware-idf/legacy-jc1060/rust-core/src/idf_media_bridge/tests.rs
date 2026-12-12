@@ -439,3 +439,114 @@ fn usb_2_catalog_is_read_between_turns_and_dropped_with_its_stick() {
     assert!(!usb_2.is_ready());
     assert_eq!(events.borrow()[3..], [(GONE, 1 << 24)]);
 }
+
+#[cfg(feature = "idf-web-remote")]
+#[test]
+fn review_0d5e_bad_volume_must_not_stay_reading() {
+    use super::sticks::{FAILED, Stick};
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let _bridge = BRIDGE.lock().unwrap_or_else(|e| e.into_inner());
+    crate::media_signal::reset();
+    assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
+    let other = ruzina_media_session::MediaLease {
+        source: MediaSourceId::new(7).unwrap(),
+        generation: ruzina_media_session::MediaGeneration::initial(),
+    };
+    crate::media_signal::activate(other);
+    crate::media_signal::playback([true, false], [0, 0]);
+    assert_eq!(ruzina_legacy_bridge_init(1, 8192), 0);
+    let mut stick = Stick::new(1);
+    let failed = core::cell::Cell::new(false);
+    let report = |event, _| {
+        if event == FAILED {
+            failed.set(true)
+        }
+    };
+    let line = Line([0; 8192]);
+    for _ in 0..64 {
+        stick.turn(&report);
+        if failed.get() {
+            break;
+        }
+        let (mut first, mut count) = (0, 0);
+        // SAFETY: this is the only worker, with disjoint output variables.
+        if unsafe { ruzina_legacy_bridge_take(1, &mut first, &mut count) } == 1 {
+            assert!(count <= 16);
+            // SAFETY: aligned, zero-filled sectors, emulating a readable blank drive.
+            assert_eq!(
+                unsafe { ruzina_legacy_bridge_complete(1, 0, line.0.as_ptr(), count * 512) },
+                0
+            );
+        }
+    }
+    assert!(failed.get());
+    for _ in 0..10 {
+        stick.turn(&report);
+    }
+    use crate::media_signal::{self, StickState};
+    let status = |expected: &str| {
+        let response = crate::web_remote::tests::get("/api/settings");
+        let sticks = response
+            .split("\"sticks\":")
+            .nth(1)
+            .unwrap()
+            .split(']')
+            .next()
+            .unwrap();
+        assert!(
+            sticks.ends_with(&std::format!("\"media\":\"{expected}\"}}")),
+            "{sticks}"
+        );
+    };
+    status("unsupported");
+    let stale = with_state(1, |s| s.as_ref().unwrap().binding);
+    assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
+    status("removed");
+
+    // A readable exFAT volume without an export is a different failure.
+    // Replace it immediately with a valid export, without an intervening turn.
+    for (bytes, expected) in [
+        (crate::stick_volume::tests::formatted(16).0, "catalog_error"),
+        (crate::media_load::tests::card().bytes, "ready"),
+    ] {
+        assert_eq!(ruzina_legacy_bridge_init(1, (bytes.len() / 512) as u32), 0);
+        assert!(!super::sticks::publish_state(
+            1,
+            stale,
+            StickState::Unsupported
+        ));
+        status("reading");
+        failed.set(false);
+        for _ in 0..256 {
+            if stick.turn(&report).ready || failed.get() {
+                break;
+            }
+            let (mut first, mut count) = (0, 0);
+            // SAFETY: sole worker with disjoint outputs and an aligned, complete transfer.
+            if unsafe { ruzina_legacy_bridge_take(1, &mut first, &mut count) } == 1 {
+                let mut line = Line([0; 8192]);
+                let start = first as usize * 512;
+                let len = count as usize * 512;
+                line.0[..len].copy_from_slice(&bytes[start..start + len]);
+                // SAFETY: all requested bytes are initialized and live across the call.
+                assert_eq!(
+                    unsafe { ruzina_legacy_bridge_complete(1, 0, line.0.as_ptr(), count * 512) },
+                    0
+                );
+            }
+        }
+        if let Some(ready) = stick.ready() {
+            ready.publish();
+            assert!(ready.go_live());
+        }
+        status(expected);
+        assert!(media_signal::current(other));
+        assert_eq!(media_signal::playing(), [true, false]);
+        assert_eq!(ruzina_legacy_bridge_invalidate(1), 1);
+        status("removed");
+    }
+    crate::deck_transport::MEDIA[1].take();
+    crate::deck_view::withdraw_library(1);
+    crate::deck_view::take_library(1);
+    media_signal::reset();
+}

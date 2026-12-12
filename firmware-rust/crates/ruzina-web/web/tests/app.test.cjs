@@ -194,6 +194,16 @@ test('the setup page shows the deck\'s settings and information',()=>{
   assert.equal(h.document.querySelector('#info-usb-2').textContent,'NO STICK');
   assert.equal(h.document.querySelector('#info-uptime').textContent,'1 h 2 min');
 });
+test('each stick reports its own import or read failure',()=>{
+  const h=harness();
+  for(const [media,label] of [['reading','READING…'],['unsupported','CHECK VOLUME'],['catalog_error','CATALOG ERROR'],['read_error','STICK FAILED']]){
+    const settings=deckSettings();
+    settings.info.sticks[1].media=media;
+    h.context.testApi.renderSettings(settings);
+    assert.equal(h.document.querySelector('#info-usb-1').textContent,'25 TRACKS');
+    assert.equal(h.document.querySelector('#info-usb-2').textContent,label);
+  }
+});
 test('a setting change names one setting, and the brightness steps within its range',()=>{
   const h=harness(); const api=h.context.testApi;
   assert.equal(api.settingParams('brightness','1'),null);

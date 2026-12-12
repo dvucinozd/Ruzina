@@ -189,6 +189,8 @@ pub extern "C" fn ruzina_legacy_bridge_init(source: u32, sectors: u32) -> i32 {
                 return -2;
             };
             // Engine builds start a stick's session once its catalog is read.
+            #[cfg(feature = "idf-deck-engine")]
+            crate::media_signal::set_stick(index, crate::media_signal::StickState::Reading);
             s.binding = binding;
             s.waker = None;
             return 0;
@@ -197,6 +199,8 @@ pub extern "C" fn ruzina_legacy_bridge_init(source: u32, sectors: u32) -> i32 {
         let Ok(binding) = queue.activate(source, MediaHandle::new(1).unwrap(), geometry) else {
             return -2;
         };
+        #[cfg(feature = "idf-deck-engine")]
+        crate::media_signal::set_stick(index, crate::media_signal::StickState::Reading);
         *state = Some(State {
             queue,
             binding,
@@ -340,6 +344,8 @@ pub extern "C" fn ruzina_legacy_bridge_invalidate(source: u32) -> i32 {
             return (true, None);
         };
         s.queue.invalidate();
+        #[cfg(feature = "idf-deck-engine")]
+        crate::media_signal::set_stick(source, crate::media_signal::StickState::Removed);
         (
             s.queue.can_deinitialize() && s.active.is_none() && !s.copying,
             s.waker.take(),

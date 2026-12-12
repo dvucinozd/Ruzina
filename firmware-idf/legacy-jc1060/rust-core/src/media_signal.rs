@@ -67,51 +67,70 @@ pub(crate) fn current(lease: MediaLease) -> bool {
             && ACTIVE[source].load(Ordering::SeqCst)
     })
 }
-/// Whether stick `source`'s media session is live: its tracks can load.
-#[cfg(all(feature = "idf-slint-ui", not(test)))]
-pub(crate) fn present(source: usize) -> bool {
-    ACTIVE[source].load(Ordering::SeqCst)
-}
-/// Stick `source` was read and is gone: its tracks can no longer load.
-#[cfg(all(feature = "idf-slint-ui", not(test)))]
-pub(crate) fn gone(source: usize) -> bool {
-    SOURCE[source].load(Ordering::SeqCst) != 0 && !present(source)
-}
-/// Stick `source` is in its slot but could not be read: its owner waits for it to be
-/// pulled out before it reads the next one (`main/sd_bridge.c`).
-#[cfg(all(feature = "idf-slint-ui", not(test)))]
-pub(crate) fn failed(source: usize) -> bool {
-    unsafe extern "C" {
-        fn ruzina_bridge_stick_failed(source: u32) -> bool;
-    }
-    // SAFETY: reads a flag; C checks the source.
-    unsafe { ruzina_bridge_stick_failed(source as u32) }
-}
 /// Every stick that was read is gone: the decks render silence.
 pub(crate) fn muted() -> bool {
     let seen = (0..SOURCES).any(|source| SOURCE[source].load(Ordering::SeqCst) != 0);
     seen && !(0..SOURCES).any(|source| ACTIVE[source].load(Ordering::SeqCst))
 }
-/// Whether a stick sits in each slot, as the client task last saw it.
-#[cfg(any(feature = "idf-deck-engine", feature = "web-remote", test))]
-static ATTACHED: [AtomicBool; SOURCES] = [AtomicBool::new(false), AtomicBool::new(false)];
-/// A stick came into slot `source` (`true`) or left it. The client task's side.
-#[cfg(any(feature = "idf-deck-engine", all(test, feature = "web-remote")))]
-pub(crate) fn attach(source: usize, attached: bool) {
-    ATTACHED[source].store(attached, Ordering::Release);
+/// One source of truth for the Library and Web Remote. The bridge updates this
+/// under its per-binding check, so a late import cannot label the next stick.
+#[cfg(any(feature = "idf-deck-engine", feature = "web-remote"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum StickState {
+    Empty,
+    Reading,
+    Ready,
+    Unsupported,
+    CatalogError,
+    ReadError,
+    Removed,
 }
-/// Whether a stick sits in slot `source`, read or not yet: the Web Remote tells a stick
-/// being read from no stick.
-#[cfg(feature = "web-remote")]
-pub(crate) fn attached(source: usize) -> bool {
-    ATTACHED[source].load(Ordering::Acquire)
+
+#[cfg(any(feature = "idf-deck-engine", feature = "web-remote"))]
+static STICKS: [core::sync::atomic::AtomicU8; SOURCES] =
+    [const { core::sync::atomic::AtomicU8::new(0) }; SOURCES];
+
+#[cfg(any(feature = "idf-deck-engine", feature = "web-remote"))]
+pub(crate) fn set_stick(source: usize, state: StickState) {
+    STICKS[source].store(state as u8, Ordering::Release);
+}
+
+#[cfg(any(feature = "web-remote", feature = "idf-slint-ui"))]
+pub(crate) fn stick_state(source: usize) -> StickState {
+    // The owner can also fail before a binding exists. While the failed
+    // device is physically present, both views must ask for its removal.
+    #[cfg(all(feature = "idf-slint-ui", not(test)))]
+    {
+        unsafe extern "C" {
+            fn ruzina_bridge_stick_failed(source: u32) -> bool;
+        }
+        // SAFETY: reads the owner's atomic flag. C checks the source.
+        if unsafe { ruzina_bridge_stick_failed(source as u32) } {
+            return StickState::ReadError;
+        }
+    }
+    use StickState::*;
+    let value = STICKS[source].load(Ordering::Acquire);
+    [
+        Reading,
+        Ready,
+        Unsupported,
+        CatalogError,
+        ReadError,
+        Removed,
+    ]
+    .into_iter()
+    .find(|state| *state as u8 == value)
+    .unwrap_or(Empty)
 }
 #[cfg(test)]
 pub(crate) fn reset() {
     for source in 0..SOURCES {
         SOURCE[source].store(0, Ordering::SeqCst);
         ACTIVE[source].store(false, Ordering::SeqCst);
-        ATTACHED[source].store(false, Ordering::Release);
+        #[cfg(any(feature = "idf-deck-engine", feature = "web-remote"))]
+        set_stick(source, StickState::Empty);
     }
     PLAYING.store(0, Ordering::Release);
 }

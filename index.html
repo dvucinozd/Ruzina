@@ -363,7 +363,10 @@
           <li>Pause both decks. If you edited settings or Hot Cues, wait a few seconds for the device to save them.</li>
           <li>Turn down the outputs before shutting down or changing connections. To shut down normally, disconnect USB power from the board.</li>
           <li>If you unplug a drive while the device is running, its LIBRARY shows <b>MEDIA REMOVED</b> and the decks playing from it stop. A deck playing from the other drive keeps playing. When you plug the drive back in, Ruzina reads its library again without restarting.</li>
-          <li>If a drive is plugged in but cannot be read, LIBRARY shows <b>STICK FAILED</b> and <b>PULL IT OUT</b>. Unplug it and plug it back in; Ruzina reads it again from the start.</li>
+          <li><b>READING</b> means Ruzina is opening the volume and importing its catalog. Check the affected slot in LIBRARY or the Web Remote settings.</li>
+          <li><b>CHECK VOLUME</b> means the partition or exFAT volume could not be mounted. Check the drive on your computer and back up your music before making changes.</li>
+          <li><b>CATALOG ERROR</b> means the volume opened but the Rekordbox export could not be imported. Check the export on your computer, then safely eject and reinsert the drive.</li>
+          <li><b>STICK FAILED</b> means Ruzina could not read or initialize the drive. Unplug it and plug it back in. Ruzina reads it again from the start.</li>
           <li>Wait for the library to return and load your tracks again.</li>
         </ol>
         <h3>Updating the firmware from the Web Remote</h3>

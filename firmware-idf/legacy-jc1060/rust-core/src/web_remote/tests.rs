@@ -273,7 +273,7 @@ fn a_cue_tap_is_queued_whole_or_not_at_all() {
     );
 }
 
-fn get(path: &str) -> std::string::String {
+pub(crate) fn get(path: &str) -> std::string::String {
     handle(&std::format!(
         "GET {path} HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n"
     ))
@@ -624,15 +624,15 @@ fn the_settings_page_shows_each_stick() {
     crate::media_signal::revoke_source(1);
     let one = deck_view::LibraryRow::default;
     // Only USB 2 has a stick, and it is read.
-    crate::media_signal::attach(1, true);
+    crate::media_signal::set_stick(1, crate::media_signal::StickState::Ready);
     deck_view::publish_library(1, std::vec![one(), one(), one()]);
     assert_eq!(
         sticks(),
         "\"sticks\":[{\"tracks\":0,\"media\":\"removed\"},{\"tracks\":3,\"media\":\"ready\"}"
     );
     // A stick goes into USB 1 and is being read; USB 2 comes out.
-    crate::media_signal::attach(0, true);
-    crate::media_signal::attach(1, false);
+    crate::media_signal::set_stick(0, crate::media_signal::StickState::Reading);
+    crate::media_signal::set_stick(1, crate::media_signal::StickState::Removed);
     crate::media_signal::revoke_source(1);
     deck_view::withdraw_library(1);
     assert_eq!(
