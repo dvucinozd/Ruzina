@@ -101,6 +101,7 @@ impl ruzina_web::server::WebBackend for HttpOta {
     fn control(
         &mut self,
         _: &[ruzina_controller_core::ControlEvent],
+        _generation: Option<u32>,
     ) -> ruzina_web::server::ControlOutcome {
         panic!("control outside OTA composition")
     }
