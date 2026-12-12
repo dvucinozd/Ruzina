@@ -51,6 +51,10 @@ function control(deck, action, value) {
   const params = new URLSearchParams({ action });
   if (deck) params.set('deck', deck);
   if (value !== undefined) params.set('value', value);
+  if (action === 'hot_cue') {
+    const generation = waveOf(deck).dataset.generation;
+    if (generation) params.set('generation', generation);
+  }
   return mutate(`/api/control?${params}`);
 }
 

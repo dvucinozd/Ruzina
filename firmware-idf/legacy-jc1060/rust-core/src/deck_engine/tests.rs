@@ -1438,7 +1438,7 @@ fn the_web_remote_hears_what_the_engine_did_with_its_loads() {
     LOAD_RESULTS[0].take();
     let mut mix = Mix::new();
     serve(0);
-    let revision = crate::deck_view::web_revision(0);
+    let revision = crate::deck_view::library_revision(0);
     post_load(
         &mut mix,
         LoadFixture {
@@ -1532,7 +1532,7 @@ fn a_web_seek_lands_on_the_track_it_was_meant_for_or_says_why_not() {
     press(&mut mix, SemanticControl::Play, true);
     run(&mut mix, 3);
     // Loading the same track again is a new generation: the old seek is refused.
-    let revision = crate::deck_view::web_revision(0);
+    let revision = crate::deck_view::library_revision(0);
     assert_eq!(
         web_load(&mut mix, 9, revision, |_| {}),
         Some(crate::web_remote::DONE)
@@ -1584,8 +1584,8 @@ fn the_web_loop_clear_does_not_bring_back_an_exited_loop() {
         }),
     };
     while crate::deck_view::WEB_EVENTS.pop().is_some() {}
-    assert!(crate::deck_view::WEB_EVENTS.push(clear(true)));
-    assert!(crate::deck_view::WEB_EVENTS.push(clear(false)));
+    assert!(crate::deck_view::WEB_EVENTS.push(crate::deck_view::WebEvent::Control(clear(true))));
+    assert!(crate::deck_view::WEB_EVENTS.push(crate::deck_view::WebEvent::Control(clear(false))));
     crate::web_remote::service(&mut mix);
     run(&mut mix, 20);
     assert_eq!(
@@ -1596,8 +1596,8 @@ fn the_web_loop_clear_does_not_bring_back_an_exited_loop() {
     // Inside a loop, the page's clear stops it, as Shift + 4 BEAT does.
     press(&mut mix, SemanticControl::ReloopExit, true);
     assert!(deck(&mut mix).loop_state.active.is_some(), "the loop again");
-    assert!(crate::deck_view::WEB_EVENTS.push(clear(true)));
-    assert!(crate::deck_view::WEB_EVENTS.push(clear(false)));
+    assert!(crate::deck_view::WEB_EVENTS.push(crate::deck_view::WebEvent::Control(clear(true))));
+    assert!(crate::deck_view::WEB_EVENTS.push(crate::deck_view::WebEvent::Control(clear(false))));
     crate::web_remote::service(&mut mix);
     assert_eq!(deck(&mut mix).loop_state.active, None);
     empty_ring(0);
@@ -4354,7 +4354,13 @@ fn a_late_touch_cannot_delete_a_hot_cue_or_call_a_memory_cue_on_the_next_track()
             }
         ));
     }
-    assert!(touches.push(0, TouchControl::Memory { n: 0, serial: 35 }));
+    assert!(touches.push(
+        0,
+        TouchControl::Memory {
+            n: 0,
+            shown: crate::deck_view::memory_key(35, 0)
+        }
+    ));
     post_load_with_cues(
         &mut mix,
         LoadFixture {
@@ -4500,4 +4506,152 @@ fn same_deck_reload_keeps_a_saved_deletion_memory_store_and_reset() {
     assert!(reset(&mut mix, DeckId::One));
     reload(&mut mix, Some(memory), CueSave::MemoryReset(id));
     assert_eq!(mix.engine().memory_own[0], None);
+}
+
+#[cfg(feature = "slint-ui")]
+#[test]
+fn review_0d5e_recall_must_not_jump_to_a_different_row() {
+    use crate::controller_midi::touch_events;
+    use crate::deck_view::{TouchControl, TouchQueue};
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    load_with_grid(&mut mix, DeckId::One, 31);
+    mix.engine().grids[0].as_mut().unwrap().memory = [(3_000, None), (6_000, None)].into();
+    run_fed(&mut mix, 3);
+    SEEK_REQUESTS[0].take();
+    let before = shown(&mut mix, DeckId::One);
+    let touches = TouchQueue::new();
+    assert!(touches.push(
+        0,
+        TouchControl::MemoryDelete {
+            row: 0,
+            shown: before
+        }
+    ));
+    assert!(touches.push(
+        0,
+        TouchControl::Memory {
+            n: 0,
+            shown: before
+        }
+    ));
+    while let Some((deck, control)) = touches.pop() {
+        if let TouchControl::MemoryDelete { row, shown } = control {
+            assert!(mix.engine().memory_delete(DeckId::One, row.into(), shown));
+        } else if mix.engine().takes_touch(deck, control) {
+            let fx = mix.engine().fx_view();
+            for event in touch_events(deck, control, fx).into_iter().flatten() {
+                mix.control(&event);
+            }
+        }
+    }
+    assert_eq!(take_seek(), None, "the only row tapped was at 3000 ms");
+    let current = shown(&mut mix, DeckId::One);
+    assert!(mix.engine().takes_touch(
+        0,
+        TouchControl::Memory {
+            n: 0,
+            shown: current
+        }
+    ));
+}
+
+#[cfg(feature = "slint-ui")]
+#[test]
+fn review_0d5e_queued_screen_load_must_not_follow_a_later_selection() {
+    use crate::deck_view::{self as view, LibraryRow, TouchControl, TouchQueue};
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mix = mix_with_cues(31, NO_CUES, None);
+    view::clear_shelf();
+    view::show_stick(0);
+    view::publish_library(0, std::vec![LibraryRow::default(); 5]);
+    view::publish_view(0, view::Level::All, None, 1);
+    let queue = TouchQueue::new();
+    let target = || view::ShownLoad {
+        stick: 0,
+        revision: view::take_library(0).unwrap().revision,
+        row: view::selected_row().unwrap(),
+    };
+    let stale = target();
+    view::show_stick(1);
+    mix.engine().load_shown(DeckId::One, stale);
+    assert!(LOAD_REQUESTS[0].take().is_none());
+    view::show_stick(0);
+    view::publish_library(0, std::vec![LibraryRow::default(); 5]);
+    mix.engine().load_shown(DeckId::One, stale);
+    assert!(LOAD_REQUESTS[0].take().is_none());
+    assert!(queue.push(0, TouchControl::Load(target())));
+    view::select(4);
+    let Some((0, TouchControl::Load(load))) = queue.pop() else {
+        panic!()
+    };
+    mix.engine().load_shown(DeckId::One, load);
+    let admitted = LOAD_REQUESTS[0].take().map(|request| {
+        GATES[0].finish(request.permit);
+        request.index
+    });
+    view::publish_library(0, std::vec::Vec::new());
+    view::take_library(0);
+    assert!(admitted == Some(1), "asked for 1, admitted {admitted:?}");
+}
+
+#[test]
+fn review_0d5e_reset_must_not_discard_a_newer_list() {
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    attach_ring(0);
+    attach_ring(1);
+    let mut mix = Mix::new();
+    same_track_on_both(&mut mix);
+    mix.engine().loop_ms[0] = Some((1_000, 1_500));
+    assert!(store(&mut mix, DeckId::One));
+    let before = shown(&mut mix, DeckId::One);
+    mix.engine().loop_ms[1] = Some((2_000, 2_500));
+    assert!(store(&mut mix, DeckId::Two));
+    assert_ne!(before, shown(&mut mix, DeckId::One));
+    assert!(
+        !mix.engine().memory_reset(DeckId::One, before),
+        "stale reset discarded the peer edit"
+    );
+    let current = shown(&mut mix, DeckId::One);
+    assert!(mix.engine().memory_reset(DeckId::One, current));
+}
+
+#[cfg(feature = "web-remote")]
+#[test]
+fn review_0d5e_web_pad_must_not_edit_the_next_song() {
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mix = mix_with_cues(31, NO_CUES, None);
+    while crate::deck_view::WEB_EVENTS.pop().is_some() {}
+    crate::web_remote::service(&mut mix);
+    use crate::web_remote::tests::post;
+    let before = mix.engine().load_generation(DeckId::One);
+    let query = "action=hot_cue&deck=1&value=4";
+    let stamped = std::format!("{query}&generation={before}");
+    assert!(post(query).starts_with("HTTP/1.1 200"));
+    assert!(post(&stamped).starts_with("HTTP/1.1 200"));
+    // The audio fill commits the replacement before the next USB control service.
+    post_load(
+        &mut mix,
+        LoadFixture {
+            ready: true,
+            index: 32,
+            bpm_x100: 12_000,
+            track_id: [32; 16],
+        },
+    );
+    mix.tick();
+    assert_eq!(mix.engine().hot_cue_masks()[0], 0);
+    crate::web_remote::service(&mut mix);
+    assert_eq!(
+        mix.engine().hot_cue_masks()[0],
+        0,
+        "web HOT 4 on A created a cue on B"
+    );
+    assert!(post(&stamped).starts_with("HTTP/1.1 409"));
+    let after = mix.engine().load_generation(DeckId::One);
+    assert!(post(&std::format!("{query}&generation={after}")).starts_with("HTTP/1.1 200"));
+    crate::web_remote::service(&mut mix);
+    assert_eq!(mix.engine().hot_cue_masks()[0], 8);
 }

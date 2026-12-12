@@ -140,11 +140,11 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
     assert!(queue.push(0, TouchControl::LibraryPlaylists));
     assert_eq!(queue.pop(), Some((0, TouchControl::LibraryOpen)));
     assert_eq!(queue.pop(), Some((0, TouchControl::LibraryPlaylists)));
-    let memory = |n, serial| TouchControl::Memory { n, serial };
+    let memory = |n, shown| TouchControl::Memory { n, shown };
     assert!(queue.push(1, memory(0, 1)));
-    assert!(queue.push(0, memory(15, 0x1fff)));
+    assert!(queue.push(0, memory(15, memory_key(0x1fff, 62))));
     assert_eq!(queue.pop(), Some((1, memory(0, 1))));
-    assert_eq!(queue.pop(), Some((0, memory(15, 0x1fff))));
+    assert_eq!(queue.pop(), Some((0, memory(15, memory_key(0x1fff, 62)))));
     // The MEMORY list's edits ride the same bit, with their kind beside it.
     for control in [
         TouchControl::MemoryStore { shown: 0 },
@@ -182,8 +182,22 @@ fn touches_reach_the_usb_task_in_order_and_a_full_queue_drops_the_newest() {
     );
     assert!(queue.push(1, TouchControl::Play));
     while queue.pop().is_some() {}
-    assert!(queue.push(1, TouchControl::Load));
-    assert_eq!(queue.pop(), Some((1, TouchControl::Load)));
+    let track = TouchControl::Load(ShownLoad {
+        stick: 0,
+        revision: u32::MAX,
+        row: Row::Track(17),
+    });
+    let folder = TouchControl::Load(ShownLoad {
+        stick: 1,
+        revision: 42,
+        row: Row::Node(65537),
+    });
+    for _ in 0..TOUCH_SLOTS {
+        assert!(queue.push(1, track));
+        assert!(queue.push(0, folder));
+        assert_eq!(queue.pop(), Some((1, track)));
+        assert_eq!(queue.pop(), Some((0, folder)));
+    }
     assert!(queue.push(0, TouchControl::MasterTempo));
     assert_eq!(queue.pop(), Some((0, TouchControl::MasterTempo)));
     for fx in [

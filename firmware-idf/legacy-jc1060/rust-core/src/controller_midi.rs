@@ -471,6 +471,10 @@ fn refresh_mix() {
             // The Library's level and stick belong to this task, as Shift and the browse
             // knob's press move the level here too.
             match control {
+                crate::deck_view::TouchControl::Load(load) => {
+                    mix.engine().load_shown(deck_id(deck), load);
+                    continue;
+                }
                 crate::deck_view::TouchControl::LibraryPlaylists => {
                     crate::deck_view::playlists();
                     continue;
@@ -662,7 +666,7 @@ pub(crate) fn touch_events(
         TouchControl::Cue(down) => {
             events.push(on, SemanticControl::Cue, ControlValue::Pressed(down))
         }
-        TouchControl::Load => events.presses(on, SemanticControl::Load, 1),
+        TouchControl::Load(_) => {}
         TouchControl::LibraryOpen => events.presses(None, SemanticControl::BrowsePress, 1),
         // No controller event: the USB task moves the Library and the deck itself
         // (`refresh_mix`).

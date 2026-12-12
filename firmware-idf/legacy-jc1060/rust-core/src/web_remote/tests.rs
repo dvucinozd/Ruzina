@@ -41,13 +41,15 @@ fn play_and_cue_take_the_touch_path_and_other_controls_go_as_events() {
     let volume = post("action=volume&deck=1&value=4000");
     assert!(volume.starts_with("HTTP/1.1 200"), "{volume}");
     assert_eq!(drain_web(), [], "not the touch path");
-    let event = deck_view::WEB_EVENTS.pop().expect("the volume event");
+    let Some(WebEvent::Control(event)) = deck_view::WEB_EVENTS.pop() else {
+        panic!("expected volume")
+    };
     assert_eq!(event.deck, Some(DeckId::One));
     assert_eq!(event.control, SemanticControl::ChannelVolume);
     assert!(deck_view::WEB_EVENTS.pop().is_none());
 }
 
-fn post(query: &str) -> std::string::String {
+pub(crate) fn post(query: &str) -> std::string::String {
     handle(&std::format!(
         "POST /api/control?{query} HTTP/1.1\r\nHost: 192.168.4.1\r\nOrigin: http://192.168.4.1\r\nX-DDJ-Control: 1\r\nContent-Length: 0\r\n\r\n"
     ))

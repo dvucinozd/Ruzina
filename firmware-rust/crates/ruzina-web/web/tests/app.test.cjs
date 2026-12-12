@@ -32,7 +32,7 @@ function harness() {
     setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length;},
     fetch:(url,init)=>new Promise((resolve,reject)=>calls.push({url,init,resolve,reject}))});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../app.js'),'utf8')+
-    '\nglobalThis.testApi={pollStatus,renderDeck,dragging,renderSettings,settingParams,passwordProblem,changePassword,firmwareProblem,installFirmware};',context);
+    '\nglobalThis.testApi={control,pollStatus,renderDeck,dragging,renderSettings,settingParams,passwordProblem,changePassword,firmwareProblem,installFirmware};',context);
   const status=(revision,boot=1)=>({stamp:{boot,sequence:calls.length,library_revision:revision},
     deck1:{state_text:'IDLE',pitch_percent:0},deck2:{state_text:'IDLE',pitch_percent:0},mixer:{}});
   const reply=(call,body)=>call.resolve({ok:true,json:async()=>body,text:async()=>''});
@@ -114,6 +114,16 @@ test('pitch reflects raw fader, preserves drag and never emits control on render
   h.context.testApi.dragging.delete(slider);
   h.context.testApi.renderDeck(1,{state_text:'READY',pitch_percent:-5,pitch_raw:100},{});
   assert.equal(slider.value,100); assert.equal(h.calls.length,1);
+});
+test('a Hot Cue carries the shown deck generation, including zero',async()=>{
+  const h=harness(); const status=h.status(3); status.stamp.load_generations=[0,9];
+  h.reply(h.calls[0],status); await h.flush();
+  for(const [deck,generation] of [[1,'0'],[2,'9']]){
+    h.context.testApi.control(deck,'hot_cue',4);
+    const params=new URLSearchParams(h.calls.at(-1).url.split('?')[1]);
+    assert.equal(params.get('generation'),generation);
+    assert.equal(params.get('value'),'4');
+  }
 });
 test('a seek carries the load generation of the track it was meant for',async()=>{
   const h=harness(); const status=h.status(3); status.stamp.load_generations=[4,9];

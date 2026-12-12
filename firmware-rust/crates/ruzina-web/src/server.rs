@@ -41,6 +41,7 @@ pub struct StatusParts<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ControlOutcome {
     Applied,
+    TrackChanged,
     /// M2.5 `503 Control queue busy`.
     Busy,
 }
@@ -92,7 +93,7 @@ pub trait WebBackend {
     fn upload_cancel(&mut self) {}
     fn status(&mut self) -> StatusParts<'_>;
     /// Events in order; a tap is press then release.
-    fn control(&mut self, events: &[ControlEvent]) -> ControlOutcome;
+    fn control(&mut self, events: &[ControlEvent], generation: Option<u32>) -> ControlOutcome;
     /// `position_ms` is already clamped where the length is known. `generation` is the
     /// deck's load generation the page saw, if it sent one.
     fn seek(&mut self, deck: DeckId, position_ms: u32, generation: Option<u32>) -> SeekOutcome;
@@ -515,7 +516,11 @@ impl WebServer {
             }
         };
         match command {
-            RemoteCommand::Controls { events, ordering } => {
+            RemoteCommand::Controls {
+                events,
+                ordering,
+                generation,
+            } => {
                 // A page that numbers its values gets latest-value ordering.
                 let order = (
                     ordering,
@@ -528,8 +533,8 @@ impl WebServer {
                     return (HttpStatus::Ok, "OK");
                 }
                 let outcome = match events {
-                    [Some(press), Some(release)] => backend.control(&[press, release]),
-                    [Some(event), None] => backend.control(&[event]),
+                    [Some(press), Some(release)] => backend.control(&[press, release], generation),
+                    [Some(event), None] => backend.control(&[event], generation),
                     _ => return (HttpStatus::BadRequest, "Unknown action"),
                 };
                 match outcome {
@@ -539,6 +544,7 @@ impl WebServer {
                         }
                         (HttpStatus::Ok, "OK")
                     }
+                    ControlOutcome::TrackChanged => (HttpStatus::Conflict, "Deck track changed"),
                     ControlOutcome::Busy => (HttpStatus::ServiceUnavailable, "Control queue busy"),
                 }
             }

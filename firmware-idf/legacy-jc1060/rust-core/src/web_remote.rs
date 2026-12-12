@@ -17,11 +17,13 @@
 //! A firmware bundle (`POST /api/ota/p4`) is too long for one request buffer: the C side
 //! streams its body through [`ruzina_web_stream_open`], [`ruzina_web_stream_feed`] and
 //! [`ruzina_web_stream_finish`] into [`crate::deck_ota`].
-use crate::deck_view::{self, MixView, TouchControl, WebLibrary, WebTrack};
+use crate::deck_view::{self, MixView, TouchControl, WebEvent, WebLibrary, WebTrack};
 use alloc::boxed::Box;
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU32, Ordering};
-use ruzina_controller_core::{ControlEvent, ControlValue, DeckId, SemanticControl};
+use ruzina_controller_core::{
+    ControlEvent, ControlValue, DeckId, PadAction, PadMode, SemanticControl,
+};
 use ruzina_media_catalog::CatalogPublicationId;
 use ruzina_media_session::{MediaGeneration, MediaLease, MediaSourceId};
 use ruzina_web::HttpStatus;
@@ -554,7 +556,38 @@ impl WebBackend for Backend<'_> {
         }
     }
 
-    fn control(&mut self, events: &[ControlEvent]) -> ControlOutcome {
+    fn control(&mut self, events: &[ControlEvent], generation: Option<u32>) -> ControlOutcome {
+        if let [
+            ControlEvent {
+                deck: Some(deck),
+                value:
+                    ControlValue::PadAction(PadAction {
+                        mode: PadMode::HotCue,
+                        pad,
+                        pressed: true,
+                        ..
+                    }),
+                ..
+            },
+            _,
+        ] = events
+        {
+            // Older clients have no stamp. Bind their tap to the last published
+            // generation here, then recheck against the live deck on the USB task.
+            let current = LOAD_GENERATIONS[deck_index(*deck)].load(Ordering::Acquire);
+            if generation.is_some_and(|seen| seen != current) {
+                return ControlOutcome::TrackChanged;
+            }
+            return if deck_view::WEB_EVENTS.push(WebEvent::HotCue {
+                deck: *deck,
+                pad: *pad,
+                generation: current,
+            }) {
+                ControlOutcome::Applied
+            } else {
+                ControlOutcome::Busy
+            };
+        }
         // PLAY and CUE as the screen's buttons; anything else as the controller sends it.
         // A command is one action, so it goes one way, whole or not at all.
         let mut requests = [None; 2];
@@ -570,7 +603,7 @@ impl WebBackend for Backend<'_> {
                 return ControlOutcome::Busy;
             }
             for event in events {
-                deck_view::WEB_EVENTS.push(*event);
+                deck_view::WEB_EVENTS.push(WebEvent::Control(*event));
             }
             return ControlOutcome::Applied;
         }
@@ -727,6 +760,30 @@ pub(crate) fn service(mix: &mut crate::deck_mix::Mix) {
     }
     while let Some(event) = deck_view::WEB_EVENTS.pop() {
         crate::screen_idle::remote();
+        let event = match event {
+            WebEvent::Control(event) => event,
+            WebEvent::HotCue {
+                deck,
+                pad,
+                generation,
+            } => {
+                if generation == mix.engine().load_generation(deck) {
+                    for pressed in [true, false] {
+                        mix.web_control(&ControlEvent {
+                            deck: Some(deck),
+                            control: SemanticControl::PadAction,
+                            value: ControlValue::PadAction(PadAction {
+                                pad,
+                                mode: PadMode::HotCue,
+                                shifted: false,
+                                pressed,
+                            }),
+                        });
+                    }
+                }
+                continue;
+            }
+        };
         // LOOP CLEAR arrives as the FLX4's Shift + 4 BEAT (`ReloopStop`), which brings the
         // last loop back when none plays. From the page it only clears: without a loop
         // playing there is nothing to clear, so it goes no further.
@@ -749,10 +806,13 @@ pub(crate) fn service(mix: &mut crate::deck_mix::Mix) {
         if let Some((ticket, [track, revision, source])) = WEB_LOAD[i].take() {
             crate::screen_idle::remote();
             let source = source as usize & 1;
-            let answer = if revision != deck_view::web_revision(source) {
+            let answer = if revision != deck_view::library_revision(source) {
                 CHANGED
             } else {
-                match mix.engine().try_load_from(deck, source, track - 1) {
+                match mix
+                    .engine()
+                    .try_load_revision(deck, source, track - 1, Some(revision))
+                {
                     Ok(()) => DONE,
                     Err(LoadRefused::Locked) => LOCKED,
                     Err(LoadRefused::Busy) => BUSY,
@@ -1207,4 +1267,4 @@ pub extern "C" fn ruzina_web_largest_asset() -> usize {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

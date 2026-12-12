@@ -2104,7 +2104,7 @@ fn show_library(
     model: &slint::VecModel<LibraryLine>,
     rows: &[LibraryRow],
     state: LibraryState,
-) -> (bool, Option<slint::SharedString>) {
+) -> (bool, Option<slint::SharedString>, Option<deck_view::Row>) {
     use deck_view::{Level, Row};
     use slint::Model;
     let (_, _, level, first, selected, decks, note, _, reference_key, stick, sticks_in) = state;
@@ -2114,9 +2114,11 @@ fn show_library(
     let len = deck_view::level_len(level);
     // The rows are drawn while the playlist tree is read, so a tree taken down meanwhile
     // waits for them.
+    let mut highlighted = None;
     let changed = deck_view::with_shelf(|shelf| {
         let lines = (first..len.min(first + LIBRARY_ROWS)).filter_map(|index| {
-            let line = match deck_view::row_at(level, index)? {
+            let identity = deck_view::row_at(level, index)?;
+            let line = match identity {
                 Row::Track(track) => {
                     let row = rows.get(track as usize)?;
                     let on = |deck: usize| decks[deck] == track;
@@ -2165,6 +2167,9 @@ fn show_library(
                     }
                 }
             };
+            if selected == Some(index) {
+                highlighted = Some(identity);
+            }
             Some(LibraryLine {
                 selected: selected == Some(index),
                 ..line
@@ -2212,7 +2217,7 @@ fn show_library(
         ui.set_library_heading(heading.into());
         ui.set_library_has_playlists(deck_view::level_len(Level::Top) != 0);
         ui.set_library_in_playlists(level != Level::All);
-        return (changed, None);
+        return (changed, None, None);
     }
     let count_text = match selected {
         Some(index) => alloc::format!("{} / {}", index + 1, len).into(),
@@ -2227,7 +2232,7 @@ fn show_library(
     ui.set_library_heading(heading.into());
     ui.set_library_has_playlists(deck_view::level_len(Level::Top) != 0);
     ui.set_library_in_playlists(level != Level::All);
-    (changed, Some(count_text))
+    (changed, Some(count_text), highlighted)
 }
 
 /// The Library page's first row: when the selection leaves the page, the list turns a
@@ -2417,8 +2422,12 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     ui.on_library_show_stick(|stick| {
         deck_view::TOUCH.push(0, deck_view::TouchControl::LibraryStick(stick as u8 & 1));
     });
-    ui.on_load(|deck| {
-        deck_view::TOUCH.push(deck as usize & 1, deck_view::TouchControl::Load);
+    let shown_load = Rc::new(core::cell::Cell::new(None));
+    let target = shown_load.clone();
+    ui.on_load(move |deck| {
+        if let Some(load) = target.get() {
+            deck_view::TOUCH.push(deck as usize & 1, deck_view::TouchControl::Load(load));
+        }
     });
     ui.on_fx(|kind, value| {
         use deck_view::FxTouch;
@@ -2457,7 +2466,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         let deck = deck as usize & 1;
         let control = deck_view::TouchControl::Memory {
             n: (n & 15) as u8,
-            serial: deck_view::shown_serial(deck),
+            shown: deck_view::shown_memory_key(deck),
         };
         deck_view::TOUCH.push(deck, control);
     });
@@ -2547,6 +2556,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     // Each stick's tracks, USB 1 and USB 2: the Library shows one of them.
     let mut libraries: [Box<Library>; deck_view::STICKS] = core::array::from_fn(|_| {
         Box::new(Library {
+            revision: 0,
             rows: alloc::vec::Vec::new(),
         })
     });
@@ -3017,7 +3027,16 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
             );
             let mut rows_changed = false;
             if shown_library != Some(state) {
-                let (changed, count) = show_library(&ui, &library_model, &library.rows, state);
+                let (changed, count, highlighted) =
+                    show_library(&ui, &library_model, &library.rows, state);
+                shown_load.set(highlighted.map(|row| deck_view::ShownLoad {
+                    stick,
+                    revision: match row {
+                        deck_view::Row::Track(_) => library.revision,
+                        deck_view::Row::Node(_) => shelf,
+                    },
+                    row,
+                }));
                 rows_changed = changed;
                 // A newer state replaces any count still waiting. With the media gone or
                 // failed, `show_library` has shown its message itself (no count), and a

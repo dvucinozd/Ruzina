@@ -369,7 +369,7 @@ pub(crate) enum TouchControl {
     /// The CUE button went down (`true`) or up.
     Cue(bool),
     /// LOAD on the Library page: the selected track onto this deck.
-    Load,
+    Load(ShownLoad),
     /// A pad on the Hot Cues page went down (`true`) or up. With `delete` it clears its
     /// cue, as Shift and the pad do. `serial` names the track the screen showed, by its
     /// serial's low bits: a press for a track the deck has since replaced does nothing.
@@ -390,8 +390,8 @@ pub(crate) enum TouchControl {
     /// track list (`playlists`). It belongs to no deck.
     LibraryPlaylists,
     /// A memory cue on the Hot Cues page tapped (0 to 15): the deck calls it, as the
-    /// SAMPLER pads do, if it still has the track `serial` names (as `HotCue`'s).
-    Memory { n: u8, serial: u16 },
+    /// SAMPLER pads do, if the deck still has the list the screen showed.
+    Memory { n: u8, shown: u32 },
     /// The MEMORY list's STORE: the deck's cue point, or its running loop, becomes a
     /// memory cue of its track. `shown` is the list the screen showed ([`memory_key`]).
     MemoryStore { shown: u32 },
@@ -460,6 +460,15 @@ pub(crate) enum FxTouch {
     On,
 }
 
+/// Identity captured when the highlighted row was drawn. Tracks use the
+/// catalog revision and folders/playlists the shelf generation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ShownLoad {
+    pub(crate) stick: usize,
+    pub(crate) revision: u32,
+    pub(crate) row: Row,
+}
+
 const TOUCH_SLOTS: u32 = 16;
 
 /// Touch requests from the UI task to the USB task, oldest first. A full queue drops the
@@ -467,6 +476,9 @@ const TOUCH_SLOTS: u32 = 16;
 /// down keeps a slot for its release, so a deck is never left holding a preview.
 pub(crate) struct TouchQueue {
     slots: [AtomicU32; TOUCH_SLOTS as usize],
+    // Published with the slot by head, reusable only after tail advances.
+    load_rows: [AtomicU32; TOUCH_SLOTS as usize],
+    load_revisions: [AtomicU32; TOUCH_SLOTS as usize],
     head: AtomicU32,
     tail: AtomicU32,
     /// The producer's own: the CUE buttons and Hot Cue pads whose press went in and whose
@@ -490,6 +502,8 @@ impl TouchQueue {
     pub(crate) const fn new() -> Self {
         Self {
             slots: [const { AtomicU32::new(0) }; TOUCH_SLOTS as usize],
+            load_rows: [const { AtomicU32::new(0) }; TOUCH_SLOTS as usize],
+            load_revisions: [const { AtomicU32::new(0) }; TOUCH_SLOTS as usize],
             head: AtomicU32::new(0),
             tail: AtomicU32::new(0),
             held: AtomicU32::new(0),
@@ -522,7 +536,16 @@ impl TouchQueue {
             | match control {
                 TouchControl::Play => 0,
                 TouchControl::Cue(down) => 2 | u32::from(down) << 2,
-                TouchControl::Load => 8,
+                TouchControl::Load(load) => {
+                    let slot = (head % TOUCH_SLOTS) as usize;
+                    let (row, kind) = match load.row {
+                        Row::Track(index) => (index, 0),
+                        Row::Node(index) => (index, 1),
+                    };
+                    self.load_rows[slot].store(row, Ordering::Relaxed);
+                    self.load_revisions[slot].store(load.revision, Ordering::Relaxed);
+                    8 | (load.stick as u32 & 1) << 1 | kind << 2
+                }
                 TouchControl::HotCue {
                     pad,
                     delete,
@@ -548,8 +571,8 @@ impl TouchQueue {
                 TouchControl::MasterTempo => 1 << 20,
                 TouchControl::LibraryOpen => 1 << 21,
                 TouchControl::LibraryPlaylists => 1 << 21 | 1 << 22,
-                TouchControl::Memory { n, serial } => {
-                    1 << 23 | (u32::from(serial) & TAP_SERIAL_MASK) << 4 | u32::from(n & 15) << 24
+                TouchControl::Memory { n, shown } => {
+                    1 << 23 | (shown & MEMORY_KEY_MASK) << 4 | u32::from(n & 15) << 24
                 }
                 TouchControl::MemoryStore { shown } => {
                     1 << 23 | 1 << 2 | (shown & MEMORY_KEY_MASK) << 4
@@ -589,7 +612,6 @@ impl TouchQueue {
             return None;
         }
         let word = self.slots[(tail % TOUCH_SLOTS) as usize].load(Ordering::Relaxed);
-        self.tail.store(tail.wrapping_add(1), Ordering::Release);
         let control = if word & 1 << 31 != 0 {
             TouchControl::HotCue {
                 pad: (word >> 5 & 7) as u8,
@@ -608,10 +630,7 @@ impl TouchQueue {
             let n = (word >> 24 & 15) as u8;
             let shown = word >> 4 & MEMORY_KEY_MASK;
             match word >> 2 & 3 {
-                0 => TouchControl::Memory {
-                    n,
-                    serial: (shown & TAP_SERIAL_MASK) as u16,
-                },
+                0 => TouchControl::Memory { n, shown },
                 1 => TouchControl::MemoryStore { shown },
                 2 => TouchControl::MemoryDelete { row: n, shown },
                 _ => TouchControl::MemoryReset { shown },
@@ -634,12 +653,23 @@ impl TouchQueue {
                 _ => FxTouch::On,
             })
         } else if word & 8 != 0 {
-            TouchControl::Load
+            let slot = (tail % TOUCH_SLOTS) as usize;
+            let index = self.load_rows[slot].load(Ordering::Relaxed);
+            TouchControl::Load(ShownLoad {
+                stick: (word >> 1 & 1) as usize,
+                revision: self.load_revisions[slot].load(Ordering::Relaxed),
+                row: if word & 4 == 0 {
+                    Row::Track(index)
+                } else {
+                    Row::Node(index)
+                },
+            })
         } else if word & 2 == 0 {
             TouchControl::Play
         } else {
             TouchControl::Cue(word & 4 != 0)
         };
+        self.tail.store(tail.wrapping_add(1), Ordering::Release);
         Some(((word & 1) as usize, control))
     }
 }
@@ -662,6 +692,7 @@ pub(crate) struct LibraryRow {
 
 /// The catalog's tracks by catalog index.
 pub(crate) struct Library {
+    pub(crate) revision: u32,
     pub(crate) rows: Vec<LibraryRow>,
 }
 
@@ -1058,6 +1089,18 @@ pub(crate) fn open() -> bool {
     true
 }
 
+/// Only open a folder still selected in the same tree. Do not resolve the row again.
+#[cfg(feature = "slint-ui")]
+pub(crate) fn open_shown(source: usize, generation: u32, node: u32) {
+    if source == stick()
+        && selected_row() == Some(Row::Node(node))
+        && shelf_generation() == generation
+    {
+        LEVEL[source].store(node, Ordering::Relaxed);
+        SELECTED[source].store(0, Ordering::Relaxed);
+    }
+}
+
 /// One level up: the track list goes to the playlists' top level, the top level back
 /// to the track list, and a folder or playlist to its parent. On the parent the
 /// selection is the row of the folder or playlist it came from, however deep the tree.
@@ -1175,27 +1218,29 @@ pub(crate) const SHIFT_BROWSE_ROWS: i32 = 10;
 /// Hands stick `stick`'s tracks, by catalog index, to the Library page and the Web
 /// Remote. The selection stays, within the new list.
 pub(crate) fn publish_library(stick: usize, rows: Vec<LibraryRow>) {
+    let revision = next_revision(stick);
     LIBRARY_LEN[stick].store(rows.len() as u32, Ordering::Release);
     #[cfg(feature = "web-remote")]
     WEB_LIBRARY[stick].put(Box::new(WebLibrary {
         stick,
-        revision: WEB_REVISION[stick]
-            .fetch_add(1, Ordering::Relaxed)
-            .wrapping_add(1)
-            .max(1),
+        revision,
         media: WEB_MEDIA[stick].load(Ordering::Acquire),
         rows: rows.clone(),
     }));
-    LIBRARY[stick].put(Box::new(Library { rows }));
+    LIBRARY[stick].put(Box::new(Library { revision, rows }));
 }
 
 /// Stick `stick` went away: the Library shows no tracks and no playlists of it. The Web
 /// Remote stopped listing it at the revoke ([`revoke_web_library`]) and gets no new list,
 /// so it shows the stick gone rather than an empty catalog.
 pub(crate) fn withdraw_library(stick: usize) {
+    let revision = next_revision(stick);
     LIBRARY_LEN[stick].store(0, Ordering::Release);
     publish_shelf(stick, None);
-    LIBRARY[stick].put(Box::new(Library { rows: Vec::new() }));
+    LIBRARY[stick].put(Box::new(Library {
+        revision,
+        rows: Vec::new(),
+    }));
 }
 
 /// A stick's catalog as the Web Remote lists it: its own copy, as the screen owns the
@@ -1213,8 +1258,7 @@ pub(crate) struct WebLibrary {
 
 #[cfg(feature = "web-remote")]
 static WEB_LIBRARY: [Mailbox<WebLibrary>; STICKS] = [Mailbox::new(), Mailbox::new()];
-#[cfg(feature = "web-remote")]
-static WEB_REVISION: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
+static LIBRARY_REVISION: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
 /// Each stick's media sessions ended since boot: a catalog read in an earlier one is gone.
 #[cfg(feature = "web-remote")]
 static WEB_MEDIA: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
@@ -1224,7 +1268,7 @@ static WEB_MEDIA: [AtomicU32; STICKS] = [AtomicU32::new(0), AtomicU32::new(0)];
 #[cfg(feature = "web-remote")]
 pub(crate) fn revoke_web_library(stick: usize) {
     WEB_MEDIA[stick].fetch_add(1, Ordering::Release);
-    WEB_REVISION[stick].fetch_add(1, Ordering::Relaxed);
+    next_revision(stick);
 }
 
 /// Whether `library` belongs to its stick's media in use now.
@@ -1289,19 +1333,33 @@ pub(crate) fn take_web_track(deck: usize) -> Option<Box<WebTrack>> {
     WEB_TRACKS[deck].take()
 }
 
-/// The revision of stick `stick`'s newest catalog list, as [`WebLibrary::revision`]
-/// gives it. The USB task checks a Web Remote load against it.
+fn next_revision(stick: usize) -> u32 {
+    LIBRARY_REVISION[stick]
+        .fetch_add(1, Ordering::AcqRel)
+        .wrapping_add(1)
+}
+
+/// Shared by the screen and Web Remote. A catalog index is valid only in its list.
+pub(crate) fn library_revision(stick: usize) -> u32 {
+    LIBRARY_REVISION[stick].load(Ordering::Acquire)
+}
+
+/// A Hot Cue tap crosses the queue as one unit so a load cannot split its edges.
 #[cfg(feature = "web-remote")]
-pub(crate) fn web_revision(stick: usize) -> u32 {
-    WEB_REVISION[stick].load(Ordering::Relaxed).max(1)
+pub(crate) enum WebEvent {
+    Control(ruzina_controller_core::ControlEvent),
+    HotCue {
+        deck: ruzina_controller_core::DeckId,
+        pad: u8,
+        generation: u32,
+    },
 }
 
 /// The Web Remote's other controls (the mixer, SYNC, PFL, Tempo, loops), from the web task
 /// to the USB task as the controller sends them, oldest first.
 #[cfg(feature = "web-remote")]
 pub(crate) struct EventQueue {
-    slots: [core::cell::UnsafeCell<Option<ruzina_controller_core::ControlEvent>>;
-        EVENT_SLOTS as usize],
+    slots: [core::cell::UnsafeCell<Option<WebEvent>>; EVENT_SLOTS as usize],
     head: AtomicU32,
     tail: AtomicU32,
 }
@@ -1335,7 +1393,7 @@ impl EventQueue {
     }
 
     /// The web task's side: queues `event`; false when full.
-    pub(crate) fn push(&self, event: ruzina_controller_core::ControlEvent) -> bool {
+    pub(crate) fn push(&self, event: WebEvent) -> bool {
         if self.free() == 0 {
             return false;
         }
@@ -1347,7 +1405,7 @@ impl EventQueue {
     }
 
     /// The USB task's side: the oldest event.
-    pub(crate) fn pop(&self) -> Option<ruzina_controller_core::ControlEvent> {
+    pub(crate) fn pop(&self) -> Option<WebEvent> {
         let tail = self.tail.load(Ordering::Relaxed);
         if tail == self.head.load(Ordering::Acquire) {
             return None;

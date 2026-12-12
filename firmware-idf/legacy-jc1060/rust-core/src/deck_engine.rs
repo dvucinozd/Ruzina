@@ -669,8 +669,8 @@ impl Engine {
         (shown ^ memory_key(self.serial[i], self.memory_rev[i])) & mask == 0
     }
 
-    /// Whether a pad or a memory cue tapped on the screen for the track `serial` names
-    /// (its serial's low bits) still finds that track on deck `deck`. A release always
+    /// A pad must still address the same track. A memory row must also belong
+    /// to the same revision of the list. A release always
     /// goes, so a held pad lets go.
     #[cfg(feature = "slint-ui")]
     pub(crate) fn takes_touch(&self, deck: usize, control: crate::deck_view::TouchControl) -> bool {
@@ -678,8 +678,11 @@ impl Engine {
         let serial = match control {
             TouchControl::HotCue {
                 down: true, serial, ..
+            } => serial,
+            TouchControl::Memory { shown, .. } => {
+                let i = deck & 1;
+                return self.source[i].is_some() && self.shows(i, shown, true);
             }
-            | TouchControl::Memory { serial, .. } => serial,
             _ => return true,
         };
         let i = deck & 1;
@@ -784,7 +787,7 @@ impl Engine {
     #[cfg_attr(not(any(test, feature = "slint-ui")), allow(dead_code))]
     pub(crate) fn memory_reset(&mut self, deck: DeckId, shown: u32) -> bool {
         let i = index(deck);
-        if !self.shows(i, shown, false) {
+        if !self.shows(i, shown, true) {
             return false;
         }
         let Some(id) = self.own_memory(i).map(MemoryCueBank::track_id) else {
@@ -1034,7 +1037,32 @@ impl Engine {
         source: usize,
         catalog_index: u32,
     ) -> Result<(), LoadRefused> {
-        let admitted = self.admit_load(deck, source, catalog_index);
+        self.try_load_revision(deck, source, catalog_index, None)
+    }
+
+    /// The screen queues the row it drew. A later browse must not redirect LOAD.
+    #[cfg(feature = "slint-ui")]
+    pub(crate) fn load_shown(&mut self, deck: DeckId, load: crate::deck_view::ShownLoad) {
+        use crate::deck_view::{self as view, Row};
+        if load.stick != view::stick() {
+            return;
+        }
+        match load.row {
+            Row::Track(track) => {
+                let _ = self.try_load_revision(deck, load.stick, track, Some(load.revision));
+            }
+            Row::Node(node) => view::open_shown(load.stick, load.revision, node),
+        }
+    }
+
+    pub(crate) fn try_load_revision(
+        &mut self,
+        deck: DeckId,
+        source: usize,
+        catalog_index: u32,
+        revision: Option<u32>,
+    ) -> Result<(), LoadRefused> {
+        let admitted = self.admit_load(deck, source, catalog_index, revision);
         if admitted.is_err() {
             self.refused_loads = self.refused_loads.wrapping_add(1);
         }
@@ -1046,6 +1074,7 @@ impl Engine {
         deck: DeckId,
         source: usize,
         catalog_index: u32,
+        revision: Option<u32>,
     ) -> Result<(), LoadRefused> {
         self.transport();
         if !crate::deck_transport::claim_transport() {
@@ -1067,6 +1096,10 @@ impl Engine {
         else {
             return Err(LoadRefused::NoMedia);
         };
+        // Check after taking the lease so a reinsert cannot substitute another catalog.
+        if revision.is_some_and(|r| r != crate::deck_view::library_revision(source)) {
+            return Err(LoadRefused::NoMedia);
+        }
         let Ok(permit) = GATES[i].reserve() else {
             return Err(LoadRefused::Busy);
         };

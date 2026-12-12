@@ -41,6 +41,8 @@ pub enum RemoteCommand {
     Controls {
         events: [Option<ControlEvent>; 2],
         ordering: Option<ContinuousControl>,
+        /// The track shown when tapping a Hot Cue. Older clients omit it.
+        generation: Option<u32>,
     },
     Seek {
         deck: DeckId,
@@ -100,6 +102,12 @@ pub fn parse_remote(query: &str) -> Result<RemoteCommand, RemoteError> {
             })
             .ok_or(RemoteError::Value)
     };
+    let generation = match action {
+        "hot_cue" | "seek" => parse::query_value(query, "generation")
+            .map(|value| parse::parse_u32(value).ok_or(RemoteError::Value))
+            .transpose()?,
+        _ => None,
+    };
     let tap_with = |deck: Option<DeckId>, control, value: &dyn Fn(bool) -> ControlValue| {
         RemoteCommand::Controls {
             events: [true, false].map(|pressed| {
@@ -110,6 +118,7 @@ pub fn parse_remote(query: &str) -> Result<RemoteCommand, RemoteError> {
                 })
             }),
             ordering: None,
+            generation,
         }
     };
     let tap = |deck: DeckId, control| tap_with(Some(deck), control, &ControlValue::Pressed);
@@ -123,6 +132,7 @@ pub fn parse_remote(query: &str) -> Result<RemoteCommand, RemoteError> {
             None,
         ],
         ordering: Some(ordering),
+        generation: None,
     };
     Ok(match action {
         "play_pause" => tap(deck()?, SemanticControl::Play),
@@ -219,10 +229,7 @@ pub fn parse_remote(query: &str) -> Result<RemoteCommand, RemoteError> {
             position_ms: parse::query_value(query, "value")
                 .and_then(parse::parse_u32)
                 .ok_or(RemoteError::Value)?,
-            generation: match parse::query_value(query, "generation") {
-                None => None,
-                Some(value) => Some(parse::parse_u32(value).ok_or(RemoteError::Value)?),
-            },
+            generation,
         },
         "load" => {
             let stick = match parse::query_value(query, "source") {
@@ -291,8 +298,9 @@ mod tests {
 
     #[test]
     fn continuous_values_use_the_14_bit_range_and_an_ordering_key() {
-        let RemoteCommand::Controls { events, ordering } =
-            parse_remote("action=volume&deck=1&value=16383").unwrap()
+        let RemoteCommand::Controls {
+            events, ordering, ..
+        } = parse_remote("action=volume&deck=1&value=16383").unwrap()
         else {
             panic!()
         };
@@ -305,8 +313,9 @@ mod tests {
             }
         );
         assert!(events[1].is_none());
-        let RemoteCommand::Controls { events, ordering } =
-            parse_remote("action=crossfader&value=0").unwrap()
+        let RemoteCommand::Controls {
+            events, ordering, ..
+        } = parse_remote("action=crossfader&value=0").unwrap()
         else {
             panic!()
         };
@@ -338,6 +347,13 @@ mod tests {
             set[1].unwrap().value,
             ControlValue::PadAction(PadAction { pressed: false, .. })
         ));
+        assert!(matches!(
+            parse_remote("action=hot_cue&deck=1&value=3&generation=0"),
+            Ok(RemoteCommand::Controls {
+                generation: Some(0),
+                ..
+            })
+        ));
         let hot = events(parse_remote("action=hot_cue&deck=1&value=3").unwrap());
         assert_eq!(
             hot[0].unwrap().value,
@@ -352,6 +368,7 @@ mod tests {
             "action=hot_cue&deck=1&value=0",
             "action=hot_cue&deck=1&value=9",
             "action=hot_cue&deck=1&value=x",
+            "action=hot_cue&deck=1&value=3&generation=x",
         ] {
             assert_eq!(parse_remote(query).unwrap_err(), RemoteError::Value);
         }
@@ -366,6 +383,7 @@ mod tests {
         let RemoteCommand::Controls {
             events: pair,
             ordering,
+            ..
         } = parse_remote("action=eq_mid&deck=2&value=0").unwrap()
         else {
             panic!()
@@ -381,6 +399,7 @@ mod tests {
         let RemoteCommand::Controls {
             events: pair,
             ordering,
+            ..
         } = parse_remote("action=master_volume&value=9000").unwrap()
         else {
             panic!()

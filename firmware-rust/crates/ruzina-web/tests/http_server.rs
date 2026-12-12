@@ -68,7 +68,7 @@ impl WebBackend for Fake {
             mixer: MixerStatus::default(),
         }
     }
-    fn control(&mut self, events: &[ControlEvent]) -> ControlOutcome {
+    fn control(&mut self, events: &[ControlEvent], _generation: Option<u32>) -> ControlOutcome {
         if self.busy {
             return ControlOutcome::Busy;
         }
