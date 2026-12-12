@@ -4426,7 +4426,8 @@ fn same_deck_reload_keeps_a_bank_acknowledged_after_the_read() {
     let pending = LOAD_RESULTS[0].take().unwrap();
     // The next producer turn saves before handing over the completed load.
     mix.tick();
-    assert_eq!(HOT_CUE_SAVES.take().unwrap().hot().exists_mask(), 1);
+    let first = HOT_CUE_SAVES.take().unwrap();
+    assert_eq!(first.hot().exists_mask(), 1);
     save_done();
     mix.engine().flush_hot_cues();
     assert_eq!(mix.engine().unsaved().count(), 0);
@@ -4447,9 +4448,50 @@ fn same_deck_reload_keeps_a_bank_acknowledged_after_the_read() {
         0b1001,
         "the next flash write must keep A and D"
     );
+    #[cfg(feature = "idf-deck-engine")]
+    crate::idf_media_bridge::check_journal_reopen(&[first, CueSave::Hot(saved)]);
     save_done();
     mix.engine().flush_hot_cues();
     assert!(mix.engine().saved_for_load.is_none());
+}
+
+#[test]
+fn a_newer_edit_waits_only_for_the_original_load_permits() {
+    use crate::deck_transport::HOT_CUE_SAVES;
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let id = MediaTrackId([31; 16]);
+    let mut mix = mix_with_cues(31, NO_CUES, None);
+    let engine = mix.engine();
+    let mut bank = HotCueBank::empty(id);
+    assert!(bank.set_single(0, 1000));
+    engine.persist(CueSave::Hot(bank));
+    engine.flush_hot_cues();
+    assert_eq!(HOT_CUE_SAVES.take(), Some(CueSave::Hot(bank)));
+    for deck in DECKS {
+        assert!(engine.request_load(deck, 31));
+    }
+    save_done();
+    engine.flush_hot_cues();
+    assert_eq!(engine.hot_cues_for_load(id), Some(bank));
+    assert!(bank.set_single(1, 2000));
+    engine.persist(CueSave::Hot(bank));
+    assert_eq!(engine.hot_cues_for_load(id), Some(bank));
+    let cancel = |engine: &mut Engine, i: usize| {
+        let request = LOAD_REQUESTS[i].take().unwrap();
+        assert_eq!(GATES[i].claim_for_transport(), DeckClaim::CancelledLoad);
+        assert_eq!(engine.pending_load[i].take(), Some(request.permit));
+    };
+    cancel(engine, 0);
+    engine.flush_hot_cues();
+    assert!(HOT_CUE_SAVES.take().is_none());
+    assert!(engine.request_load(DeckId::One, 32));
+    cancel(engine, 1);
+    engine.flush_hot_cues();
+    assert_eq!(HOT_CUE_SAVES.take(), Some(CueSave::Hot(bank)));
+    cancel(engine, 0);
+    save_done();
+    engine.flush_hot_cues();
+    assert!(engine.saved_for_load.is_none());
 }
 
 #[test]
@@ -4506,6 +4548,12 @@ fn same_deck_reload_keeps_a_saved_deletion_memory_store_and_reset() {
     assert!(reset(&mut mix, DeckId::One));
     reload(&mut mix, Some(memory), CueSave::MemoryReset(id));
     assert_eq!(mix.engine().memory_own[0], None);
+    #[cfg(feature = "idf-deck-engine")]
+    crate::idf_media_bridge::check_journal_reopen(&[
+        CueSave::Hot(deleted),
+        CueSave::Memory(memory),
+        CueSave::MemoryReset(id),
+    ]);
 }
 
 #[cfg(feature = "slint-ui")]
@@ -4654,4 +4702,42 @@ fn review_0d5e_web_pad_must_not_edit_the_next_song() {
     assert!(post(&std::format!("{query}&generation={after}")).starts_with("HTTP/1.1 200"));
     crate::web_remote::service(&mut mix);
     assert_eq!(mix.engine().hot_cue_masks()[0], 8);
+}
+
+#[cfg(feature = "web-remote")]
+#[test]
+fn web_hot_cue_on_deck_two_does_not_jump_after_reloading_the_same_index() {
+    use crate::web_remote::{service, tests::post};
+    let _guard = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    while crate::deck_view::WEB_EVENTS.pop().is_some() {}
+    let mut mix = mix_with_cues(31, NO_CUES, None);
+    let load = |mix: &mut Mix| {
+        load_with_grid(mix, DeckId::Two, 32);
+        let mut result = LOAD_RESULTS[1].take().unwrap();
+        let mut bank = HotCueBank::empty(MediaTrackId(result.track_id));
+        assert!(bank.set_single(3, 5_000));
+        result.persisted_cues = Some(bank);
+        LOAD_RESULTS[1].put(result).unwrap();
+        run_fed(mix, 3);
+        assert_eq!(mix.engine().hot_cue_masks(), [0, 8]);
+    };
+    let tap = |generation| {
+        post(&std::format!(
+            "action=hot_cue&deck=2&value=4&generation={generation}"
+        ))
+    };
+    load(&mut mix);
+    service(&mut mix);
+    let old = mix.engine().load_generation(DeckId::Two);
+    assert!(tap(old).starts_with("HTTP/1.1 200"));
+    load(&mut mix);
+    SEEK_REQUESTS[1].take();
+    service(&mut mix);
+    assert!(SEEK_REQUESTS[1].take().is_none());
+    let current = mix.engine().load_generation(DeckId::Two);
+    assert_ne!(old, current);
+    assert!(tap(current).starts_with("HTTP/1.1 200"));
+    service(&mut mix);
+    assert_eq!(SEEK_REQUESTS[1].take().unwrap().target_ms, 5_000);
+    assert!(SEEK_REQUESTS[0].take().is_none());
 }

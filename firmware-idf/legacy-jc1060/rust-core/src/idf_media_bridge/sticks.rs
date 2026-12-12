@@ -1229,7 +1229,7 @@ fn failed_load(request: LoadRequest) -> LoadResult {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The journal's partition in RAM, as NOR flash behaves; `broken` fails every read,
@@ -1283,6 +1283,27 @@ mod tests {
                 reads: 0,
             }),
         )
+    }
+
+    /// Replay the engine's actual writes and recover from the flash bytes alone.
+    pub(crate) fn check_journal_reopen(writes: &[crate::deck_transport::CueSave]) {
+        use crate::deck_transport::{CueSave, SaveOutcome};
+        use ruzina_hot_cues::HotCueStore;
+        use ruzina_hot_cues::journal::HotCueJournalBackend;
+        use ruzina_hot_cues::memory::MemoryCueStore;
+        let mut store = journal();
+        for write in writes {
+            assert_eq!(save_cues(&mut store, write, || 0).0, SaveOutcome::Saved);
+            let flash = store.into_backend().into_flash();
+            store = ruzina_hot_cues::RecordBackedHotCueStore::new(HotCueJournalBackend::new(flash));
+            match write {
+                CueSave::Hot(bank) => assert_eq!(store.load(bank.track_id()), Ok(Some(*bank))),
+                CueSave::Memory(bank) => {
+                    assert_eq!(store.load_memory(bank.track_id()), Ok(Some(*bank)))
+                }
+                CueSave::MemoryReset(id) => assert_eq!(store.load_memory(*id), Ok(None)),
+            }
+        }
     }
 
     /// Track `n`'s Hot Cues: its key differs from every other `n`'s.

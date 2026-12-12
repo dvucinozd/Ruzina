@@ -570,6 +570,29 @@ fn playlist_toggles_with_the_tracks_and_climbs_straight_to_the_top_level() {
     take_library(0);
 }
 
+#[cfg(feature = "slint-ui")]
+#[test]
+fn a_screen_load_opens_only_the_folder_shown_in_the_same_tree() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    clear_shelf();
+    publish_shelf(0, Some(shelf_fixture()));
+    assert!(back());
+    let Row::Node(node) = selected_row().unwrap() else {
+        panic!()
+    };
+    let old = shelf_generation();
+    select(1);
+    open_shown(0, old, node);
+    assert_eq!(level(), Level::Top);
+    publish_shelf(0, Some(shelf_fixture()));
+    assert!(back());
+    open_shown(0, old, node);
+    assert_eq!(level(), Level::Top);
+    open_shown(0, shelf_generation(), node);
+    assert_eq!(path_names(), ["Clubs"]);
+    clear_shelf();
+}
+
 #[test]
 fn the_library_walks_the_playlists_and_comes_back_where_it_was() {
     let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());

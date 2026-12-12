@@ -221,6 +221,7 @@ fn a_seek_needs_a_loaded_track_and_answers_as_the_engine_did() {
 
 #[test]
 fn the_status_names_the_deck() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let name = "Ruzina-AB2D";
     // SAFETY: a valid string for its length.
     unsafe { ruzina_web_set_name(name.as_ptr(), name.len()) };
@@ -230,6 +231,7 @@ fn the_status_names_the_deck() {
 
 #[test]
 fn the_page_and_the_status_answer_for_the_access_point_only() {
+    let _decks = crate::DECK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let page = handle("GET / HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n");
     assert!(
         page.starts_with("HTTP/1.1 200"),

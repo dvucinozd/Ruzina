@@ -373,6 +373,9 @@ fn filesystem_device(
 #[cfg(feature = "idf-deck-engine")]
 mod sticks;
 
+#[cfg(all(test, feature = "idf-deck-engine"))]
+pub(crate) use sticks::tests::check_journal_reopen;
+
 /// The decoders and the USB audio fill (main/fill_gap.h): a decode turn waits for a gap
 /// between fills it fits, so the two do not compete for PSRAM. On s230p a decoder running
 /// during a Master Tempo fill took 3.9 % of them over 3 ms, and 40 % with a screen frame
