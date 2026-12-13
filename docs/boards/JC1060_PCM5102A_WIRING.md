@@ -1,0 +1,98 @@
+# JC1060: wiring and turning on the PCM5102A MAIN DAC
+
+Written: 2026-12-14, before the module arrived. Firmware from `ogranak/pcm5102a-main`
+on supports it. Plan and pin audit:
+[JC1060_EXTERNAL_AUDIO_PLAN.md](JC1060_EXTERNAL_AUDIO_PLAN.md).
+Status: **FIRMWARE READY / NOT WIRED / NOT HEARD**.
+
+The PCM5102A plays MAIN. The FLX4 keeps the headphones, and its own MAIN outputs are
+silent while the external DAC is chosen (the owner's choice, 2026-12-14). The deck still
+needs a controller attached to play: the controller's USB stream paces the mix, and the
+DAC gets the same MAIN frames.
+
+## 1. Check the module before wiring
+
+PCM5102A modules differ. Look at the one that came, and compare:
+
+| Module pin or pad | Wanted | Why |
+|---|---|---|
+| SCK | to ground (often a solder bridge on the front) | the DAC makes its own clock from BCK; there is no MCLK wire |
+| FMT | low | I2S format |
+| FLT | low | normal-latency filter |
+| DEMP | low | no de-emphasis |
+| XSMT | to GPIO47, **not** tied high | the deck mutes the DAC at boot and while it changes output |
+| VIN | 3.3 V from JP1 | note whether the module has its own regulator (most take 3.3 to 5 V) |
+
+Many modules set FLT, DEMP, XSMT and FMT with solder pads on the back (often labelled
+H1L to H4L). If XSMT is bridged to high there, take that bridge off before wiring it to
+GPIO47; otherwise GPIO47 drives against 3.3 V. If you would rather not touch the pads,
+leave XSMT as it is and do not wire GPIO47: the deck still plays, but may click at boot,
+restart and output changes.
+
+Send a photo of both sides of the module before wiring, to check this together.
+
+## 2. Wires (JP1, the 26-pin Expand IO header)
+
+| Signal | JP1 pin | P4 GPIO | Module pin |
+|---|---:|---:|---|
+| 3.3 V | 1 (or 3, 18) | — | VIN |
+| Ground | 5 (or 6, 16) | — | GND |
+| Bit clock | 7 | 1 | BCK |
+| Word clock | 9 | 2 | LCK (LRCK) |
+| Data | 11 | 3 | DIN |
+| Soft mute | 10 | 47 | XSMT |
+
+JP1 pins 2 and 4 are VOUT-BAT, not a regulated supply: do not use them. Pin 8 is not
+connected. Source: the Expand IO block of the JC1060 V1.0 schematic
+(`D:/BoardEvidence/JC1060-20261030-COM3/pin-audit-20261031/expand-io.png`). Check the
+header's pin 1 on the board itself before wiring: the physical marking has not been
+compared with the V1.0 schematic.
+
+Keep the three clock and data wires short (10 to 15 cm) and next to a ground wire.
+Wire with the deck unpowered.
+
+## 3. Turn it on
+
+1. Power the deck with the FLX4 attached. The serial log shows
+   `main_dac init=ESP_OK port=1 bck=1 lck=2 din=3 xsmt=47`. The pins stay quiet, and
+   XSMT low, until the external DAC is chosen.
+2. Connect the module's outputs to the amplifier or speakers, at low volume.
+3. Settings, **MAIN OUT: EXT DAC** (or SETUP on the Web Remote). MAIN fades out on the
+   FLX4 over 10 ms and fades in on the DAC. The log shows
+   `main_dac start rate=48000 result=ESP_OK`.
+4. Play a track. MAIN TRIM, the channel faders, crossfader and master level act on the
+   DAC as they did on the FLX4. The FLX4's headphones are unchanged.
+5. **MAIN OUT: CONTROLLER** brings MAIN back to the FLX4 (`main_dac stop`).
+
+The choice is saved like the other settings and comes back after a restart.
+EXT DAC turns to **DAC FAILED** only when the I2S driver would not start; MAIN is
+silent then. The deck cannot tell whether a module is wired: with nothing on the pins,
+EXT DAC simply plays to nobody.
+
+## 4. What to check on the first run
+
+Every ten seconds while the DAC has run, the log prints:
+
+```
+main_dac_stats running=1 rate=48000 starts=1 written=... sent=... dropped=... starved=...
+```
+
+- `written` and `sent` should grow at 48 000 a second and stay close together: the
+  I2S clock and the FLX4's stream keep step (they come from the same crystal).
+- `dropped`: frames that found the DMA ring full. A few hundred right after a start are
+  the silence the ring starts with; a count that keeps rising means the clocks drift.
+- `starved`: the ring ran empty and the DAC played silence. It should stay 0 while a
+  controller is attached; it rises once the controller is pulled out.
+
+By ear: no clicks at EXT DAC and CONTROLLER changes, at boot, or at a restart (with
+XSMT wired); MAIN and the headphones' cue in time for beatmatching; level and stereo
+sides right (left channel on the module's L output).
+
+## Not done yet
+
+- Without a controller, nothing paces the mix: MAIN is silent on the DAC too. Playing
+  from the screen alone needs the I2S clock to drive the mix (left for later, owner
+  2026-12-14).
+- The headphone DAC (TLV320DAC3100) of the plan is not part of this.
+- The I2S interrupt is not placed in IRAM: during a flash write the DMA may repeat a
+  buffer. Flash writes (settings, Hot Cues) wait until no deck plays.

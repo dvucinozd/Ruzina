@@ -72,6 +72,17 @@ impl Screensaver {
     }
 }
 
+/// Where MAIN plays: the controller's MAIN channels, or an external I2S DAC (a PCM5102A
+/// on the JC1060), chosen by hand; there is no automatic choice, since the PCM5102A
+/// cannot be asked whether it is there. Stored in byte 10, reserved (0) before it: every
+/// older record holds 0, which is the controller. Firmware from before reads 1 as a
+/// reserved byte set and falls back to its defaults, leaving the record as it is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MainOutput {
+    Controller,
+    ExternalDac,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProductSettings {
     pub backlight_percent: u8,
@@ -84,6 +95,7 @@ pub struct ProductSettings {
     pub load_lock: bool,
     pub jog_modes: [JogMode; 2],
     pub screensaver: Screensaver,
+    pub main_output: MainOutput,
 }
 
 impl ProductSettings {
@@ -98,6 +110,7 @@ impl ProductSettings {
         load_lock: true,
         jog_modes: [JogMode::Vinyl; 2],
         screensaver: Screensaver::Minutes2,
+        main_output: MainOutput::Controller,
     };
 
     pub fn validate(&self) -> Result<(), SettingsCodecError> {
@@ -139,6 +152,10 @@ impl ProductSettings {
             Screensaver::Minutes5 => 2,
             Screensaver::Minutes10 => 3,
         };
+        out[10] = match self.main_output {
+            MainOutput::Controller => 0,
+            MainOutput::ExternalDac => 1,
+        };
         Ok(out)
     }
 
@@ -147,7 +164,7 @@ impl ProductSettings {
     pub fn decode(payload: &[u8]) -> Result<Self, SettingsCodecError> {
         let payload: &[u8; SETTINGS_PAYLOAD_BYTES] =
             payload.try_into().map_err(|_| SettingsCodecError::Length)?;
-        if payload[10..].iter().any(|byte| *byte != 0) {
+        if payload[11..].iter().any(|byte| *byte != 0) {
             return Err(SettingsCodecError::Reserved);
         }
         let flag = |byte: u8| match byte {
@@ -188,6 +205,11 @@ impl ProductSettings {
                 2 => Screensaver::Minutes5,
                 3 => Screensaver::Minutes10,
                 _ => return Err(SettingsCodecError::OutOfRange),
+            },
+            main_output: if flag(payload[10])? {
+                MainOutput::ExternalDac
+            } else {
+                MainOutput::Controller
             },
         };
         settings.validate()?;
@@ -237,6 +259,7 @@ mod tests {
             load_lock: false,
             jog_modes: [JogMode::Cdj, JogMode::Vinyl],
             screensaver: Screensaver::Minutes10,
+            main_output: MainOutput::ExternalDac,
         };
         let bytes = settings.encode().unwrap();
         assert_eq!(ProductSettings::decode(&bytes), Ok(settings));
@@ -253,7 +276,8 @@ mod tests {
             (6, 0xff, SettingsCodecError::OutOfRange),
             (8, 2, SettingsCodecError::OutOfRange),
             (9, 4, SettingsCodecError::OutOfRange),
-            (10, 1, SettingsCodecError::Reserved),
+            (10, 2, SettingsCodecError::OutOfRange),
+            (11, 1, SettingsCodecError::Reserved),
             (15, 1, SettingsCodecError::Reserved),
         ] {
             let mut bad = bytes;
@@ -267,10 +291,12 @@ mod tests {
         // A record from before the screensaver setting: byte 9 was reserved, so 0.
         let mut older = bytes;
         older[9] = 0;
+        older[10] = 0;
         assert_eq!(
             ProductSettings::decode(&older),
             Ok(ProductSettings {
                 screensaver: Screensaver::Minutes2,
+                main_output: MainOutput::Controller,
                 ..settings
             })
         );

@@ -130,6 +130,10 @@ pub struct SettingsView<'a> {
     pub cue_split: bool,
     /// The screensaver's wait in minutes: 0 (off), 2, 5 or 10.
     pub screensaver_min: u8,
+    /// MAIN on the external DAC instead of the controller.
+    pub main_dac: bool,
+    /// The external DAC is chosen but its driver failed to start: MAIN is silent.
+    pub main_dac_failed: bool,
     pub info: SettingsInfo<'a>,
     /// The controller profiles the deck carries, chosen by VID:PID when one attaches.
     pub profiles: &'a [ControllerProfile<'a>],
@@ -146,6 +150,8 @@ pub enum SettingChange {
     /// The headphones as split mono (true) or stereo.
     CueSplit(bool),
     ScreensaverMin(u8),
+    /// MAIN on the external DAC (true) or the controller.
+    MainDac(bool),
 }
 
 /// Why a change was refused, as the page's text.
@@ -172,7 +178,8 @@ impl ChangeError {
 /// - `name=brightness&value=1..100`;
 /// - `name=trim&value=0|3|6` (dB below 0);
 /// - `name=cue&value=stereo|split` (the headphones);
-/// - `name=screensaver&value=0|2|5|10` (minutes, 0 off).
+/// - `name=screensaver&value=0|2|5|10` (minutes, 0 off);
+/// - `name=main&value=controller|dac` (where MAIN plays).
 pub fn parse_change(query: &str) -> Result<SettingChange, ChangeError> {
     let name = query_value(query, "name").ok_or(ChangeError::UnknownSetting)?;
     let value = query_value(query, "value").ok_or(ChangeError::Value)?;
@@ -207,6 +214,11 @@ pub fn parse_change(query: &str) -> Result<SettingChange, ChangeError> {
             _ => Err(ChangeError::Value),
         },
         "screensaver" => Ok(SettingChange::ScreensaverMin(number(&[0, 2, 5, 10])?)),
+        "main" => match value {
+            "controller" => Ok(SettingChange::MainDac(false)),
+            "dac" => Ok(SettingChange::MainDac(true)),
+            _ => Err(ChangeError::Value),
+        },
         _ => Err(ChangeError::UnknownSetting),
     }
 }
@@ -245,6 +257,14 @@ mod tests {
             parse_change("name=cue&value=stereo"),
             Ok(SettingChange::CueSplit(false))
         );
+        assert_eq!(
+            parse_change("name=main&value=dac"),
+            Ok(SettingChange::MainDac(true))
+        );
+        assert_eq!(
+            parse_change("name=main&value=controller"),
+            Ok(SettingChange::MainDac(false))
+        );
     }
 
     #[test]
@@ -282,6 +302,7 @@ mod tests {
         );
         assert_eq!(parse_change("name=trim&value=2"), Err(ChangeError::Value));
         assert_eq!(parse_change("name=cue&value=1"), Err(ChangeError::Value));
+        assert_eq!(parse_change("name=main&value=1"), Err(ChangeError::Value));
         assert_eq!(
             parse_change("name=screensaver&value=3"),
             Err(ChangeError::Value)

@@ -386,6 +386,7 @@ fn show_setting_values(ui: &Overview) {
         Screensaver::Minutes5 => 2,
         Screensaver::Minutes10 => 3,
     });
+    ui.set_setting_main_dac(settings.main_output == ruzina_settings::MainOutput::ExternalDac);
 }
 
 /// The Settings page's two columns, as their models: left, then right.
@@ -2525,6 +2526,13 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                     ruzina_settings::CueMode::StereoMaster
                 }
             }
+            8 => {
+                s.main_output = if value == 1 {
+                    ruzina_settings::MainOutput::ExternalDac
+                } else {
+                    ruzina_settings::MainOutput::Controller
+                }
+            }
             _ => {
                 s.screensaver = match value {
                     0 => Screensaver::Off,
@@ -2861,6 +2869,10 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         if tab == 3 {
             if ms >= settings_at {
                 show_settings(&settings_models, ms);
+                // The USB client task starts the DAC once MAIN has faded out.
+                ui.set_setting_main_dac_failed(
+                    crate::main_out::state() == crate::main_out::MainState::DacFailed,
+                );
                 settings_at = ms + 500;
             }
         } else {

@@ -78,6 +78,9 @@ mod deck_resources;
 mod deck_settings;
 
 #[cfg(feature = "deck-engine")]
+mod main_out;
+
+#[cfg(feature = "deck-engine")]
 mod screen_idle;
 
 #[cfg(feature = "deck-engine")]

@@ -25,6 +25,7 @@ fn every_setting_survives_the_packing() {
         load_lock: false,
         jog_modes: [JogMode::Cdj, JogMode::Vinyl],
         screensaver: Screensaver::Minutes10,
+        main_output: MainOutput::ExternalDac,
     };
     assert_eq!(unpack(pack(&settings)), settings);
     let other = ProductSettings {
@@ -45,6 +46,8 @@ fn every_setting_survives_the_packing() {
     assert_eq!(current().backlight_percent, 25);
     assert!(current().load_lock);
     assert_eq!(current().screensaver, Screensaver::Minutes2);
+    // MAIN on the controller until the owner chooses the external DAC.
+    assert_eq!(current().main_output, MainOutput::Controller);
 }
 
 #[test]
