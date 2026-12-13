@@ -633,6 +633,18 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   readiness, peripheral ownership, the source manifest, the web management contract). It
   takes the crates shared with the deck from Ruzina by git, pinned to one commit; the APTA
   adapter stays here. Ruzina's host CI no longer installs Slint's system packages.
+- **Review of main `0d5e940` (2026-12-12):** an outside review, 8 findings (R1–R8),
+  fixed and committed straight on main (`12fd7f8` … `01accdaa`, no PRs). A Hot Cue bank
+  saved while a load of its deck waits goes with that load (R1). A LOAD or folder open from
+  the screen names the row and revision it showed, a load checks the stick's revision
+  after it takes the lease, memory cue edits name the whole cue, and a web Hot Cue or seek
+  carries the deck's load generation (409 when the track changed) (R2–R5). The stack tool
+  follows tail jumps and CI keeps its logs (R6). Each stick reports its own state:
+  reading, ready, unsupported volume, catalog error, read error, removed (R7). A cover is
+  read after the decks' audio, from its own queue slot in 4 KiB steps (R8). On s293 (all
+  of main `01accdaa`): loads, covers, sticks out and back while a deck played, a Hot Cue
+  saved and back after a reload, stale web Hot Cues refused; "sve radi", 0/0
+  ([media turns](reviews/2026-12-12-media-turns.md#on-the-board-s293-2026-12-13)).
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
