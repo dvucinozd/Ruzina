@@ -3,25 +3,41 @@ use super::*;
 extern crate std;
 use std::vec::Vec;
 
+/// The DAC's task, run by hand: a request takes effect at the next [`FakeDac::settle`].
 #[derive(Default)]
 struct FakeDac {
     fails: bool,
-    starts: Vec<u32>,
-    stops: u32,
+    requests: Vec<u32>,
+    pending: Option<u32>,
+    status: Option<DacStatus>,
     written: Vec<PcmFrame>,
 }
 
+impl FakeDac {
+    fn settle(&mut self) {
+        if let Some(rate) = self.pending.take() {
+            self.status = Some(match rate {
+                0 => DacStatus::Idle,
+                _ if self.fails => DacStatus::Failed,
+                rate => DacStatus::Running(rate),
+            });
+        }
+    }
+}
+
 impl Dac for FakeDac {
-    fn start(&mut self, rate: u32) -> bool {
-        self.starts.push(rate);
-        !self.fails
+    fn request(&mut self, rate: u32) {
+        self.requests.push(rate);
+        self.pending = Some(rate);
+        self.status = Some(DacStatus::Idle);
     }
 
-    fn stop(&mut self) {
-        self.stops += 1;
+    fn status(&self) -> DacStatus {
+        self.status.unwrap_or(DacStatus::Idle)
     }
 
     fn write(&mut self, frames: &[PcmFrame]) {
+        assert!(matches!(self.status, Some(DacStatus::Running(_))));
         self.written.extend_from_slice(frames);
     }
 }
@@ -38,11 +54,17 @@ const LOUD: PcmFrame = PcmFrame {
     right: -10_000,
 };
 
-/// One 1 ms packet at 48 kHz through `out`; returns what the controller gets.
+/// One 1 ms packet at `rate` through `out`, then the DAC's task has its turn; returns what
+/// the controller gets.
 fn packet(out: &mut MainOut, wanted: MainOutput, rate: u32, dac: &mut FakeDac) -> Vec<PcmFrame> {
-    let mut main = [LOUD; 48];
+    let mut main = std::vec![LOUD; (rate / 1_000) as usize];
     out.route(&mut main, wanted, rate, dac);
-    main.to_vec()
+    dac.settle();
+    main
+}
+
+fn silent(frames: &[PcmFrame]) -> bool {
+    frames.iter().all(|frame| *frame == PcmFrame::default())
 }
 
 #[test]
@@ -57,7 +79,7 @@ fn main_stays_on_the_controller_by_default() {
                 .all(|frame| *frame == LOUD)
         );
     }
-    assert!(dac.starts.is_empty() && dac.written.is_empty());
+    assert!(dac.requests.is_empty() && dac.written.is_empty());
 }
 
 #[test]
@@ -66,7 +88,7 @@ fn a_change_fades_out_switches_and_fades_in() {
     let mut out = MainOut::new();
     let mut dac = FakeDac::default();
     let packets = FADE_FRAMES as usize / 48;
-    // Ten packets fade MAIN out on the controller, to silence, and start the DAC.
+    // Ten packets fade MAIN out on the controller, to silence, and ask for the DAC.
     let mut controller = Vec::new();
     for _ in 0..packets {
         controller.extend(packet(&mut out, MainOutput::ExternalDac, 48_000, &mut dac));
@@ -77,15 +99,16 @@ fn a_change_fades_out_switches_and_fades_in() {
             .all(|pair| pair[1].left <= pair[0].left)
     );
     assert_eq!(controller.last().unwrap().left, 0);
-    assert_eq!(dac.starts, [48_000]);
+    assert_eq!(dac.requests, [48_000]);
     assert!(dac.written.is_empty());
-    // Then MAIN fades in on the DAC, and the controller's MAIN is silent.
+    // Once the DAC streams, MAIN fades in on it, and the controller's MAIN is silent.
     for _ in 0..packets + 2 {
-        assert!(
-            packet(&mut out, MainOutput::ExternalDac, 48_000, &mut dac)
-                .iter()
-                .all(|frame| *frame == PcmFrame::default())
-        );
+        assert!(silent(&packet(
+            &mut out,
+            MainOutput::ExternalDac,
+            48_000,
+            &mut dac
+        )));
     }
     assert_eq!(dac.written[0].left, 10_000 / FADE_FRAMES as i16);
     assert_eq!(*dac.written.last().unwrap(), LOUD);
@@ -96,17 +119,19 @@ fn a_change_fades_out_switches_and_fades_in() {
     );
     assert_eq!(state(), MainState::ExternalDac);
 
-    // And back: the DAC fades out, stops, and the controller fades in.
+    // And back: MAIN fades out on the DAC, the DAC is asked to stop, and the controller
+    // fades in.
     let before = dac.written.len();
     for _ in 0..packets {
         packet(&mut out, MainOutput::Controller, 48_000, &mut dac);
     }
     assert_eq!(dac.written.len() - before, FADE_FRAMES as usize);
     assert_eq!(dac.written.last().unwrap().left, 0);
-    assert_eq!(dac.stops, 1);
+    assert_eq!(dac.requests, [48_000, 0]);
     let back = packet(&mut out, MainOutput::Controller, 48_000, &mut dac);
     assert_eq!(back[0].left, 10_000 / FADE_FRAMES as i16);
     assert_eq!(dac.written.len() - before, FADE_FRAMES as usize);
+    assert_eq!(state(), MainState::Controller);
 }
 
 #[test]
@@ -120,13 +145,15 @@ fn a_dac_that_fails_to_start_leaves_main_silent() {
     for _ in 0..40 {
         packet(&mut out, MainOutput::ExternalDac, 48_000, &mut dac);
     }
-    assert!(
-        packet(&mut out, MainOutput::ExternalDac, 48_000, &mut dac)
-            .iter()
-            .all(|frame| *frame == PcmFrame::default())
-    );
+    assert!(silent(&packet(
+        &mut out,
+        MainOutput::ExternalDac,
+        48_000,
+        &mut dac
+    )));
     assert!(dac.written.is_empty());
-    assert_eq!(dac.starts.len(), 1, "no retry until the choice changes");
+    assert_eq!(dac.requests, [48_000], "no retry until the choice changes");
+    assert_eq!(state(), MainState::DacFailed);
     // Choosing the controller again brings MAIN back there.
     for _ in 0..40 {
         packet(&mut out, MainOutput::Controller, 48_000, &mut dac);
@@ -136,7 +163,7 @@ fn a_dac_that_fails_to_start_leaves_main_silent() {
             .iter()
             .all(|frame| *frame == LOUD)
     );
-    assert_eq!(dac.stops, 0, "a DAC that never started is not stopped");
+    assert_eq!(dac.requests, [48_000, 0]);
 }
 
 #[test]
@@ -147,13 +174,12 @@ fn the_dac_follows_a_new_stream_rate_in_silence() {
     for _ in 0..30 {
         packet(&mut out, MainOutput::ExternalDac, 48_000, &mut dac);
     }
-    let mut main = [LOUD; 44];
-    for _ in 0..30 {
-        main = [LOUD; 44];
-        out.route(&mut main, MainOutput::ExternalDac, 44_100, &mut dac);
-    }
-    assert_eq!(dac.starts, [48_000, 44_100]);
-    assert_eq!(dac.stops, 1);
     assert_eq!(*dac.written.last().unwrap(), LOUD);
-    assert!(main.iter().all(|frame| *frame == PcmFrame::default()));
+    let mut main = Vec::new();
+    for _ in 0..30 {
+        main = packet(&mut out, MainOutput::ExternalDac, 44_100, &mut dac);
+    }
+    assert_eq!(dac.requests, [48_000, 44_100]);
+    assert_eq!(*dac.written.last().unwrap(), LOUD);
+    assert!(silent(&main));
 }

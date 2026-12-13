@@ -8,7 +8,9 @@
 //!   at one rate; the C side counts frames it had no room for, and silence it sent for
 //!   want of frames.
 //! - **Change:** MAIN fades out over [`FADE_FRAMES`] on the output it leaves, the DAC
-//!   starts or stops in silence, and MAIN fades in on the other. The headphones are not
+//!   is asked to start or stop, and MAIN fades in on the other once that is done. The
+//!   DAC's own task starts and stops it (`main_dac.c`): the fill's stack has no room for
+//!   the I2S driver. MAIN stays silent while the DAC starts. The headphones are not
 //!   touched.
 //! - **No DAC wired:** the PCM5102A cannot be asked whether it is there; with the
 //!   external DAC chosen, MAIN streams to its pins either way. Only a DAC that the I2S
@@ -25,13 +27,23 @@ use ruzina_settings::MainOutput;
 /// a gap.
 pub(crate) const FADE_FRAMES: u32 = 480;
 
+/// What the DAC's task made of the last request.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DacStatus {
+    /// Stopped, or still starting.
+    Idle,
+    /// Streaming at this rate.
+    Running(u32),
+    /// The I2S driver failed to start.
+    Failed,
+}
+
 /// The I2S DAC's driver.
 pub(crate) trait Dac {
-    /// Starts the stream at `rate` in silence, then lifts the hardware mute; false when
-    /// the driver failed.
-    fn start(&mut self, rate: u32) -> bool;
-    /// Mutes, then stops the stream.
-    fn stop(&mut self);
+    /// Asks for the stream at `rate`, or stopped with 0, without waiting. A start fills
+    /// the DMA ring with silence and then lifts the hardware mute; a stop mutes first.
+    fn request(&mut self, rate: u32);
+    fn status(&self) -> DacStatus;
     /// Queues `frames` without waiting.
     fn write(&mut self, frames: &[PcmFrame]);
 }
@@ -68,9 +80,8 @@ pub(crate) struct MainOut {
     active: MainOutput,
     /// How far in MAIN is faded, 0 (silent) to [`FADE_FRAMES`].
     gain: u32,
-    /// The rate the DAC runs at; 0 while it is stopped.
-    dac_rate: u32,
-    failed: bool,
+    /// The rate asked of the DAC; 0 while it is to be stopped.
+    asked: u32,
 }
 
 impl MainOut {
@@ -78,8 +89,7 @@ impl MainOut {
         Self {
             active: MainOutput::Controller,
             gain: FADE_FRAMES,
-            dac_rate: 0,
-            failed: false,
+            asked: 0,
         }
     }
 
@@ -92,15 +102,16 @@ impl MainOut {
         rate: u32,
         dac: &mut impl Dac,
     ) {
-        // A new stream rate (another controller): MAIN fades out and the DAC starts over
-        // at the new rate.
-        let restart =
-            self.active == MainOutput::ExternalDac && !self.failed && self.dac_rate != rate;
-        let target = if wanted == self.active && !restart {
-            FADE_FRAMES
-        } else {
-            0
-        };
+        let status = dac.status();
+        // The DAC streams at the controller's rate: MAIN may play on it.
+        let streaming =
+            self.active == MainOutput::ExternalDac && status == DacStatus::Running(rate);
+        let target =
+            if wanted == self.active && (self.active == MainOutput::Controller || streaming) {
+                FADE_FRAMES
+            } else {
+                0
+            };
         for frame in main.iter_mut() {
             if self.gain < target {
                 self.gain += 1;
@@ -112,41 +123,41 @@ impl MainOut {
             }
         }
         if self.active == MainOutput::ExternalDac {
-            if !self.failed {
+            if streaming {
                 dac.write(main);
             }
             main.fill(PcmFrame::default());
         }
-        // Faded out: change over, so the next packet fades in on the other output.
-        if self.gain == 0 && wanted == self.active && restart {
-            dac.stop();
-            self.start(rate, dac);
-        } else if self.gain == 0 && wanted != self.active {
-            if self.active == MainOutput::ExternalDac {
-                if self.dac_rate != 0 {
-                    dac.stop();
-                }
-                self.dac_rate = 0;
-                self.failed = false;
-            }
-            self.active = wanted;
-            if wanted == MainOutput::ExternalDac {
-                self.start(rate, dac);
+        if self.gain == 0 {
+            if wanted != self.active {
+                // Faded out: change over, so MAIN fades in on the other output.
+                self.active = wanted;
+                self.ask(
+                    if wanted == MainOutput::ExternalDac {
+                        rate
+                    } else {
+                        0
+                    },
+                    dac,
+                );
+            } else if self.active == MainOutput::ExternalDac && self.asked != rate {
+                // A new stream rate (another controller): the DAC starts over at it.
+                self.ask(rate, dac);
             }
         }
         STATE.store(
-            match (self.active, self.failed) {
+            match (self.active, status) {
                 (MainOutput::Controller, _) => 0,
-                (MainOutput::ExternalDac, false) => 1,
-                (MainOutput::ExternalDac, true) => 2,
+                (MainOutput::ExternalDac, DacStatus::Failed) => 2,
+                (MainOutput::ExternalDac, _) => 1,
             },
             Ordering::Release,
         );
     }
 
-    fn start(&mut self, rate: u32, dac: &mut impl Dac) {
-        self.failed = !dac.start(rate);
-        self.dac_rate = if self.failed { 0 } else { rate };
+    fn ask(&mut self, rate: u32, dac: &mut impl Dac) {
+        self.asked = rate;
+        dac.request(rate);
     }
 }
 
@@ -180,21 +191,25 @@ pub(crate) fn route_board(main: &mut [PcmFrame], rate: u32) {
 
 #[cfg(all(feature = "idf-controller-audio", not(test)))]
 unsafe extern "C" {
-    fn ruzina_main_dac_start(rate: u32) -> i32;
-    fn ruzina_main_dac_stop();
+    fn ruzina_main_dac_request(rate: u32);
+    fn ruzina_main_dac_status() -> i32;
     fn ruzina_main_dac_write(samples: *const i16, frames: u32);
 }
 
 #[cfg(all(feature = "idf-controller-audio", not(test)))]
 impl Dac for BoardDac {
-    fn start(&mut self, rate: u32) -> bool {
-        // SAFETY: scalar call; the driver serializes itself.
-        unsafe { ruzina_main_dac_start(rate) == 0 }
+    fn request(&mut self, rate: u32) {
+        // SAFETY: scalar call; it only stores the rate and wakes the DAC's task.
+        unsafe { ruzina_main_dac_request(rate) }
     }
 
-    fn stop(&mut self) {
-        // SAFETY: as above.
-        unsafe { ruzina_main_dac_stop() }
+    fn status(&self) -> DacStatus {
+        // SAFETY: scalar call; an atomic load.
+        match unsafe { ruzina_main_dac_status() } {
+            rate if rate > 0 => DacStatus::Running(rate as u32),
+            0 => DacStatus::Idle,
+            _ => DacStatus::Failed,
+        }
     }
 
     fn write(&mut self, frames: &[PcmFrame]) {

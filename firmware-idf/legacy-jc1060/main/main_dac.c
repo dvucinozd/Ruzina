@@ -6,8 +6,10 @@
  *
  * - Boot: XSMT is driven low (the DAC mutes in hardware) and the channel is made, but
  *   not started: the pins stay quiet until the Settings page chooses the external DAC.
- * - Start (`main_out.rs`, from the USB client task): the DMA ring is filled with silence,
- *   the clock starts, then XSMT goes high; MAIN fades in after it.
+ * - Start and stop run on this file's own task, not in the USB audio fill (whose stack has
+ *   no room for the I2S driver and printf): `main_out.rs` asks with
+ *   `ruzina_main_dac_request` and waits on `ruzina_main_dac_status`. Start fills the DMA
+ *   ring with silence, starts the clock, then raises XSMT; MAIN fades in after it.
  * - Write: each USB audio fill queues its MAIN frames without waiting. Frames with no
  *   room are dropped and counted; the DMA sends silence where no frames came (auto
  *   clear) and counts it.
@@ -20,6 +22,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_err.h"
@@ -34,7 +38,8 @@
 #define MAIN_DAC_BUFFER_FRAMES 144
 
 static i2s_chan_handle_t main_dac;
-static bool main_dac_running;
+/* Set by the DAC's task, read by the USB client task's writes. */
+static volatile bool main_dac_running;
 static uint32_t main_dac_rate;
 /* Frames queued and frames dropped for want of room (USB client task). */
 static uint32_t main_dac_written, main_dac_dropped;
@@ -42,6 +47,12 @@ static uint32_t main_dac_written, main_dac_dropped;
  * I2S interrupt. */
 static volatile uint32_t main_dac_sent, main_dac_starved;
 static uint32_t main_dac_starts;
+/* The rate `main_out.rs` asks for (0: stopped), and what the task made of it: the rate it
+ * runs at, 0 while stopped or not yet started, -1 when the driver failed. */
+static uint32_t main_dac_wanted;
+static int32_t main_dac_status;
+static TaskHandle_t main_dac_task;
+static void main_dac_run(void *arg);
 
 /* The I2S interrupt runs from flash (no CONFIG_I2S_ISR_IRAM_SAFE): IRAM is kept for the
  * USB audio fill. */
@@ -90,7 +101,9 @@ esp_err_t ruzina_main_dac_init(void)
     const i2s_event_callbacks_t callbacks = {.on_sent = main_dac_on_sent, .on_send_q_ovf = main_dac_on_starved};
     if (err == ESP_OK) err = i2s_channel_register_event_callback(main_dac, &callbacks, NULL);
     if (err == ESP_OK) main_dac_rate = 48000;
-    else if (main_dac) {
+    if (err == ESP_OK && xTaskCreate(main_dac_run, "main_dac", 4096, NULL, 5, &main_dac_task) != pdPASS)
+        err = ESP_ERR_NO_MEM;
+    if (err != ESP_OK && main_dac) {
         i2s_del_channel(main_dac);
         main_dac = NULL;
     }
@@ -101,8 +114,8 @@ esp_err_t ruzina_main_dac_init(void)
 }
 
 /* 0 once the stream runs at `rate`; negative when the driver failed (MAIN then stays
- * silent). USB client task. */
-int32_t ruzina_main_dac_start(uint32_t rate)
+ * silent). The DAC's task. */
+static int32_t main_dac_start(uint32_t rate)
 {
     if (!main_dac || rate == 0) return -1;
     if (main_dac_running && rate == main_dac_rate) return 0;
@@ -134,14 +147,45 @@ int32_t ruzina_main_dac_start(uint32_t rate)
     return err == ESP_OK ? 0 : -2;
 }
 
-/* USB client task. */
-void ruzina_main_dac_stop(void)
+/* The DAC's task. */
+static void main_dac_stop(void)
 {
     if (!main_dac_running) return;
     main_dac_mute(true);
     esp_err_t err = i2s_channel_disable(main_dac);
     main_dac_running = false;
     printf("main_dac stop result=%s\n", esp_err_to_name(err));
+}
+
+static void main_dac_run(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        const uint32_t wanted = __atomic_load_n(&main_dac_wanted, __ATOMIC_ACQUIRE);
+        int32_t status = 0;
+        if (wanted == 0) main_dac_stop();
+        else status = main_dac_start(wanted) == 0 ? (int32_t)wanted : -1;
+        /* A newer request came in meanwhile: its own turn follows. */
+        if (__atomic_load_n(&main_dac_wanted, __ATOMIC_ACQUIRE) == wanted)
+            __atomic_store_n(&main_dac_status, status, __ATOMIC_RELEASE);
+    }
+}
+
+/* Asks for the stream at `rate`, or stopped with 0, without waiting. USB client task. */
+void ruzina_main_dac_request(uint32_t rate)
+{
+    if (__atomic_load_n(&main_dac_wanted, __ATOMIC_ACQUIRE) == rate) return;
+    __atomic_store_n(&main_dac_status, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&main_dac_wanted, rate, __ATOMIC_RELEASE);
+    if (main_dac_task) xTaskNotifyGive(main_dac_task);
+    else if (rate) __atomic_store_n(&main_dac_status, -1, __ATOMIC_RELEASE);
+}
+
+/* The rate the stream runs at; 0 while stopped or starting; -1 when it failed. */
+int32_t ruzina_main_dac_status(void)
+{
+    return __atomic_load_n(&main_dac_status, __ATOMIC_ACQUIRE);
 }
 
 /* Queues interleaved left/right frames without waiting. USB client task. */
