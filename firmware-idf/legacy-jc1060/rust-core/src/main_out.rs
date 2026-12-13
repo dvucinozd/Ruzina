@@ -1,16 +1,16 @@
 //! Where MAIN plays: the controller's MAIN channels or the external DAC (a PCM5102A on
 //! I2S, `main/main_dac.c`), as the Settings page chooses (`MainOutput`).
 //!
-//! - **Clock:** the controller's stream still paces the mix. Each USB audio fill hands
-//!   its MAIN frames to the DAC's DMA ring as well; the controller then gets silence on
-//!   its MAIN channels and keeps the headphones. The FLX4 takes its rate from the
-//!   deck's own USB frames and the I2S clock comes from the same crystal, so the two run
-//!   at one rate; the C side counts frames it had no room for, and silence it sent for
-//!   want of frames.
-//! - **Change:** MAIN fades out over [`FADE_FRAMES`] on the output it leaves, the DAC
-//!   is asked to start or stop, and MAIN fades in on the other once that is done. The
-//!   DAC's own task starts and stops it (`main_dac.c`): the fill's stack has no room for
-//!   the I2S driver. MAIN stays silent while the DAC starts. The headphones are not
+//! - **Clock:** the controller's stream still paces the mix. Each USB audio fill copies
+//!   its MAIN frames into the DAC's ring as well, and `main_dac.c`'s own task moves them
+//!   on to the I2S DMA; the controller gets silence on its MAIN channels and keeps the
+//!   headphones. The FLX4 takes its rate from the deck's own USB frames and the I2S
+//!   clock comes from the same crystal, so the two run at one rate; the C side counts
+//!   frames it had no room for, and the times its ring ran empty.
+//! - **Change:** MAIN fades out over [`FADE_FRAMES`] on the output it leaves, the DAC is
+//!   asked to start or stop, and MAIN fades in on the other once that is done; it stays
+//!   silent while the DAC starts. The DAC's task starts and stops the stream: the fill
+//!   calls nothing from IDF, for its stack has no room for it. The headphones are not
 //!   touched.
 //! - **No DAC wired:** the PCM5102A cannot be asked whether it is there; with the
 //!   external DAC chosen, MAIN streams to its pins either way. Only a DAC that the I2S
@@ -199,7 +199,7 @@ unsafe extern "C" {
 #[cfg(all(feature = "idf-controller-audio", not(test)))]
 impl Dac for BoardDac {
     fn request(&mut self, rate: u32) {
-        // SAFETY: scalar call; it only stores the rate and wakes the DAC's task.
+        // SAFETY: scalar call; it only stores the rate for the DAC's task.
         unsafe { ruzina_main_dac_request(rate) }
     }
 

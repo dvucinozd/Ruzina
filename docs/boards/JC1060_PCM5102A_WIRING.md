@@ -71,18 +71,20 @@ EXT DAC simply plays to nobody.
 
 ## 4. What to check on the first run
 
-Every ten seconds while the DAC has run, the log prints:
+Every ten seconds once the DAC has run, the log prints:
 
 ```
-main_dac_stats running=1 rate=48000 starts=1 written=... sent=... dropped=... starved=...
+main_dac_stats running=1 rate=48000 starts=1 written=... sent=... dropped=... starved=... queued=...
 ```
 
-- `written` and `sent` should grow at 48 000 a second and stay close together: the
-  I2S clock and the FLX4's stream keep step (they come from the same crystal).
-- `dropped`: frames that found the DMA ring full. A few hundred right after a start are
-  the silence the ring starts with; a count that keeps rising means the clocks drift.
-- `starved`: the ring ran empty and the DAC played silence. It should stay 0 while a
-  controller is attached; it rises once the controller is pulled out.
+- `written` (frames the USB audio fill handed over) and `sent` (frames given to the
+  I2S DMA) should grow at 48 000 a second and stay close together: the I2S clock and
+  the FLX4's stream keep step (they come from the same crystal). `queued`, the frames
+  between them, should stay between about 100 and 700.
+- `dropped`: frames that found the ring full. A count that keeps rising means the
+  clocks drift apart.
+- `starved`: the times the ring ran empty and the DAC played silence. It should not
+  rise while a controller is attached; it does once the controller is pulled out.
 
 By ear: no clicks at EXT DAC and CONTROLLER changes, at boot, or at a restart (with
 XSMT wired); MAIN and the headphones' cue in time for beatmatching; level and stereo
