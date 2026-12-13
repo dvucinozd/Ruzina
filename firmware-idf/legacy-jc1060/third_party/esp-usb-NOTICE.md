@@ -1,7 +1,8 @@
 # Vendored USB Host Library (`espressif/usb` 1.6.0)
 
 `esp-usb-1.6.0/usb/` holds all 28 files of the Espressif component registry
-archive `espressif__usb-v1.6.0.zip`, unmodified. The archive was downloaded on
+archive `espressif__usb-v1.6.0.zip`, unmodified except for one change in
+`src/ext_port.c` (see below). The archive was downloaded on
 2026-10-31 with the owner's approval from
 `https://components-file.espressif.com/components/espressif/usb/1.6.0/`.
 
@@ -25,3 +26,20 @@ The project lists this directory in `EXTRA_COMPONENT_DIRS`. Only the USB host
 diagnostic requires it. `.gitattributes` keeps the files byte-identical, and
 the build manifest hashes them with the other sources. There is no managed or
 wildcard registry dependency.
+
+## The change
+
+`src/ext_port.c`, `handle_recycle()`, under a `Ruzina (JC1060 deck)` comment: a
+port whose status is outdated (a SetPortFeature or ClearPortFeature is still in
+flight) is left to the status that follows, as a port with `status_lock`
+already was, unless the port is gone. Before it, a stick pulled out of the hub
+during a port reset could reach the recycle while the cleared C_CONNECTION
+change was still in the cached `wPortChange`, and the assert after it
+(`ext_port.c:790` in 1.6.0) restarted the deck (s293, 2026-12-13). The same
+assert is reported upstream in a fork, tyeth-ai-assisted/esp-usb#3; Espressif
+had no fix by 2026-12-13.
+
+- Upstream `src/ext_port.c` SHA-256:
+  `0760b3c8ef14813db621b66c19d27caea5391793c592ca480b6ce18121797736`
+- To move to a newer esp-usb, check whether its `handle_recycle()` still
+  asserts on a stale change, and carry the change over if it does.

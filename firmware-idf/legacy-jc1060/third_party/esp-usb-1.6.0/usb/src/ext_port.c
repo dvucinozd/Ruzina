@@ -786,6 +786,16 @@ static void handle_recycle(ext_port_t *ext_port)
         return;
     }
 
+    // Ruzina (JC1060 deck): a change cleared by port_clear_feature() stays in the cached
+    // wPortChange until the status asked for after the clear comes in (status_outdated).
+    // A stick pulled out of the hub during a port reset brought its recycle here in that
+    // window, and the assert below restarted the deck. Leave the port to that status, as
+    // for status_lock above: port_req_process() asks for it once the clear completes, and
+    // handle_port() then finishes the disconnect. A port that is gone gets no status.
+    if (ext_port->flags.status_outdated && !ext_port->flags.is_gone) {
+        return;
+    }
+
     // Port should not have any changes
     assert(ext_port->status.wPortChange.val == 0);
     switch (ext_port->state) {
