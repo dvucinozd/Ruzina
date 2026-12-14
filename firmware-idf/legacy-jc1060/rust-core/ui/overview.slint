@@ -667,20 +667,22 @@ component SettingsPage inherits Rectangle {
         label: "WI-FI PASSWORD";
         Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "DEFAULT"; clicked => { root.change(6, 0); } }
     }
+    // The figures, 27 pixels a line: the left column's four end above SETTINGS (y 150),
+    // the right column's eleven (a Web Remote build) above SCREENSAVER (y 382).
     for line[i] in root.left: Rectangle {
         x: 12px;
-        y: 40px + i * 34px;
+        y: 40px + i * 27px;
         width: 460px;
-        height: 32px;
+        height: 26px;
         background: Math.mod(i, 2) == 0 ? #000000 : #101010;
         Text { height: parent.height; x: 8px; width: 90px; text: line.label; color: #a3958e; font-size: 15px; vertical-alignment: center; }
         Text { height: parent.height; x: 100px; width: 352px; text: line.value; color: #f5f0ed; font-size: 16px; overflow: elide; vertical-alignment: center; }
     }
     for line[i] in root.right: Rectangle {
         x: 480px;
-        y: 40px + i * 34px;
+        y: 40px + i * 27px;
         width: 460px;
-        height: 32px;
+        height: 26px;
         background: Math.mod(i, 2) == 0 ? #000000 : #101010;
         Text { height: parent.height; x: 8px; width: 160px; text: line.label; color: #a3958e; font-size: 15px; vertical-alignment: center; }
         Text { height: parent.height; x: 170px; width: 282px; text: line.value; color: #f5f0ed; font-size: 16px; overflow: elide; vertical-alignment: center; }
