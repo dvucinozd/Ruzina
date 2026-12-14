@@ -26,7 +26,7 @@
     },
     "i-slint-renderer-software-1.18.1/lib.rs": {
       "upstream_sha256": "b41da29d43b7ab9d0122e50126b4637aec32baac53673341d8d36f44d0dedc74",
-      "patched_sha256": "ae02688ba2c4dcd29850ab2b208a1a786d8b3dfc5a5fed13f271e98a8951a3b7"
+      "patched_sha256": "206c1452378e60108d60f70057224a3ad953f8cf6b8b7d4204d84ef5772fd296"
     }
   }
 }

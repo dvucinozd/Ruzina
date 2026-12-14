@@ -67,5 +67,21 @@ Without a clock nothing is timed and the drawing is unchanged; with one it reads
 about twice per text. The deck screen logs these parts for its slow frames (events 50 to
 52).
 
-To move to a newer Slint, copy that version's package and carry both changes over, or
+### Rectangles side by side drawn as one
+
+`lib.rs`, in `prepare_scene`: `join_side_by_side` joins each two rectangles of the dirty
+region that share rows into the rectangle around them, when that adds no more than
+`JOIN_PIXELS_PER_ROW` (2048) pixels for each row they share.
+- **Why:** rectangles side by side give each line of their rows a range of its own. The
+  board's lines (`ruzina-screen-lines`) gather the lines of one range into blocks for the
+  PPA, so with several ranges per line every range of every line went alone, about
+  120 µs each. A tap on an empty Hot Cue pad on s304 drew 410 rows in three ranges, and
+  copying them took 150 ms of a 206 ms frame.
+- **Same pixels:** what it adds was drawn before and is drawn the same. On the host,
+  `render_screens` checks that the frame drawn in parts matches the whole screen drawn
+  anew after 1000 Library page turns and after 200 Hot Cue taps; the test
+  `join_side_by_side_joins_what_shares_rows_cheaply` covers the rule.
+- **On the host:** a Hot Cue tap drew 410 ranges instead of 1230.
+
+To move to a newer Slint, copy that version's package and carry these changes over, or
 drop the fast path if upstream draws glyphs at their own size without the general path.
