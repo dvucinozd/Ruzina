@@ -5,17 +5,17 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s297 (app `368e8cf7…`, version `s297`), in slot ota_0: MAIN on an
-  external PCM5102A over I2S, chosen on the Settings page (#258) at `ed278c67`, before
-  that PR's last commit. Main `0ef1dad4` adds to it the fade-out played to its end before
-  the DAC stops, and builds the DAC only with the deck screen; with no DAC wired the two
-  behave the same. Sent from the Web Remote and kept. Checked through the Web Remote on
-  2026-12-14 with no DAC wired: EXT DAC chosen while deck 2 played for 36 s, the I2S sent
-  48 000 frames a second in step with the fill, no short writes, 0/0 underruns, longest
-  fill 2621 µs; back on CONTROLLER the DAC stopped. The board is left on CONTROLLER.
-  Nothing has been heard from a DAC yet: the module is on its way
+- **On the board:** s298 (app `6cc8283c…`, version `s298`), in slot ota_1: main
+  `0172ec2b`, all of #258 (MAIN on an external PCM5102A, its fade-out played to its end
+  before the DAC stops) and the Settings page's figures at 27 pixels a line (#260). Sent
+  from the Web Remote and kept on 2026-12-14: boot 0/0 underruns, longest fill 1936 µs,
+  the FLX4 attached, MAIN OUT on CONTROLLER. No DAC is wired yet
   ([wiring](boards/JC1060_PCM5102A_WIRING.md)).
 - **Before it:**
+  - s297 (`368e8cf7…`), #258 at `ed278c67`, before its last commit, in ota_0. Checked
+    through the Web Remote on 2026-12-14 with no DAC wired: EXT DAC chosen while deck 2
+    played for 36 s, the I2S sent 48 000 frames a second in step with the fill, no short
+    writes, 0/0 underruns, longest fill 2621 µs; back on CONTROLLER the DAC stopped.
   - s296 (`5da70263…`), the same DAC branch with the I2S write fix, in ota_1. With EXT DAC
     chosen for 8.5 minutes the I2S took exactly the frames the fill gave, none dropped
     after the start.
