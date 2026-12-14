@@ -5,23 +5,45 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s308 (app `6f36d312…`, version `s308`), in slot ota_0: main
-  `a6b8ddda`, built from it. It adds two changes to s306:
-  - **Start levels (#273, review finding V-04):** Master Volume and Headphone Level
-    start at a quarter only for a knob the controller's profile reports. A level with
-    no knob stays full, since the controller's own audio hardware sets it (the S2
-    MK3). Nothing changes on the FLX4.
-  - **Cover IDCT in 32 bits (#274, review finding P-04):** the board's RISC-V has no
-    64-bit multiply. A prototype (s307) decoded each 240 by 240 cover again in four
-    variants: about 280 ms with the 64-bit IDCT, 140 ms with a 32-bit one, 80 ms
-    without one, 20 ms for the entropy decoding alone. On s308 a cover's first decode
-    took 196–292 ms (6 covers, mean about 251 ms), against 329–466 ms (mean about
-    386 ms) on s304 to s306, with other tracks.
+- **On the board:** s310 (app `e6820ec1…`, version `s310`), in slot ota_0: built from
+  `5f8999ec`, the same tree as main `d4c6b8c0`. It adds the last fixes from the outside
+  review of 2026-12-14 to s308:
+  - **Wi-Fi password and OTA edges (#276, S-04 and S-11):** a new password goes to the
+    access point first. Only once it runs with it does the Settings page show it and NVS
+    keep it. An install refuses an empty read buffer before anything is read, and a failed
+    begin counts as touching the update slot.
+  - **Small fixes (#277, S-05, S-01, P-05, P-06):**
+    - The C HTTP reader takes a Content-Length that is one number. A malformed one is
+      answered 400 at once, one longer than any bundle 413.
+    - AIFC plays `twos`, `in24`, `in32` and 32-bit float `fl32`.
+    - A local upload hashes the bundle once.
+    - The Web Remote reads a deck's colour once, builds the library list in one step and
+      redraws it once typing pauses.
 
-  Sent from the Web Remote and kept on 2026-12-14. Fills 0/0 underruns, the longest
-  3.2 ms.
+  Sent from the Web Remote and kept on 2026-12-14. From the PC: a malformed length got
+  400, a too long one 413, and a 7 MB curl upload 413 before it sent the body. The owner
+  played an `fl32` and a `twos` test track, both exported through rekordbox, and checked
+  the Web Remote's search. Fills 0/0 underruns, the longest 2.6 ms.
 - **Before it:**
-  - s306 (app `0bc66b89…`, version `s306`), in slot ota_1: dirty
+  - s309 (app `99c443ee…`, version `s309`), in slot ota_1: #276 alone, on main
+    `de1c0a53`. The owner set a password from SETUP, joined with it, saw it on Settings,
+    then put the default back: both changes `ESP_OK`. Fills 0/0, the longest 2.1 ms.
+  - s308 (app `6f36d312…`, version `s308`), no longer in a slot: main
+    `a6b8ddda`, built from it. It adds two changes to s306:
+    - **Start levels (#273, review finding V-04):** Master Volume and Headphone Level
+      start at a quarter only for a knob the controller's profile reports. A level with
+      no knob stays full, since the controller's own audio hardware sets it (the S2
+      MK3). Nothing changes on the FLX4.
+    - **Cover IDCT in 32 bits (#274, review finding P-04):** the board's RISC-V has no
+      64-bit multiply. A prototype (s307) decoded each 240 by 240 cover again in four
+      variants: about 280 ms with the 64-bit IDCT, 140 ms with a 32-bit one, 80 ms
+      without one, 20 ms for the entropy decoding alone. On s308 a cover's first decode
+      took 196–292 ms (6 covers, mean about 251 ms), against 329–466 ms (mean about
+      386 ms) on s304 to s306, with other tracks.
+
+    Sent from the Web Remote and kept on 2026-12-14. Fills 0/0 underruns, the longest
+    3.2 ms.
+  - s306 (app `0bc66b89…`, version `s306`), no longer in a slot: dirty
     rectangles side by side drawn as one (#271, built from `93a55c67` = main `8dfc8739`).
     A tap on an empty Hot Cue pad on s304 drew 410 rows in three ranges per line, and each
     range of each line went to the PPA alone, so copying took about 150 ms of a 206 ms
