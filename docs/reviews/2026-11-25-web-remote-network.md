@@ -35,9 +35,11 @@ page. The network's name stays, and joining another network is left for later.
 - **While a deck plays:** the change is refused, because the save writes flash, which
   stalls the audio.
 - **Saving** (`ruzina_wifi_change_password`, `wifi_remote.c`): once no deck plays, the app
-  main task saves the password in NVS, under namespace `ruzina`, key `ap_password`. The
-  running access point then takes it (`esp_wifi_set_config`). Its stations drop and join
-  again with the new password.
+  main task gives the password to the running access point first (`esp_wifi_set_config`).
+  Its stations drop and join again with the new password. Only once the access point takes
+  it does the Settings page show it and NVS keep it, under namespace `ruzina`, key
+  `ap_password`. A refused change leaves all three on the old password. If NVS fails, the
+  deck runs with the new password until it restarts, then with the old one.
 - **At boot:** the password is read from NVS before the screen and USB audio start, else
   the build's default is used.
 - **Why NVS:** the settings store's network record is meant for joining another network,

@@ -139,22 +139,30 @@ static bool password_valid(const char *password)
     return true;
 }
 
-/* The access point's configuration with the password in force. */
-static void ap_config(wifi_config_t *config)
+/* The access point's configuration with `password`, a valid one (`password_valid`). */
+static void ap_config_with(wifi_config_t *config, const char *password)
 {
     memset(config, 0, sizeof *config);
     memcpy(config->ap.ssid, ap_ssid, strlen(ap_ssid));
     config->ap.ssid_len = (uint8_t)strlen(ap_ssid);
-    portENTER_CRITICAL(&ap_lock);
-    const size_t password_len = strlen(ap_password);
-    memcpy(config->ap.password, ap_password, password_len);
-    portEXIT_CRITICAL(&ap_lock);
+    memcpy(config->ap.password, password, strlen(password));
     config->ap.channel = AP_CHANNEL;
     config->ap.max_connection = AP_MAX_CLIENTS;
     /* Always WPA2, never an open network: the default's length is checked when it is built
      * and an owner's password when it is set (`password_valid`). */
     config->ap.authmode = WIFI_AUTH_WPA2_PSK;
     config->ap.pmf_cfg.capable = true;
+}
+
+/* The access point's configuration with the password in force. */
+static void ap_config(wifi_config_t *config)
+{
+    char copy[sizeof ap_password];
+    portENTER_CRITICAL(&ap_lock);
+    memcpy(copy, ap_password, sizeof copy);
+    portEXIT_CRITICAL(&ap_lock);
+    ap_config_with(config, copy);
+    memset(copy, 0, sizeof copy);
 }
 
 /* At boot, with the deck's settings and before the screen and USB audio start: the
@@ -185,17 +193,30 @@ void ruzina_wifi_load_password(void)
     printf("wifi_ap nvs=%s password=%s\n", esp_err_to_name(err), owner ? "OWNER" : "DEFAULT");
 }
 
-/* A new password for the deck's network, or NULL for the default: kept in NVS, then the
- * running access point takes it (its stations drop and join again). On the app main task:
- * NVS writes flash, which wants an internal-RAM stack, and the caller has checked that no
- * deck plays. 0 when done, -1 for a password WPA2 cannot take, -2 when NVS failed, -3 when
- * the access point did not take it. Never logs the password. */
+/* A new password for the deck's network, or NULL for the default. The running access point
+ * takes it first (its stations drop and join again); only then does the Settings page show
+ * it and NVS keep it, so a refused change leaves all three on the old password. On the app
+ * main task: NVS writes flash, which wants an internal-RAM stack, and the caller has
+ * checked that no deck plays. 0 when done, -1 for a password WPA2 cannot take, -3 when the
+ * access point did not take it, -2 when it did but NVS failed: the deck runs with it until
+ * it restarts, then with the one before. Never logs the password. */
 int32_t ruzina_wifi_change_password(const char *password)
 {
     if (password && !password_valid(password)) return -1;
     if (!atomic_load(&ap_ready)) return -3;
+    const char *wanted = password ? password : default_password;
+    wifi_config_t config;
+    ap_config_with(&config, wanted);
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_AP, &config);
+    memset(&config, 0, sizeof config);
+    printf("wifi_ap password_change=%s source=%s\n", esp_err_to_name(err), password ? "OWNER" : "DEFAULT");
+    if (err != ESP_OK) return -3;
+    portENTER_CRITICAL(&ap_lock);
+    memset(ap_password, 0, sizeof ap_password);
+    memcpy(ap_password, wanted, strlen(wanted));
+    portEXIT_CRITICAL(&ap_lock);
     nvs_handle_t nvs;
-    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs);
+    err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs);
     if (err == ESP_OK) {
         err = password ? nvs_set_str(nvs, NVS_PASSWORD_KEY, password) : nvs_erase_key(nvs, NVS_PASSWORD_KEY);
         if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
@@ -206,16 +227,7 @@ int32_t ruzina_wifi_change_password(const char *password)
         printf("wifi_ap password_change nvs=%s\n", esp_err_to_name(err));
         return -2;
     }
-    portENTER_CRITICAL(&ap_lock);
-    memset(ap_password, 0, sizeof ap_password);
-    memcpy(ap_password, password ? password : default_password, strlen(password ? password : default_password));
-    portEXIT_CRITICAL(&ap_lock);
-    wifi_config_t config;
-    ap_config(&config);
-    err = esp_wifi_set_config(WIFI_IF_AP, &config);
-    memset(&config, 0, sizeof config);
-    printf("wifi_ap password_change=%s source=%s\n", esp_err_to_name(err), password ? "OWNER" : "DEFAULT");
-    return err == ESP_OK ? 0 : -3;
+    return 0;
 }
 
 static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
