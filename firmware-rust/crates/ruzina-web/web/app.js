@@ -441,6 +441,7 @@ function bindKnob(input, send) {
   const end = () => { start = null; dragging.delete(input); };
   dial.addEventListener('pointerup', end);
   dial.addEventListener('pointercancel', end);
+  dial.addEventListener('lostpointercapture', end);
   dial.addEventListener('dblclick', () => { input.value = input.defaultValue; paint(); send(); });
   input.addEventListener('input', paint);
 }
@@ -675,7 +676,11 @@ function bindControls() {
     const action = slider.dataset.continuous;
     const send = () => sendContinuous(`${action}${deck || ''}`, deck, action, slider.value);
     slider.addEventListener('pointerdown', () => dragging.add(slider));
-    slider.addEventListener('pointerup', () => dragging.delete(slider));
+    // A touch the browser takes over (a scroll, a lost capture) ends the drag too, or the
+    // slider would ignore the deck's value for good.
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      slider.addEventListener(end, () => dragging.delete(slider));
+    }
     slider.addEventListener('change', () => dragging.delete(slider));
     slider.addEventListener('input', send);
     slider.addEventListener('dblclick', () => { slider.value = slider.defaultValue; send(); });

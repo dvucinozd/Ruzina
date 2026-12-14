@@ -266,7 +266,8 @@ static void on_event(const usb_host_client_event_msg_t *msg, void *arg)
             return;
         }
 #endif
-        gone = true;
+        /* Only the controller's own: any other device was closed after its report. */
+        if (msg->dev_gone.dev_hdl == device) gone = true;
     }
 }
 
@@ -287,7 +288,9 @@ static void report(uint8_t address)
     const usb_device_desc_t *dev;
     const usb_config_desc_t *config;
     usb_device_info_t info;
-    esp_err_t err = usb_host_device_open(client, address, &device);
+    usb_device_handle_t opened = NULL;
+    esp_err_t err = usb_host_device_open(client, address, &opened);
+    device = err == ESP_OK ? opened : NULL;
 #if CONFIG_USB_HOST_HUBS_SUPPORTED
     /* A hub belongs to the host library's hub driver: neither the controller nor the stick. */
     if (err == ESP_OK && usb_host_get_device_descriptor(device, &dev) == ESP_OK && dev->bDeviceClass == USB_CLASS_HUB) {
@@ -316,6 +319,10 @@ static void report(uint8_t address)
     if (err == ESP_OK) err = usb_host_get_active_config_descriptor(device, &config);
     if (err != ESP_OK) {
         printf("usb_attach_error address=%u error=%s\n", address, esp_err_to_name(err));
+        fflush(stdout);
+        /* Not kept: a controller that comes later still gets the slot. */
+        if (device) usb_host_device_close(client, device);
+        device = NULL;
         return;
     }
     static const char *const speeds[] = {"LOW", "FULL", "HIGH"};
@@ -350,6 +357,16 @@ static void report(uint8_t address)
     fflush(stdout);
     midi_start(dev, config);
     uac_start(config, info.speed);
+    /* Neither MIDI nor audio (a hub's billboard, a phone, a keyboard): closed, so the
+     * controller that comes next is not taken for a stick. */
+    if (midi_interface == 0xff && !uac_kind) {
+        (void)uac_stop();
+        (void)midi_stop();
+        usb_host_device_close(client, device);
+        device = NULL;
+        printf("usb_attach unused address=%u\n", address);
+        fflush(stdout);
+    }
 }
 
 static void client_task(void *unused)

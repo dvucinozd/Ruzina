@@ -471,36 +471,6 @@ finish:
         if(source==MEDIA_SOURCE) LOAD_NOTE("Stick removed - put it back");
         goto session;
     }
-#elif CONFIG_RUZINA_MEDIA_USB_STICK
-    /* USB 2 has no client to wait for: the next stick there (opening waits for one to
-     * bind, so a stick that stays but cannot be read waits until it is put back). */
-    if(bounce && source!=MEDIA_SOURCE) {
-        printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=WAITING source=%" PRIu32 "\n",
-               esp_err_to_name(err),reads,source);
-        fflush(stdout);
-        goto session;
-    }
-    /* USB 1's session ended: once its client has stopped, wait for a stick put back (it may
-     * already be there) and read it from the start. A stick still there (a read that
-     * failed before its removal was seen, a client that stopped by itself, or a stick this
-     * firmware cannot read) is waited out first: the next one is read afresh. */
-    if(bounce) {
-        while(client_started && !atomic_load_explicit(&stop_requested,memory_order_acquire))
-            ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(100));
-        if(ruzina_msc_present(source,stick)) {
-            printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=AFTER_REMOVAL\n",esp_err_to_name(err),reads);
-            fflush(stdout);
-            LOAD_NOTE("Stick failed - pull it out");
-            atomic_store_explicit(&stick_failed[source],true,memory_order_release);
-            while(ruzina_msc_present(source,stick)) vTaskDelay(pdMS_TO_TICKS(200));
-            atomic_store_explicit(&stick_failed[source],false,memory_order_release);
-        }
-        printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " reinsert=WAITING\n",esp_err_to_name(err),reads);
-        fflush(stdout);
-        LOAD_NOTE("Stick removed - put it back");
-        atomic_store_explicit(&stop_requested,false,memory_order_release);
-        goto session;
-    }
 #endif
     heap_caps_free(bounce);
     printf("rust_sd_owner=QUIESCED error=%s reads=%" PRIu32 " denied_commands=%" PRIu32 " reinsert=APP_RESTART_REQUIRED source=%" PRIu32 "\n",
