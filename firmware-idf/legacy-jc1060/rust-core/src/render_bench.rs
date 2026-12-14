@@ -13,7 +13,8 @@
 //! 4. the PSRAM ring with the reader's three acquire loads a frame;
 //! 5. to 8. the graph's parts alone, for both decks a frame: the resampler, the EQ, the
 //!    channel filter at its center, and MAIN's limiter with the headphones' conversion;
-//! 9. the graph with deck 2 stopped;
+//! 9. the graph with deck 2 stopped, timed once it has gone quiet (after a second and
+//!    a bit), as a set goes on;
 //! 10. the graph without effect storage;
 //! 11. Master Tempo's keylocks alone, one frame a deck for each output frame, at tempos
 //!     1.025 and 0.975;
@@ -23,7 +24,7 @@ use crate::deck_mix::MIX_BLOCK_FRAMES;
 use alloc::vec;
 use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use ruzina_audio_dsp::{DelayMode, DspFrame, EqState, FilterState, PcmFrame, ResamplerState};
-use ruzina_audio_runtime::fx::FX_DECK_STORAGE_SAMPLES;
+use ruzina_audio_runtime::fx::{FX_DECK_STORAGE_SAMPLES, FX_DELAY_FRAMES};
 use ruzina_audio_runtime::render::{
     FixedRateRenderGraph, RenderControl, RenderDeckControl, RenderOutputBlock,
 };
@@ -31,6 +32,9 @@ use ruzina_audio_runtime::render::{
 const CASES: u32 = 14;
 const FILLS: u32 = 300;
 const WARMUP: u32 = 20;
+/// Case 9's fills before its warmup: past the render graph's quiet window (the longest
+/// delay line), so the stopped deck has gone quiet.
+const QUIET_FILLS: u32 = (FX_DELAY_FRAMES / 288) as u32 + 2;
 /// Source frames per deck in a PSRAM ring: 2 MiB, larger than every cache.
 const PSRAM_RING: usize = 1 << 19;
 /// History frames per deck, as `deck_play` keeps.
@@ -292,6 +296,12 @@ fn run(case: u32, out: &mut [u32; 3]) -> bool {
         9 => {
             let mut one = plain;
             one.decks[1].playing = false;
+            let mut block = RenderOutputBlock::silence();
+            for _ in 0..QUIET_FILLS * (288 / MIX_BLOCK_FRAMES) as u32 {
+                graph.render_block_frames(one, &mut block, MIX_BLOCK_FRAMES, |deck| {
+                    noise(&mut state, deck)
+                });
+            }
             time(&mut graph, one, out, |deck| noise(&mut state, deck));
         }
         1 => time(&mut graph, control(true), out, |deck| {

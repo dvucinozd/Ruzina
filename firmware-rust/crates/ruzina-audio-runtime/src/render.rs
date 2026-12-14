@@ -1,4 +1,4 @@
-use crate::fx::{DeckFx, DeckFxControl, FxBufferError};
+use crate::fx::{DeckFx, DeckFxControl, FX_DELAY_FRAMES, FxBufferError};
 use crate::source::{CanonicalSource, SourceControl, SourceSample};
 use ruzina_audio_dsp::{DspFrame, EqState, FilterState, PcmFrame, ResamplerState};
 use ruzina_mixer::{HeadphoneGains, LimiterStats, limit_main_sample};
@@ -7,6 +7,13 @@ pub const RENDER_SAMPLE_RATE_HZ: u32 = 48_000;
 pub const RENDER_BLOCK_FRAMES: usize = 128;
 /// Frames a render stage runs over at a time; see `render_with`.
 const STAGE_CHUNK_FRAMES: usize = 16;
+/// A deck with effect storage whose frames after its effects have stayed under half a
+/// 16-bit step, with no input and no effect on, this long, has gone quiet: its silent
+/// frames skip the EQ, the filter and the effects until a frame or an effect comes.
+/// Longer than the longest delay line, so an echo's next repeat is always heard out.
+const QUIET_FRAMES: u32 = (FX_DELAY_FRAMES + STAGE_CHUNK_FRAMES) as u32;
+/// Half a 16-bit step, in the samples' scale.
+const QUIET_LEVEL: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RenderDeckControl {
@@ -157,6 +164,9 @@ struct RenderDeckState {
     source_starved: bool,
     eq: EqState,
     filter: FilterState,
+    /// Frames since the deck's output after its effects last rose over
+    /// [`QUIET_LEVEL`], it last had input or an effect was on (up to [`QUIET_FRAMES`]).
+    quiet_frames: u32,
 }
 
 impl RenderDeckState {
@@ -167,6 +177,7 @@ impl RenderDeckState {
             source_starved: false,
             eq: EqState::new(RENDER_SAMPLE_RATE_HZ),
             filter: FilterState::new(RENDER_SAMPLE_RATE_HZ),
+            quiet_frames: 0,
         }
     }
 
@@ -176,7 +187,16 @@ impl RenderDeckState {
         self.source_starved = false;
         self.eq.reset_filters();
         self.filter.reset();
+        self.quiet_frames = 0;
     }
+}
+
+/// Whether one of the deck's effects is on: Beat FX on its channel, or a Pad FX held.
+fn effect_on(control: &DeckFxControl) -> bool {
+    let beat = &control.beat;
+    control.pad.active
+        || (control.beat_selected
+            && (beat.filter.enabled || beat.time.enabled || beat.flanger.enabled))
 }
 
 pub struct FixedRateRenderGraph<'a> {
@@ -392,11 +412,15 @@ impl<'a> FixedRateRenderGraph<'a> {
                 let deck_control = control.decks[deck];
                 let state = &mut self.decks[deck];
                 let mut chunk = [DspFrame::default(); STAGE_CHUNK_FRAMES];
-                // A frame with no input skips the deck's processing unless effects run,
-                // which keep ringing through silence.
-                let mut live = [false; STAGE_CHUNK_FRAMES];
+                // A frame with no input skips the deck's processing unless effects ring
+                // on through the silence. With effects, a chunk is all live or all
+                // skipped: live while an effect is on, while any frame of it has input,
+                // and until the deck has gone quiet ([`QUIET_FRAMES`]). A stopped deck
+                // then costs the fill nothing.
+                let fx_on = has_fx && effect_on(&deck_control.fx);
+                let mut input = [false; STAGE_CHUNK_FRAMES];
 
-                for (frame, live) in chunk[..len].iter_mut().zip(&mut live[..len]) {
+                for (frame, input) in chunk[..len].iter_mut().zip(&mut input[..len]) {
                     let sample = source(deck, deck_control, state);
                     report.source_frames_consumed[deck] =
                         report.source_frames_consumed[deck].saturating_add(sample.advanced);
@@ -408,10 +432,16 @@ impl<'a> FixedRateRenderGraph<'a> {
                         || sample.starved
                         || sample.deferred
                         || sample.silent);
-                    *live = has_input || has_fx;
+                    *input = has_input;
                     if has_input {
                         *frame = DspFrame::from(sample.frame);
                     }
+                }
+                let ringing = has_fx
+                    && (fx_on || state.quiet_frames < QUIET_FRAMES || input[..len].contains(&true));
+                let mut live = [false; STAGE_CHUNK_FRAMES];
+                for (live, input) in live[..len].iter_mut().zip(&input[..len]) {
+                    *live = *input || ringing;
                 }
 
                 let mut eq = state.eq;
@@ -428,12 +458,34 @@ impl<'a> FixedRateRenderGraph<'a> {
                 }
                 state.filter = filter;
 
-                if let Some(fx) = &mut self.fx {
-                    // With effects every frame is live.
+                if let Some(fx) = &mut self.fx
+                    && ringing
+                {
                     let fx = &mut fx[deck];
                     for frame in &mut chunk[..len] {
                         *frame = fx.process(*frame);
                     }
+                    state.quiet_frames = if fx_on {
+                        0
+                    } else {
+                        // The quiet frames at the chunk's end: none after an input
+                        // frame or a loud one.
+                        let quiet = chunk[..len]
+                            .iter()
+                            .zip(&input[..len])
+                            .rev()
+                            .take_while(|(frame, input)| {
+                                !**input
+                                    && frame.left.abs() < QUIET_LEVEL
+                                    && frame.right.abs() < QUIET_LEVEL
+                            })
+                            .count() as u32;
+                        if quiet == len as u32 {
+                            state.quiet_frames.saturating_add(quiet).min(QUIET_FRAMES)
+                        } else {
+                            quiet
+                        }
+                    };
                 }
 
                 let mut peak = report.channel_peak[deck];
@@ -1102,5 +1154,75 @@ mod tests {
         let second = render_once();
         assert_eq!(first, second);
         assert_ne!(first.digest(), ReferenceSink::new().digest());
+    }
+
+    #[test]
+    fn a_stopped_deck_goes_quiet_then_costs_nothing_until_it_plays() {
+        extern crate std;
+        let mut storage = std::vec![0.0f32; 2 * crate::fx::FX_DECK_STORAGE_SAMPLES];
+        let (a, b) = storage.split_at_mut(crate::fx::FX_DECK_STORAGE_SAMPLES);
+        let mut graph = FixedRateRenderGraph::with_fx([a, b]).unwrap();
+        let mut output = RenderOutputBlock::default();
+        // Bound to a track, so its effects pass it.
+        let mut deck = RenderDeckControl {
+            source_epoch: 1,
+            stream_generation: 1,
+            ..active_deck()
+        };
+        let mut sample = 0i16;
+        let mut render = |graph: &mut FixedRateRenderGraph<'_>, deck: RenderDeckControl| {
+            let control = RenderControl {
+                decks: [deck, RenderDeckControl::idle()],
+                master_gain: 1.0,
+                ..RenderControl::idle()
+            };
+            graph.render_block(control, &mut output, |_| {
+                sample = sample.wrapping_add(1231);
+                Some(PcmFrame {
+                    left: sample,
+                    right: sample,
+                })
+            });
+            output.main
+        };
+        for _ in 0..8 {
+            render(&mut graph, deck);
+        }
+        assert!(
+            render(&mut graph, deck)
+                .iter()
+                .any(|f| *f != PcmFrame::default())
+        );
+        assert_eq!(graph.decks[0].quiet_frames, 0);
+        // Stopped: its EQ and filter ring down, then it has gone quiet.
+        deck.playing = false;
+        let blocks = QUIET_FRAMES as usize / RENDER_BLOCK_FRAMES + 2;
+        for _ in 0..blocks {
+            render(&mut graph, deck);
+        }
+        assert_eq!(graph.decks[0].quiet_frames, QUIET_FRAMES);
+        assert!(
+            render(&mut graph, deck)
+                .iter()
+                .all(|f| *f == PcmFrame::default())
+        );
+        // An effect turned on keeps it live, even with no input.
+        deck.fx.beat_selected = true;
+        deck.fx.beat.flanger.enabled = true;
+        render(&mut graph, deck);
+        assert_eq!(graph.decks[0].quiet_frames, 0);
+        deck.fx.beat.flanger.enabled = false;
+        for _ in 0..blocks {
+            render(&mut graph, deck);
+        }
+        assert_eq!(graph.decks[0].quiet_frames, QUIET_FRAMES);
+        // Playing again: live at its first frame.
+        deck.playing = true;
+        assert!(
+            render(&mut graph, deck)
+                .iter()
+                .any(|f| *f != PcmFrame::default())
+        );
+        assert_eq!(graph.decks[0].quiet_frames, 0);
     }
 }
