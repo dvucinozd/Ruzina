@@ -169,4 +169,13 @@ opt-level = 3
 [profile.release.package.ruzina-screen-lines]
 opt-level = 3
 
+# Slint's own code at speed too: the scene's preparation, text layout and the line
+# renderer's non-generic parts. On the board (s305 against s304) a Library page turn
+# drew in 39 ms instead of 47 ms, and the image came out 32 KB smaller.
+[profile.release.package.i-slint-core]
+opt-level = 3
+
+[profile.release.package.i-slint-renderer-software]
+opt-level = 3
+
 [workspace]
