@@ -87,17 +87,30 @@ fn time(
     graph: &mut FixedRateRenderGraph<'_>,
     control: RenderControl,
     out: &mut [u32; 3],
+    source: impl FnMut(usize) -> Option<PcmFrame>,
+) {
+    time_after(graph, control, out, 0, source);
+}
+
+/// [`time`], after `before` more fills of warmup. One loop for both, so the render
+/// graph is built once per source rather than twice.
+fn time_after(
+    graph: &mut FixedRateRenderGraph<'_>,
+    control: RenderControl,
+    out: &mut [u32; 3],
+    before: u32,
     mut source: impl FnMut(usize) -> Option<PcmFrame>,
 ) {
     let mut block = RenderOutputBlock::silence();
     let (mut total, mut shortest, mut longest) = (0i64, i64::MAX, 0i64);
-    for fill in 0..WARMUP + FILLS {
+    let warmup = before + WARMUP;
+    for fill in 0..warmup + FILLS {
         let start = now();
         for _ in 0..288 / MIX_BLOCK_FRAMES {
             graph.render_block_frames(control, &mut block, MIX_BLOCK_FRAMES, &mut source);
         }
         let took = now() - start;
-        if fill >= WARMUP {
+        if fill >= warmup {
             total += took;
             shortest = shortest.min(took);
             longest = longest.max(took);
@@ -296,13 +309,9 @@ fn run(case: u32, out: &mut [u32; 3]) -> bool {
         9 => {
             let mut one = plain;
             one.decks[1].playing = false;
-            let mut block = RenderOutputBlock::silence();
-            for _ in 0..QUIET_FILLS * (288 / MIX_BLOCK_FRAMES) as u32 {
-                graph.render_block_frames(one, &mut block, MIX_BLOCK_FRAMES, |deck| {
-                    noise(&mut state, deck)
-                });
-            }
-            time(&mut graph, one, out, |deck| noise(&mut state, deck));
+            time_after(&mut graph, one, out, QUIET_FILLS, |deck| {
+                noise(&mut state, deck)
+            });
         }
         1 => time(&mut graph, control(true), out, |deck| {
             noise(&mut state, deck)
