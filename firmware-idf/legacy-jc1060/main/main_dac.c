@@ -40,11 +40,6 @@
  * brings 6 ms at a time, and the task starts moving frames once one fill's worth waits. */
 #define MAIN_DAC_RING 1024u
 #define MAIN_DAC_PRIME 288u
-/* The audio PLL, set to an exact multiple of the bit clock. XTAL through the fractional
- * divider (IDF's default here) came out about 200 ppm slow on the board (s296): the ring
- * filled by 10 frames a second. */
-#define MAIN_DAC_CLOCK(rate) \
-    { .sample_rate_hz = (rate), .clk_src = I2S_CLK_SRC_APLL, .mclk_multiple = I2S_MCLK_MULTIPLE_256 }
 
 static i2s_chan_handle_t main_dac;
 static uint32_t main_dac_rate;
@@ -98,7 +93,7 @@ static esp_err_t main_dac_start(uint32_t rate)
         main_dac_running = false;
     }
     if (err == ESP_OK && rate != main_dac_rate) {
-        const i2s_std_clk_config_t clock = MAIN_DAC_CLOCK(rate);
+        const i2s_std_clk_config_t clock = I2S_STD_CLK_DEFAULT_CONFIG(rate);
         err = i2s_channel_reconfig_std_clock(main_dac, &clock);
         if (err == ESP_OK) main_dac_rate = rate;
     }
@@ -196,7 +191,7 @@ esp_err_t ruzina_main_dac_init(void)
     chan.auto_clear_after_cb = true;
     if (err == ESP_OK) err = i2s_new_channel(&chan, &main_dac, NULL);
     const i2s_std_config_t std = {
-        .clk_cfg = MAIN_DAC_CLOCK(48000),
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(48000),
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg = {
             .mclk = I2S_GPIO_UNUSED,
