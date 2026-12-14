@@ -678,6 +678,58 @@ fn every_transfer_interruption_keeps_the_running_image() {
 }
 
 #[test]
+fn an_empty_buffer_is_refused_before_anything_is_read_or_stopped() {
+    let mut device = Device::new();
+    let mut audio = Audio::default();
+    let mut source = Source::new(NEWER);
+    let failure = install(
+        &mut source,
+        &mut device,
+        &mut audio,
+        &local(NEWER.len()),
+        &mut [],
+    )
+    .unwrap_err();
+    assert_eq!(
+        failure,
+        Failure {
+            stage: Stage::Buffer,
+            fault: Fault::NoBuffer,
+        }
+    );
+    assert!(!failure.stage.touched_flash());
+    assert_eq!(source.at, 0, "nothing read");
+    assert_eq!(device.flash_ops, 0);
+    assert_eq!(audio.stops, 0);
+    assert_untouched(&mut device, &audio, "empty buffer");
+}
+
+#[test]
+fn a_failed_begin_counts_as_touching_the_slot() {
+    let mut device = Device::new();
+    device.budget = Some(0);
+    let mut audio = Audio::default();
+    let failure = run(
+        &mut device,
+        &mut audio,
+        &mut Source::new(NEWER),
+        &local(NEWER.len()),
+    )
+    .unwrap_err();
+    assert_eq!(
+        failure,
+        Failure {
+            stage: Stage::BeginFlash,
+            fault: Fault::Flash,
+        }
+    );
+    assert!(failure.stage.touched_flash());
+    assert_eq!(audio.stops, 1, "audio stopped for the slot");
+    assert!(device.open.is_none(), "slot aborted");
+    assert_untouched(&mut device, &audio, "begin failed");
+}
+
+#[test]
 fn every_flash_operation_interruption_keeps_the_running_image() {
     let mut device = Device::new();
     run(

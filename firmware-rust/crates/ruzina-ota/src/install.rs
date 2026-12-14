@@ -83,6 +83,7 @@ pub struct Request<'a> {
 /// Where a transfer failed, for phase diagnostics without URLs or secrets.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Stage {
+    Buffer,
     Length,
     ReadSignedHeader,
     ParseSignedHeader,
@@ -105,6 +106,7 @@ pub enum Stage {
 impl Stage {
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Buffer => "download buffer",
             Self::Length => "bundle length",
             Self::ReadSignedHeader => "read signed header",
             Self::ParseSignedHeader => "parse signed header",
@@ -125,11 +127,14 @@ impl Stage {
         }
     }
 
-    /// Whether the update slot was open (and is now aborted).
+    /// Whether the install reached the update slot: audio was stopped, and
+    /// the slot may have been erased, since a begin that fails can already
+    /// have erased sectors. The slot is aborted.
     pub const fn touched_flash(self) -> bool {
         matches!(
             self,
-            Self::DownloadImage
+            Self::BeginFlash
+                | Self::DownloadImage
                 | Self::WriteFlash
                 | Self::ImageHash
                 | Self::ChannelHash
@@ -142,6 +147,8 @@ impl Stage {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Fault {
+    /// The caller passed an empty read buffer: nothing could be downloaded.
+    NoBuffer,
     /// Bundle length differs from the signed size (or the pull offer).
     Length,
     Manifest(ManifestError),
@@ -166,6 +173,7 @@ pub enum Fault {
 impl Fault {
     pub const fn name(self) -> &'static str {
         match self {
+            Self::NoBuffer => "empty download buffer",
             Self::Length => "size does not match the manifest",
             Self::Manifest(error) => error.name(),
             Self::Stalled => "transfer stalled",
@@ -298,9 +306,9 @@ fn checks_before_flash<S: BundleSource>(
     Ok(manifest)
 }
 
-/// Runs one install. `buf` bounds each read (M2.5 uses 4 KiB). On success
-/// playback stays stopped for the reboot; on any failure after it stopped it
-/// is resumed and an opened slot is aborted.
+/// Runs one install. `buf` bounds each read (M2.5 uses 4 KiB) and must not be
+/// empty. On success playback stays stopped for the reboot; on any failure
+/// after it stopped it is resumed and the slot is aborted.
 pub fn install<S, F, P>(
     source: &mut S,
     flash: &mut F,
@@ -314,6 +322,11 @@ where
     P: Playback,
 {
     let fail = |stage, fault| Failure { stage, fault };
+    // Checked first: an empty buffer would read nothing and look truncated
+    // only once the slot was being written.
+    if buf.is_empty() {
+        return Err(fail(Stage::Buffer, Fault::NoBuffer));
+    }
     let mut reader = Reader { source, idle: 0 };
     let mut header = [0; HEADER_SIZE];
     let mut image_head = [0; IMAGE_HEADER_SIZE];
@@ -330,6 +343,7 @@ where
         return Err(fail(Stage::StopAudio, Fault::Playback));
     }
     if flash.begin(manifest.image_size).is_err() {
+        flash.abort();
         playback.resume();
         return Err(fail(Stage::BeginFlash, Fault::Flash));
     }
