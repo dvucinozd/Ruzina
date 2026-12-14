@@ -198,9 +198,10 @@ int main(void)
     assert(client_step(&stalled_upload, false, false, 1001 + STREAM_TIMEOUT_US, answer) == CLIENT_DROPPED);
     assert(cancels == 1 && socks[1].closed);
 
-    /* A body over WEB_STREAM_MAX is not taken. */
+    /* A body over WEB_STREAM_MAX is not taken: it is answered 413 at once, unread. */
     struct client huge = open_client(1, "POST /api/ota/p4 HTTP/1.1\r\nContent-Length: 100001\r\n\r\nxx", 4096, 0);
-    assert(client_step(&huge, true, false, 0, answer) == CLIENT_DROPPED && opens == 3);
+    assert(client_step(&huge, true, false, 0, answer) == CLIENT_ANSWERED && opens == 3);
+    assert(finished == 413 && huge.stream_token == 0 && socks[1].got == CONTROL_BYTES && socks[1].closed);
 
     /* Two uploads at once: the second is refused and read to its end, and neither its bytes
      * nor its end, answered or dropped, touch the first, which goes on to its end. */
@@ -230,8 +231,28 @@ int main(void)
     static const char twice[] = "POST / HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n";
     assert(content_length((const uint8_t *)twice, sizeof twice - 1) == SIZE_MAX);
     struct client doubled = open_client(1, twice, 4096, 0);
-    assert(client_step(&doubled, true, false, 0, answer) == CLIENT_DROPPED);
+    assert(client_step(&doubled, true, false, 0, answer) == CLIENT_ANSWERED && finished == 400);
     puts("web_client_test duplicate_length_refused");
+
+    /* The value is one number, spaces only around it; anything else is refused. */
+#define LENGTH(value) content_length((const uint8_t *)("POST / HTTP/1.1\r\nContent-Length:" value "\r\n\r\n"), \
+                                     sizeof("POST / HTTP/1.1\r\nContent-Length:" value "\r\n\r\n") - 1)
+    assert(LENGTH(" \t42 \t") == 42);
+    assert(LENGTH("0") == 0);
+    assert(LENGTH(" 12 34") == SIZE_MAX);
+    assert(LENGTH(" 12a") == SIZE_MAX);
+    assert(LENGTH(" -1") == SIZE_MAX);
+    assert(LENGTH(" ") == SIZE_MAX);
+    assert(LENGTH(" +5") == SIZE_MAX);
+    /* Past the limit by any amount, even by a digit's worth, reads as just past it. */
+    assert(LENGTH(" 100000") == 100000);
+    assert(LENGTH(" 100001") == 100001);
+    assert(LENGTH(" 1000009") == 100001);
+    assert(LENGTH(" 99999999999999999999999999") == 100001);
+#undef LENGTH
+    struct client spaced = open_client(1, "POST /api/control HTTP/1.1\r\nContent-Length: 1 2\r\n\r\nok", 4096, 0);
+    assert(client_step(&spaced, true, false, 0, answer) == CLIENT_ANSWERED && finished == 400);
+    puts("web_client_test malformed_length_refused");
     puts("web_client_test ok");
     return 0;
 }

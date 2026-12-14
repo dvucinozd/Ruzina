@@ -10,13 +10,14 @@ class Element {
   }
   querySelector(s) { if(!this.elements.has(s)) this.elements.set(s,new Element()); return this.elements.get(s); }
   querySelectorAll() { return []; }
-  append(...children) {this.children.push(...children);}
-  replaceChildren() {this.children=[];}
+  append(...children) {for(const c of children) if(c.fragment) this.children.push(...c.children); else this.children.push(c);}
+  replaceChildren(...children) {this.children=[]; this.append(...children);}
   addEventListener(type,cb) {this.listeners[type]=cb;}
   click() {this.listeners.click?.();}
 }
 function harness() {
   const document=new Element(); document.createElement=()=>new Element();
+  document.createDocumentFragment=()=>Object.assign(new Element(),{fragment:true});
   const waves=[1,2].map(deck=>{const wave=document.querySelector(`.wave[data-deck="${deck}"]`); wave.dataset.deck=String(deck); return wave;});
   const sticks=[1,2].map(n=>{const b=document.querySelector(`[data-stick="${n}"]`); b.dataset.stick=String(n); return b;});
   document.querySelectorAll=s=>s==='.wave'?waves:s==='[data-stick]'?sticks:[];
@@ -311,4 +312,19 @@ test('the page sends its clock a second after loading, only when the deck has no
       assert.deepEqual(JSON.parse(sent[0].init.body),{unix:1000});
     }
   }
+});
+test('the search redraws the list once typing pauses, from the latest text',async()=>{
+  const h=harness(); h.reply(h.calls[0],h.status(10)); await h.flush();
+  h.reply(h.calls[1],{generation:10,tracks:[track('Alpha'),track('Beta'),track('Alps')],next:null}); await h.flush();
+  const list=h.document.querySelector('#tracks'); const search=h.document.querySelector('#search');
+  assert.equal(list.children.length,3);
+  const before=h.timers.length;
+  search.value='a'; search.listeners.input(); search.value='alp'; search.listeners.input();
+  assert.equal(list.children.length,3,'nothing redrawn while typing');
+  const redraws=h.timers.slice(before).filter(t=>t.delay===150);
+  assert.equal(redraws.length,1,'one redraw for both keys');
+  redraws[0].fn();
+  assert.deepEqual(list.children.map(row=>row.children[0].children[0].textContent),['Alpha','Alps']);
+  search.value='z'; search.listeners.input();
+  assert.equal(h.timers.slice(before).filter(t=>t.delay===150).length,2,'a later key schedules again');
 });
