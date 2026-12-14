@@ -5,17 +5,32 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s306 (app `0bc66b89…`, version `s306`), in slot ota_1: dirty
-  rectangles side by side drawn as one (#271, built from `93a55c67` = main `8dfc8739`).
-  A tap on an empty Hot Cue pad on s304 drew 410 rows in three ranges per line, and each
-  range of each line went to the PPA alone, so copying took about 150 ms of a 206 ms
-  frame. The vendored Slint renderer now joins rectangles that share rows when that adds
-  at most two screen rows of pixels per row. Sent from the Web Remote and kept on
-  2026-12-14. The owner tapped empty pads on the Hot Cues page with both decks playing:
-  410 ranges instead of 1230, the copy 4.0–4.2 ms, the frame 39–42 ms instead of
-  206–210 ms, 0/0 underruns.
+- **On the board:** s308 (app `6f36d312…`, version `s308`), in slot ota_0: main
+  `a6b8ddda`, built from it. It adds two changes to s306:
+  - **Start levels (#273, review finding V-04):** Master Volume and Headphone Level
+    start at a quarter only for a knob the controller's profile reports. A level with
+    no knob stays full, since the controller's own audio hardware sets it (the S2
+    MK3). Nothing changes on the FLX4.
+  - **Cover IDCT in 32 bits (#274, review finding P-04):** the board's RISC-V has no
+    64-bit multiply. A prototype (s307) decoded each 240 by 240 cover again in four
+    variants: about 280 ms with the 64-bit IDCT, 140 ms with a 32-bit one, 80 ms
+    without one, 20 ms for the entropy decoding alone. On s308 a cover's first decode
+    took 196–292 ms (6 covers, mean about 251 ms), against 329–466 ms (mean about
+    386 ms) on s304 to s306, with other tracks.
+
+  Sent from the Web Remote and kept on 2026-12-14. Fills 0/0 underruns, the longest
+  3.2 ms.
 - **Before it:**
-  - s305 (app `aaf7b746…`, version `s305`), in slot ota_0: Slint's own
+  - s306 (app `0bc66b89…`, version `s306`), in slot ota_1: dirty
+    rectangles side by side drawn as one (#271, built from `93a55c67` = main `8dfc8739`).
+    A tap on an empty Hot Cue pad on s304 drew 410 rows in three ranges per line, and each
+    range of each line went to the PPA alone, so copying took about 150 ms of a 206 ms
+    frame. The vendored Slint renderer now joins rectangles that share rows when that adds
+    at most two screen rows of pixels per row. Sent from the Web Remote and kept on
+    2026-12-14. The owner tapped empty pads on the Hot Cues page with both decks playing:
+    410 ranges instead of 1230, the copy 4.0–4.2 ms, the frame 39–42 ms instead of
+    206–210 ms, 0/0 underruns.
+  - s305 (app `aaf7b746…`, version `s305`), no longer in a slot: Slint's own
     crates, `i-slint-core` and `i-slint-renderer-software`, built at opt-level 3 (#269,
     review finding P-01; built from the same change on main `fd47f423`, main `482028c9`).
     Sent from the Web Remote and kept on 2026-12-14. The owner did the same steps on s304
