@@ -334,6 +334,26 @@ fn each_controller_binds_its_own_profile_and_initial_sysex() {
         take_out(4096);
     }
 
+    // The S2 MK3 reports neither Master Volume nor Headphone Level: its knobs are in its
+    // audio hardware, so both stay full; the FLX4 reports both, which start low again.
+    #[cfg(feature = "deck-mix")]
+    {
+        use ruzina_mixer::MIXER_CONTROL_MAX;
+        let levels = || crate::deck_mix::with(|mix| mix.levels());
+        let quarter = MIXER_CONTROL_MAX / 4;
+        assert_eq!(ruzina_legacy_midi_bind(0x17cc, 0x1710), 1);
+        assert_eq!(levels(), [MIXER_CONTROL_MAX; 2]);
+        assert_eq!(ruzina_legacy_midi_bind(0x2b73, 0x0045), 1);
+        assert_eq!(levels(), [quarter; 2]);
+        // The Inpulse 500 reports Master Volume and mixes its own headphones.
+        assert_eq!(ruzina_legacy_midi_bind(0x06f8, 0xb12b), 1);
+        assert_eq!(levels(), [quarter, MIXER_CONTROL_MAX]);
+        // Without a controller both count as reported again.
+        ruzina_legacy_midi_unbind();
+        assert_eq!(levels(), [quarter; 2]);
+        take_out(4096);
+    }
+
     // A controller without a profile is shown by its VID:PID.
     assert_eq!(ruzina_legacy_midi_bind(0x1234, 0x5678), 0);
     assert_eq!(attached(), Some((0x1234, 0x5678, None)));

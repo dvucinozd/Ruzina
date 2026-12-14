@@ -65,8 +65,15 @@ const NATIVE_HEADPHONES: HeadphoneGains = HeadphoneGains {
 /// Fixed headphone headroom on top of the product mix (-12 dB).
 const HEADPHONE_CEILING: f32 = 0.25;
 
-/// Master Volume and Headphone Level until each knob first moves.
+/// Master Volume and Headphone Level until each knob first moves, for a knob the
+/// controller reports.
 const START_LEVEL: u16 = MIXER_CONTROL_MAX / 4;
+
+/// The levels a controller's knob may stand for, in `Mix::level_knobs` order.
+const LEVELS: [SemanticControl; 2] = [
+    SemanticControl::MasterVolume,
+    SemanticControl::HeadphoneLevel,
+];
 
 pub(crate) struct Mix {
     graph: Option<FixedRateRenderGraph<'static>>,
@@ -113,6 +120,13 @@ pub(crate) struct Mix {
     resampler: Option<(u32, Resampler<4>)>,
     /// The bound controller mixes its own headphones.
     native_headphones: bool,
+    /// Whether the bound controller reports a knob for Master Volume and for Headphone
+    /// Level; both until a controller binds. A level no knob reports is the controller's
+    /// own, in its audio hardware, so it stays full here.
+    level_knobs: [bool; 2],
+    /// The levels set full for a controller without their knob, which start low again
+    /// for one that has it.
+    levels_raised: [bool; 2],
     resample_in: [Frame4; RESAMPLE_FRAMES],
     resample_out: [Frame4; RESAMPLE_FRAMES],
 }
@@ -151,6 +165,8 @@ impl Mix {
             cue_split: false,
             resampler: None,
             native_headphones: false,
+            level_knobs: [true; 2],
+            levels_raised: [false; 2],
             resample_in: [[0; 4]; RESAMPLE_FRAMES],
             resample_out: [[0; 4]; RESAMPLE_FRAMES],
         }
@@ -234,6 +250,12 @@ impl Mix {
         self.native_headphones
     }
 
+    /// Master Volume and Headphone Level as the mixer has them.
+    #[cfg(test)]
+    pub(crate) const fn levels(&self) -> [u16; 2] {
+        [self.mixer.master_volume(), self.mixer.headphone_level()]
+    }
+
     /// The mixer's settings, for the Web Remote's status.
     #[cfg(feature = "web-remote")]
     pub(crate) const fn mixer(&self) -> &MixerState {
@@ -306,19 +328,39 @@ impl Mix {
             return;
         }
         self.started = true;
-        for control in [
-            SemanticControl::MasterVolume,
-            SemanticControl::HeadphoneLevel,
-        ] {
-            self.mixer.handle_control(ControlEvent {
-                deck: None,
-                control,
-                value: ControlValue::Absolute {
-                    value: START_LEVEL,
-                    max: MIXER_CONTROL_MAX,
-                },
-            });
+        for (control, reported) in LEVELS.into_iter().zip(self.level_knobs) {
+            if reported {
+                self.set_level(control, START_LEVEL);
+            }
         }
+    }
+
+    fn set_level(&mut self, control: SemanticControl, value: u16) {
+        self.mixer.handle_control(ControlEvent {
+            deck: None,
+            control,
+            value: ControlValue::Absolute {
+                value,
+                max: MIXER_CONTROL_MAX,
+            },
+        });
+    }
+
+    /// Which of Master Volume and Headphone Level the bound controller reports a knob
+    /// for (both with no controller). A level without one goes full; one set full before
+    /// goes back to `START_LEVEL` once a knob reports it again, until the knob moves.
+    #[cfg(feature = "idf-controller-midi")]
+    pub(crate) fn set_level_knobs(&mut self, reported: [bool; 2]) {
+        for (index, control) in LEVELS.into_iter().enumerate() {
+            if !reported[index] {
+                self.set_level(control, MIXER_CONTROL_MAX);
+                self.levels_raised[index] = true;
+            } else if self.levels_raised[index] {
+                self.set_level(control, START_LEVEL);
+                self.levels_raised[index] = false;
+            }
+        }
+        self.level_knobs = reported;
     }
 
     /// One controller event into the mixer, and into the deck engine with
