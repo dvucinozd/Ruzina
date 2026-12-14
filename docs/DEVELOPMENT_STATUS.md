@@ -1,18 +1,35 @@
 # Current development status
 
-Updated 2026-12-13. This page is the one place that names the board's images; the other
+Updated 2026-12-14. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s293 (app `e42b2c34…`, version `s293`), in slot ota_0: main
-  `01accdaa`, the fixes from the outside review of `0d5e940` (R1–R8, committed straight on
-  main) on top of s292's. Sent from the Web Remote and kept. Checked through the Web
-  Remote and by the owner at the board on 2026-12-13: loads, covers, both sticks pulled
-  out and put back while a deck played, a Hot Cue saved and back after a reload, stale
-  web Hot Cues refused; "sve radi", 0/0 underruns, longest fill 2934 µs
-  ([media turns](reviews/2026-12-12-media-turns.md#on-the-board-s293-2026-12-13)).
+- **On the board:** s297 (app `368e8cf7…`, version `s297`), in slot ota_0: MAIN on an
+  external PCM5102A over I2S, chosen on the Settings page (#258) at `ed278c67`, before
+  that PR's last commit. Main `0ef1dad4` adds to it the fade-out played to its end before
+  the DAC stops, and builds the DAC only with the deck screen; with no DAC wired the two
+  behave the same. Sent from the Web Remote and kept. Checked through the Web Remote on
+  2026-12-14 with no DAC wired: EXT DAC chosen while deck 2 played for 36 s, the I2S sent
+  48 000 frames a second in step with the fill, no short writes, 0/0 underruns, longest
+  fill 2621 µs; back on CONTROLLER the DAC stopped. The board is left on CONTROLLER.
+  Nothing has been heard from a DAC yet: the module is on its way
+  ([wiring](boards/JC1060_PCM5102A_WIRING.md)).
 - **Before it:**
+  - s296 (`5da70263…`), the same DAC branch with the I2S write fix, in ota_1. With EXT DAC
+    chosen for 8.5 minutes the I2S took exactly the frames the fill gave, none dropped
+    after the start.
+  - s295 (`5eb44fb6…`), the first DAC build: its I2S write did not wait for the DMA and
+    lost frames. Replaced by s296.
+  - s294 (`13299ee9…`), the hub port recycle fix (#257, main `0973b07b`), in ota_1. The
+    owner pulled a bad stick out and put it back six times while deck 2 played: no
+    crash, 0/0 underruns, longest fill 2957 µs.
+  - s293 (`e42b2c34…`), main `01accdaa`, the fixes from the outside review of `0d5e940`
+    (R1–R8, committed straight on main) on top of s292's, in ota_0. Checked through the
+    Web Remote and by the owner at the board on 2026-12-13: loads, covers, both sticks
+    pulled out and put back while a deck played, a Hot Cue saved and back after a reload,
+    stale web Hot Cues refused; "sve radi", 0/0 underruns, longest fill 2934 µs
+    ([media turns](reviews/2026-12-12-media-turns.md#on-the-board-s293-2026-12-13)).
   - s292 (`0efeee73…`), main `b95a2db`, the fixes from the whole-main review of `dbcd56f`
     (#240–#245), in ota_1. The owner played it: "sve radi". From s292 on, the Web Remote
     installs only a newer build unless the owner confirms an older one (#245).
