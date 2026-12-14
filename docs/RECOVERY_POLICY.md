@@ -1,5 +1,9 @@
 # Accepted-image recovery policy
 
+Historical: this concerns returns to s07, which the board left in November 2026. Since
+s210 every image has two app slots with rollback, and images come through the Web Remote;
+see [JC1060 recovery](boards/JC1060_LEGACY_RECOVERY.md#since-s210-two-app-slots).
+
 Owner decision, 2026-11-03: "nećemo više provjeravati povrat s07 jer nema smisla".
 
 For future returns to the same already accepted s07 image, do not request

@@ -27,7 +27,7 @@ Read the **[online user manual](https://docs.ruzina.top/)** for setup, controls 
 firmware updates.
 
 - No PC is needed during a performance.
-- MP3, FLAC, WAV and AIFF play, up to 96 kHz.
+- MP3, FLAC, WAV and AIFF/AIFC play, up to 96 kHz.
 - Each deck has 3-band waveforms, tempo, SYNC, Master Tempo, Hot Cues A–H, memory
   cues, loops, Beat Jump, Quantize, scratch and Censor.
 - Beat FX and Pad FX, and a soft takeover when a fader moved on the Web Remote is
@@ -113,7 +113,7 @@ service console is already on UART0 ([service link](docs/boards/JC1060_UART0_SER
   </tr>
   <tr>
     <td><img src="docs/manual/screen-beat-fx.webp" alt="The Beat FX page: Filter, Echo, Flanger and Delay, beat values, the channel and DEPTH"></td>
-    <td><img src="docs/manual/screen-settings.webp" alt="The Settings page: network, LOAD LOCK, jog mode, brightness, MAIN TRIM, headphones, screensaver and firmware"></td>
+    <td><img src="docs/manual/screen-settings.webp" alt="The Settings page: both sticks, both decks' buffers, LOAD LOCK, jog mode, brightness, MAIN TRIM, headphones, MAIN OUT, screensaver, the Wi-Fi password and firmware"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Beat FX</b>: Filter, Echo, Flanger, Delay</sub></td>
@@ -129,7 +129,8 @@ service console is already on UART0 ([service link](docs/boards/JC1060_UART0_SER
 - **Hot Cues** sets, recalls and deletes Hot Cues A–H, and edits each track's memory
   cues. Ruzina keeps its own cues in a flash journal.
 - **Settings** has LOAD LOCK, VINYL or CDJ per deck, brightness, MAIN trim, headphones
-  STEREO or SPLIT, and the screensaver's wait.
+  STEREO or SPLIT, MAIN OUT (the controller or an external DAC) and the screensaver's
+  wait.
 - The DDJ-FLX4 controls transport, jogs, tempo, the mixer and EQ, the pads, loops, Beat
   Jump, SYNC, Censor (SHIFT + PLAY) and the effects, with its LEDs.
 
@@ -166,16 +167,6 @@ straight away; for an older one the page asks first
   <img src="docs/manual/screen-screensaver.webp" width="49%" alt="The screensaver: the RUZINA wordmark on black with a saying below it">
 </p>
 
-## Screen palette
-
-Every colour of the deck screen, by its role, as `overview.slint` and `slint_ui.rs` have it
-on main. The [per-element palette](docs/palette/ruzina-screen-palette.png) from the GUI
-pass (2026-11-26) also gives each colour as the RGB565 panel shows it.
-
-<p align="center">
-  <img src="docs/palette/ruzina-gui-palette.png" width="720" alt="The Ruzina screen palette: base, decks and transport, Hot Cues A–H, waveform and lanes, phase strip, meters, Beat FX and Library key colours, each with its hex code and role">
-</p>
-
 ## Current state
 
 The owner's JC1060 runs the ESP-IDF path. Which image it keeps, and the last one measured,
@@ -187,11 +178,12 @@ counters only; the owner's listening checks are separate, shorter runs.
 **Open:**
 - USB audio fills sometimes go over the 3 ms target, with no underruns; each figure,
   with its image and workload, is on the [status page](docs/DEVELOPMENT_STATUS.md#open).
-- Slint's scene preparation is still 16 to 26 ms of a big frame.
+- A whole page still takes about 40 ms to draw (a Library page turn 39.4 ms on s305).
 - USB audio stops while a firmware update is written (both decks are stopped).
 - The FLX4 drops and enumerates again once at every boot.
-- An external DAC for MAIN (PCM5102A) and the headphones (TLV320DAC3100) is planned, not
-  wired ([plan](docs/boards/JC1060_EXTERNAL_AUDIO_PLAN.md)).
+- MAIN on an external PCM5102A (Settings, MAIN OUT) is written but not yet wired or heard
+  ([wiring](docs/boards/JC1060_PCM5102A_WIRING.md)); a headphone DAC (TLV320DAC3100) is
+  planned ([plan](docs/boards/JC1060_EXTERNAL_AUDIO_PLAN.md)).
 
 **Evidence layers:** each claim names its layer.
 - **Physical:** this JC1060 on the ESP-IDF path.
