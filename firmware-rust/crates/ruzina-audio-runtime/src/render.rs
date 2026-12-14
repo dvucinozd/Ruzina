@@ -189,6 +189,30 @@ impl RenderDeckState {
         self.filter.reset();
         self.quiet_frames = 0;
     }
+
+    /// Counts the quiet frames a chunk after its effects ends with. Not inlined: the
+    /// render loop is built once per source, and this is only run once a chunk.
+    #[inline(never)]
+    fn note_quiet(&mut self, chunk: &[DspFrame], input: &[bool], fx_on: bool) {
+        self.quiet_frames = if fx_on {
+            0
+        } else {
+            // None after an input frame or a loud one.
+            let quiet = chunk
+                .iter()
+                .zip(input)
+                .rev()
+                .take_while(|(frame, input)| {
+                    !**input && frame.left.abs() < QUIET_LEVEL && frame.right.abs() < QUIET_LEVEL
+                })
+                .count() as u32;
+            if quiet as usize == chunk.len() {
+                self.quiet_frames.saturating_add(quiet).min(QUIET_FRAMES)
+            } else {
+                quiet
+            }
+        };
+    }
 }
 
 /// Whether one of the deck's effects is on: Beat FX on its channel, or a Pad FX held.
@@ -465,27 +489,7 @@ impl<'a> FixedRateRenderGraph<'a> {
                     for frame in &mut chunk[..len] {
                         *frame = fx.process(*frame);
                     }
-                    state.quiet_frames = if fx_on {
-                        0
-                    } else {
-                        // The quiet frames at the chunk's end: none after an input
-                        // frame or a loud one.
-                        let quiet = chunk[..len]
-                            .iter()
-                            .zip(&input[..len])
-                            .rev()
-                            .take_while(|(frame, input)| {
-                                !**input
-                                    && frame.left.abs() < QUIET_LEVEL
-                                    && frame.right.abs() < QUIET_LEVEL
-                            })
-                            .count() as u32;
-                        if quiet == len as u32 {
-                            state.quiet_frames.saturating_add(quiet).min(QUIET_FRAMES)
-                        } else {
-                            quiet
-                        }
-                    };
+                    state.note_quiet(&chunk[..len], &input[..len], fx_on);
                 }
 
                 let mut peak = report.channel_peak[deck];
