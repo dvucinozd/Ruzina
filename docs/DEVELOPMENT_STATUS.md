@@ -5,19 +5,29 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s299 (app `7bd34e43…`, version `s299`), in slot ota_0: the fixes
-  from the outside review of 2026-12-14 (#263, built from `f10edcd1`; main `3067ba0b`
-  adds only the load screen's touch, which the deck screen does not use). A device that
-  is neither MIDI nor audio is closed so a later controller still binds; a touch poll
-  with no new scan is no release; the fill's gap check reads its times as a sequence
-  lock; a stored, deleted or reset memory cue redraws the lanes at once; the Web
-  Remote's sliders end a drag the browser cancels. Sent from the Web Remote and kept on
-  2026-12-14: boot 0/0 underruns, longest fill 2316 µs. The owner checked it at the
-  board the same day: memory cue STORE, DELETE and RESET show on the lane at once, a
-  held screen CUE and a long Hot Cue press release only when let go, the FLX4 as
-  before; "sve je ok", 0/0 underruns, longest fill 2859 µs.
+- **On the board:** s302 (app `b3223e30…`, version `s302`), in slot ota_0: the render
+  graph's skip of a stopped deck (#265, review finding P-02, built from `6b01312e`; main
+  `09f268a9` adds only a smaller build of the same code). A deck with effect storage
+  skips its EQ, filter and effects once it has gone quiet: no input, no effect on, and
+  its output after the effects under half a 16-bit step for a second and a bit, longer
+  than the longest echo. Sent from the Web Remote and kept on 2026-12-14. Its profile
+  build s301p (`b68542e6…`, in ota_1) timed a fill with deck 2 stopped at 717 µs, down
+  from 874 µs, and both decks playing at 1010 µs, unchanged. The owner listened on s301p
+  the same day: an echo on a deck stopped with the echo turned off rang out to its end,
+  and the deck started cleanly when played again; "sve je ok", 0/0 underruns.
 - **Before it:**
-  - s298 (`6cc8283c…`), in ota_1: main `0172ec2b`, all of #258 (MAIN on an external
+  - s299 (app `7bd34e43…`, version `s299`), no longer in a slot: the fixes
+    from the outside review of 2026-12-14 (#263, built from `f10edcd1`; main `3067ba0b`
+    adds only the load screen's touch, which the deck screen does not use). A device that
+    is neither MIDI nor audio is closed so a later controller still binds; a touch poll
+    with no new scan is no release; the fill's gap check reads its times as a sequence
+    lock; a stored, deleted or reset memory cue redraws the lanes at once; the Web
+    Remote's sliders end a drag the browser cancels. Sent from the Web Remote and kept on
+    2026-12-14: boot 0/0 underruns, longest fill 2316 µs. The owner checked it at the
+    board the same day: memory cue STORE, DELETE and RESET show on the lane at once, a
+    held screen CUE and a long Hot Cue press release only when let go, the FLX4 as
+    before; "sve je ok", 0/0 underruns, longest fill 2859 µs.
+  - s298 (`6cc8283c…`), no longer in a slot: main `0172ec2b`, all of #258 (MAIN on an external
     PCM5102A, its fade-out played to its end before the DAC stops) and the Settings
     page's figures at 27 pixels a line (#260). Sent
     from the Web Remote and kept on 2026-12-14: boot 0/0 underruns, longest fill 1936 µs,
