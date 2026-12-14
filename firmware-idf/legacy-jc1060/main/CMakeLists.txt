@@ -12,9 +12,14 @@ endif()
 if(CONFIG_RUZINA_UAC_PROFILE)
     list(APPEND probe_sources uac_profile_sched.c uac_profile_irq.c)
 endif()
-# The deck's owners: the screen and touch, the USB host (MIDI, audio and the sticks), the
-# media bridge that feeds the Rust load task and the external MAIN DAC.
-list(APPEND probe_sources display_touch.c rtc.c load_display.c usb_host_enum.c sd_bridge.c main_dac.c)
+# The deck's owners: the screen and touch, the USB host (MIDI, audio and the sticks) and the
+# media bridge that feeds the Rust load task.
+list(APPEND probe_sources display_touch.c rtc.c load_display.c usb_host_enum.c sd_bridge.c)
+# The external MAIN DAC, chosen on the Settings page: only builds with the deck screen. The
+# I2S driver does not fit the 1 MiB factory slot of the profile builds.
+if(CONFIG_RUZINA_SLINT_UI)
+    list(APPEND probe_sources main_dac.c)
+endif()
 set(probe_includes ".")
 idf_component_register(SRCS ${probe_sources} INCLUDE_DIRS ${probe_includes} REQUIRES ${probe_requires})
 

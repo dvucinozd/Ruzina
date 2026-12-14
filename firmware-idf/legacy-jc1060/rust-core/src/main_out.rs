@@ -49,10 +49,6 @@ pub(crate) trait Dac {
 }
 
 /// What MAIN plays on now, for the Settings page and the Web Remote.
-#[cfg_attr(
-    not(any(test, feature = "slint-ui", feature = "web-remote")),
-    allow(dead_code)
-)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MainState {
     Controller,
@@ -64,10 +60,6 @@ pub(crate) enum MainState {
 static STATE: AtomicU32 = AtomicU32::new(0);
 
 /// What MAIN plays on now.
-#[cfg_attr(
-    not(any(test, feature = "slint-ui", feature = "web-remote")),
-    allow(dead_code)
-)]
 pub(crate) fn state() -> MainState {
     match STATE.load(Ordering::Acquire) {
         1 => MainState::ExternalDac,

@@ -11,8 +11,9 @@
  *   a ring here. This file's own task starts and stops the stream and moves the ring's
  *   frames to the I2S DMA, which paces it.
  * - Start: the DMA buffers hold silence, the clock starts, then XSMT goes high; frames
- *   flow once the ring holds MAIN_DAC_PRIME frames, and MAIN fades in. Stop: XSMT low,
- *   then the clock stops.
+ *   flow once the ring holds MAIN_DAC_PRIME frames, and MAIN fades in. Stop (or a new
+ *   rate): what the ring still holds, MAIN's fade-out, plays out through the DMA,
+ *   followed by silence, then XSMT goes low and the clock stops.
  * - The I2S clock and the FLX4's (its rate follows the deck's own USB frames) come from
  *   the same crystal: `main_dac_stats` shows whether they keep step. Frames that find
  *   the ring full are dropped; a ring that runs empty is primed again, while the DMA
@@ -114,6 +115,40 @@ static esp_err_t main_dac_start(uint32_t rate)
     return err;
 }
 
+/* Sends what the ring holds (`main_out.rs` asks for a stop only once its fade-out is
+ * queued, and queues nothing after it), then enough silence to push every buffer of it
+ * out of the DMA: a buffer the driver hands back has been sent. At most 21 ms of ring
+ * and 15 ms of silence. The DAC's task. */
+static void main_dac_drain(int16_t *chunk)
+{
+    if (!main_dac_running) return;
+    for (;;) {
+        const uint32_t tail = main_dac_tail;
+        const uint32_t queued = __atomic_load_n(&main_dac_head, __ATOMIC_ACQUIRE) - tail;
+        if (queued == 0 || queued > MAIN_DAC_RING) break;
+        const uint32_t frames = queued < MAIN_DAC_BUFFER_FRAMES ? queued : MAIN_DAC_BUFFER_FRAMES;
+        for (uint32_t i = 0; i < frames; ++i) {
+            const uint32_t at = (tail + i) % MAIN_DAC_RING;
+            chunk[2 * i] = main_dac_ring[2 * at];
+            chunk[2 * i + 1] = main_dac_ring[2 * at + 1];
+        }
+        size_t bytes = 0;
+        (void)i2s_channel_write(main_dac, chunk, frames * 2u * sizeof(int16_t), &bytes, 50);
+        const uint32_t taken = (uint32_t)(bytes / (2u * sizeof(int16_t)));
+        if (taken == 0) break;
+        __atomic_store_n(&main_dac_tail, tail + taken, __ATOMIC_RELEASE);
+        main_dac_sent += taken;
+    }
+    /* A DMA buffer is 128 frames (IDF rounds 120 up to the cache line): one more than
+     * the DMA holds, and the last of MAIN has left. */
+    memset(chunk, 0, MAIN_DAC_BUFFER_FRAMES * 2u * sizeof(int16_t));
+    for (uint32_t sent = 0; sent < (MAIN_DAC_BUFFERS + 1) * 128u; sent += MAIN_DAC_BUFFER_FRAMES) {
+        size_t bytes = 0;
+        if (i2s_channel_write(main_dac, chunk, MAIN_DAC_BUFFER_FRAMES * 2u * sizeof(int16_t), &bytes, 50) != ESP_OK)
+            break;
+    }
+}
+
 /* The DAC's task. */
 static void main_dac_stop(void)
 {
@@ -134,9 +169,10 @@ static void main_dac_run(void *arg)
         const uint32_t wanted = __atomic_load_n(&main_dac_wanted, __ATOMIC_ACQUIRE);
         if (wanted != serving) {
             int32_t status = 0;
+            main_dac_drain(chunk);
             if (wanted == 0) main_dac_stop();
             else status = main_dac_start(wanted) == ESP_OK ? (int32_t)wanted : -1;
-            /* What the fill queued for the old stream is dropped. */
+            /* Anything the fill queued for the old stream after the drain is dropped. */
             __atomic_store_n(&main_dac_tail, __atomic_load_n(&main_dac_head, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
             primed = false;
             serving = wanted;
