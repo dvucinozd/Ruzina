@@ -489,3 +489,27 @@ fn semantic_product_snapshot_drives_wet_pcm_and_controller_loss_releases_pad() {
     assert_ne!(cleared[0].beat_reset_epoch, released[0].beat_reset_epoch);
     assert!(!cleared[0].beat.time.enabled && !cleared[1].beat.time.enabled);
 }
+
+#[test]
+fn a_stopped_deck_hears_out_an_echo_a_second_long_before_it_goes_quiet() {
+    // The longest echo: its first repeat comes a second after the sound, all of it
+    // silence in between, and is still heard on a stopped deck with the echo off.
+    let [mut a, mut b] = memory();
+    let mut graph = FixedRateRenderGraph::with_fx([&mut a, &mut b]).unwrap();
+    let mut deck = active();
+    delay(&mut deck, DelayMode::Echo, 1000);
+    impulse(&mut graph, config(deck));
+    deck.playing = false;
+    deck.fx.beat.time.enabled = false;
+    let mut loud = Vec::new();
+    for block in 0..(3 * 48_000 / 128) {
+        let output = render(&mut graph, config(deck), [PcmFrame::default(); 2]);
+        if let Some(at) = output.pfl[0].iter().position(|v| v.left != 0) {
+            loud.push((block + 1) * 128 + at);
+        }
+    }
+    assert!(
+        loud.iter().any(|&frame| (47_000..50_000).contains(&frame)),
+        "the repeat a second later is heard: {loud:?}"
+    );
+}
