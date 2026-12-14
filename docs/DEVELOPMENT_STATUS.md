@@ -10,7 +10,12 @@ documents link here.
   before the DAC stops) and the Settings page's figures at 27 pixels a line (#260). Sent
   from the Web Remote and kept on 2026-12-14: boot 0/0 underruns, longest fill 1936 µs,
   the FLX4 attached, MAIN OUT on CONTROLLER. No DAC is wired yet
-  ([wiring](boards/JC1060_PCM5102A_WIRING.md)).
+  ([wiring](boards/JC1060_PCM5102A_WIRING.md)). The owner checked it at the board the
+  same day: the Settings page shows every line with nothing covered, USB 1 with an
+  exFAT stick and no export reads CATALOG ERROR / CHECK EXPORT, and that stick pulled out
+  and put back twice while deck 2 played shows MEDIA REMOVED and comes back with no
+  crash; "sve je ok", 0/0 underruns, longest fill 2906 µs. CHECK VOLUME (a FAT32 stick)
+  was not tried.
 - **Before it:**
   - s297 (`368e8cf7…`), #258 at `ed278c67`, before its last commit, in ota_0. Checked
     through the Web Remote on 2026-12-14 with no DAC wired: EXT DAC chosen while deck 2
