@@ -62,16 +62,17 @@ static uint32_t main_dac_written, main_dac_dropped, main_dac_sent, main_dac_star
 /* Writes the driver cut short, and the last error it gave. */
 static uint32_t main_dac_short_writes;
 static esp_err_t main_dac_last_error = ESP_OK;
-/* DMA buffers the I2S finished (its interrupt), and when: the rate the pins really run at. */
-static volatile uint32_t main_dac_dma_done;
+/* Bytes the I2S DMA finished (its interrupt): the rate the pins really run at. IDF rounds
+ * a buffer up to the cache line, so a buffer holds 128 frames, not 120. */
+static volatile uint32_t main_dac_dma_bytes;
 static volatile uint32_t main_dac_dma_overflows;
 
 /* The I2S interrupt runs from flash (no CONFIG_I2S_ISR_IRAM_SAFE): IRAM is kept for the
  * USB audio fill. */
 static bool main_dac_on_sent(i2s_chan_handle_t chan, i2s_event_data_t *event, void *ctx)
 {
-    (void)chan; (void)event; (void)ctx;
-    main_dac_dma_done++;
+    (void)chan; (void)ctx;
+    main_dac_dma_bytes += (uint32_t)event->size;
     return false;
 }
 
@@ -267,7 +268,7 @@ void ruzina_main_dac_report(void)
            " dropped=%" PRIu32 " starved=%" PRIu32 " queued=%" PRIu32 " dma_frames=%" PRIu32
            " dma_overflows=%" PRIu32 " short_writes=%" PRIu32 " last_error=%s uptime_ms=%" PRIu32 "\n",
            main_dac_running, main_dac_rate, main_dac_starts, main_dac_written, main_dac_sent, main_dac_dropped,
-           main_dac_starved, main_dac_head - main_dac_tail, main_dac_dma_done * (uint32_t)MAIN_DAC_BUFFER_FRAMES,
+           main_dac_starved, main_dac_head - main_dac_tail, main_dac_dma_bytes / (2u * (uint32_t)sizeof(int16_t)),
            main_dac_dma_overflows, main_dac_short_writes, esp_err_to_name(main_dac_last_error),
            (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS));
 }
