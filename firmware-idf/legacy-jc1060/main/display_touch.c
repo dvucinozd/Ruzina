@@ -22,6 +22,7 @@
 #include "freertos/semphr.h"
 #include "sdkconfig.h"
 #include "new_panel_commands.h"
+#include "touch_poll.h"
 
 /* Single display owner. GPIO21/22 remain untouched; no audio/C6 owner. The
  * diagnostic profile adds touch; the load profile shares only the panel. */
@@ -652,11 +653,7 @@ esp_err_t ruzina_touch_start(void)
 #undef TRY
 }
 
-/* One poll: returns the reported point count (0..5) with the first point in
- * raw and panel coordinates, and adds failed transfers to `errors`. With no new
- * scan since the last poll (status bit 7 clear) or a failed read it returns
- * TOUCH_UNCHANGED: the finger is where it was, not lifted. */
-#define TOUCH_UNCHANGED 0xffu
+/* One poll (touch_poll.h). */
 unsigned ruzina_touch_poll(unsigned *raw_x, unsigned *raw_y, unsigned *x, unsigned *y, uint32_t *errors)
 {
     if (!touch) return 0; /* not started, or its start failed */

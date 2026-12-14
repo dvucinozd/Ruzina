@@ -305,8 +305,9 @@ unsafe extern "C" {
     ) -> u32;
 }
 
-/// `ruzina_touch_poll`'s answer when nothing new came: the GT911 scans about every
-/// 10 ms and a frame may poll sooner, so it is no release.
+/// `ruzina_touch_poll`'s answer when nothing new came (`TOUCH_UNCHANGED` in
+/// `main/touch_poll.h`): the GT911 scans about every 10 ms and a frame may poll sooner,
+/// so it is no release.
 const TOUCH_UNCHANGED: u32 = 0xff;
 
 /// Polls without news after which a held touch is let go (about 0.5 s of frames): a
