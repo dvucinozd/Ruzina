@@ -112,8 +112,12 @@ void ruzina_bridge_midi_event(uint32_t deck, uint32_t control, uint32_t kind, in
                               const uint8_t *name, uint32_t name_len)
 {
     midi_events++;
+#if CONFIG_RUZINA_MIDI_EVENT_LOG
     printf("midi_event deck=%" PRIu32 " control=%.*s(%" PRIu32 ") kind=%" PRIu32 " value=%" PRId32 " max=%" PRIu32 "\n",
            deck, (int)name_len, (const char *)name, control, kind, value, max);
+#else
+    (void)deck, (void)control, (void)kind, (void)value, (void)max, (void)name, (void)name_len;
+#endif
 }
 
 static void midi_in_done(usb_transfer_t *transfer)
