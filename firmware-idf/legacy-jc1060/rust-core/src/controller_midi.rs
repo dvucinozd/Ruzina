@@ -96,6 +96,20 @@ fn controller_for(vid: u16, pid: u16) -> Option<(usize, Profile<'static>)> {
         })
 }
 
+/// Whether `profile` has a knob for Master Volume and for Headphone Level (semantic ids
+/// 0x7b and 0x7d).
+#[cfg(all(feature = "idf-controller-midi", feature = "deck-mix"))]
+fn level_knobs(profile: &Profile<'_>) -> [bool; 2] {
+    let maps = |id| {
+        (0..profile.input_count()).any(|index| {
+            profile
+                .input(index)
+                .is_some_and(|entry| entry.semantic_id == id)
+        })
+    };
+    [maps(0x7b), maps(0x7d)]
+}
+
 /// The attached controller's VID:PID (0 when none), and its place in [`CONTROLLERS`] plus 1
 /// (0 when none or unknown), for the screen.
 static ATTACHED: AtomicU32 = AtomicU32::new(0);
@@ -817,11 +831,13 @@ pub extern "C" fn ruzina_legacy_midi_bind(vid: u16, pid: u16) -> i32 {
             }
         }
         // A profile may let the channel filter work without Smart CFX (the DDJ-400), or
-        // mix its own headphones (the Inpulse 500).
+        // mix its own headphones (the Inpulse 500), and may lack a knob for Master Volume
+        // or Headphone Level (the S2 MK3's are in its audio hardware).
         #[cfg(feature = "deck-mix")]
         crate::deck_mix::with(|mix| {
             mix.set_channel_filter_always(state.profile.is_some_and(|p| p.channel_filter_always()));
             mix.set_native_headphones(state.profile.is_some_and(|p| p.native_headphones()));
+            mix.set_level_knobs(state.profile.map_or([true; 2], |p| level_knobs(&p)));
         });
         drain(state);
         i32::from(state.profile.is_some())
@@ -879,6 +895,7 @@ pub extern "C" fn ruzina_legacy_midi_unbind() {
         crate::deck_mix::with(|mix| {
             mix.set_channel_filter_always(false);
             mix.set_native_headphones(false);
+            mix.set_level_knobs([true; 2]);
         });
     });
 }

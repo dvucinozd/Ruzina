@@ -258,8 +258,10 @@ product deck engine, `ruzina-deck`'s `DeckProductState`, is in charge of transpo
   limiter; the PFL and MAIN headphone mix. The FLX4's mixer controls drive
   `ruzina-mixer`'s `MixerState`, as on the native firmware.
 - **Outputs.** MAIN goes to FLX4 channels 1/2 (the MASTER output), and the headphones
-  to 3/4. Master Volume and Headphone Level start at a quarter until each knob moves,
-  and the headphones keep a −12 dB ceiling. HEADPHONES SPLIT on the Settings page (or
+  to 3/4. Master Volume and Headphone Level start at a quarter until each knob moves.
+  A level the controller's profile has no knob for stays full, since the controller's
+  own audio hardware sets it (the S2 MK3's MAIN and headphones). The headphones keep a
+  −12 dB ceiling. HEADPHONES SPLIT on the Settings page (or
   the Web Remote's SETUP) puts the master in mono on the left and the cue in mono on
   the right ([split mono](../../docs/reviews/2026-12-08-cue-split.md)).
 
