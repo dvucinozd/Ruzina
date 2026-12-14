@@ -467,6 +467,9 @@ function renderSettings(data) {
   mark('[data-setting="trim"]', data.trim_db);
   mark('[data-setting="cue"]', data.cue);
   mark('[data-setting="screensaver"]', data.screensaver_min);
+  mark('[data-setting="main"]', data.main);
+  // The PCM5102A chosen but its I2S driver would not start: MAIN is silent.
+  $('#main-dac').textContent = data.main_failed ? 'DAC FAILED' : 'EXT DAC';
   $('#brightness').textContent = `${data.brightness.percent} %`;
   const info = data.info || {};
   $('#info-network').textContent = info.network || '—';

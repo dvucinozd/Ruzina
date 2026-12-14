@@ -77,6 +77,10 @@ mod deck_resources;
 #[cfg(feature = "deck-engine")]
 mod deck_settings;
 
+// The external MAIN DAC is chosen on the Settings page: builds with the deck screen.
+#[cfg(all(feature = "deck-engine", any(test, feature = "slint-ui")))]
+mod main_out;
+
 #[cfg(feature = "deck-engine")]
 mod screen_idle;
 

@@ -552,7 +552,7 @@ component SettingRow inherits Rectangle {
     in property <string> label;
     x: 12px;
     width: 460px;
-    height: 48px;
+    height: 42px;
     background: #000000;
     Text { height: parent.height; x: 8px; width: 140px; text: root.label; color: #a3958e; font-size: 15px; vertical-alignment: center; }
 }
@@ -570,12 +570,17 @@ component SettingsPage inherits Rectangle {
     // The headphones as split mono (master left, cue right) instead of stereo.
     in property <bool> cue-split;
     in property <int> screensaver;
+    // MAIN on the external DAC instead of the controller, and whether its driver failed
+    // (MAIN is silent then).
+    in property <bool> main-dac;
+    in property <bool> main-dac-failed;
     // Whether the deck has its own network, whose password DEFAULT puts back.
     in property <bool> wifi;
     // What changed (0 LOAD LOCK, 1 deck 1's jog, 2 deck 2's jog, 3 the brightness one
     // step, 4 the MAIN trim, 5 the screensaver, 6 the network's password back to the
-    // default, 7 the headphones) and to: 1 for on, CDJ, a step up or SPLIT, else 0; the
-    // trim 0 to 2; the screensaver 0 OFF, then 1 to 3 for 2, 5 and 10 minutes.
+    // default, 7 the headphones, 8 MAIN's output) and to: 1 for on, CDJ, a step up, SPLIT
+    // or the external DAC, else 0; the trim 0 to 2; the screensaver 0 OFF, then 1 to 3 for
+    // 2, 5 and 10 minutes.
     callback change(int, int);
     width: 952px;
     height: 474px;
@@ -588,46 +593,54 @@ component SettingsPage inherits Rectangle {
     SettingRow {
         y: 176px;
         label: "LOAD LOCK";
-        Choice { x: 150px; y: 4px; width: 150px; height: 40px; text: "ON"; selected: root.load-lock; clicked => { root.change(0, 1); } }
-        Choice { x: 306px; y: 4px; width: 150px; height: 40px; text: "OFF"; selected: !root.load-lock; clicked => { root.change(0, 0); } }
+        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "ON"; selected: root.load-lock; clicked => { root.change(0, 1); } }
+        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "OFF"; selected: !root.load-lock; clicked => { root.change(0, 0); } }
     }
     SettingRow {
-        y: 226px;
+        y: 218px;
         label: "JOG DECK 1";
-        Choice { x: 150px; y: 4px; width: 150px; height: 40px; text: "VINYL"; selected: !root.jog-cdj-1; clicked => { root.change(1, 0); } }
-        Choice { x: 306px; y: 4px; width: 150px; height: 40px; text: "CDJ"; selected: root.jog-cdj-1; clicked => { root.change(1, 1); } }
+        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "VINYL"; selected: !root.jog-cdj-1; clicked => { root.change(1, 0); } }
+        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "CDJ"; selected: root.jog-cdj-1; clicked => { root.change(1, 1); } }
     }
     SettingRow {
-        y: 276px;
+        y: 260px;
         label: "JOG DECK 2";
-        Choice { x: 150px; y: 4px; width: 150px; height: 40px; text: "VINYL"; selected: !root.jog-cdj-2; clicked => { root.change(2, 0); } }
-        Choice { x: 306px; y: 4px; width: 150px; height: 40px; text: "CDJ"; selected: root.jog-cdj-2; clicked => { root.change(2, 1); } }
+        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "VINYL"; selected: !root.jog-cdj-2; clicked => { root.change(2, 0); } }
+        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "CDJ"; selected: root.jog-cdj-2; clicked => { root.change(2, 1); } }
     }
     SettingRow {
-        y: 326px;
+        y: 302px;
         label: "BRIGHTNESS";
-        Choice { x: 150px; y: 4px; width: 90px; height: 40px; text: "-"; clicked => { root.change(3, 0); } }
-        Text { x: 240px; width: 126px; height: 48px; text: root.backlight + " %"; color: #f5f0ed; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
-        Choice { x: 366px; y: 4px; width: 90px; height: 40px; text: "+"; clicked => { root.change(3, 1); } }
+        Choice { x: 150px; y: 3px; width: 90px; height: 36px; text: "-"; clicked => { root.change(3, 0); } }
+        Text { x: 240px; width: 126px; height: 42px; text: root.backlight + " %"; color: #f5f0ed; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+        Choice { x: 366px; y: 3px; width: 90px; height: 36px; text: "+"; clicked => { root.change(3, 1); } }
     }
     SettingRow {
-        y: 376px;
+        y: 344px;
         label: "MAIN TRIM";
         for name[i] in ["0 dB", "-3 dB", "-6 dB"]: Choice {
             x: 150px + i * 104px;
-            y: 4px;
+            y: 3px;
             width: 98px;
-            height: 40px;
+            height: 36px;
             text: name;
             selected: i == root.trim;
             clicked => { root.change(4, i); }
         }
     }
     SettingRow {
-        y: 426px;
+        y: 386px;
         label: "HEADPHONES";
-        Choice { x: 150px; y: 4px; width: 150px; height: 40px; text: "STEREO"; selected: !root.cue-split; clicked => { root.change(7, 0); } }
-        Choice { x: 306px; y: 4px; width: 150px; height: 40px; text: "SPLIT"; selected: root.cue-split; clicked => { root.change(7, 1); } }
+        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "STEREO"; selected: !root.cue-split; clicked => { root.change(7, 0); } }
+        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "SPLIT"; selected: root.cue-split; clicked => { root.change(7, 1); } }
+    }
+    // The PCM5102A on JP1 (main_dac.c), chosen by hand: the deck cannot tell whether one
+    // is wired. DAC FAILED: its I2S driver would not start, and MAIN is silent.
+    SettingRow {
+        y: 428px;
+        label: "MAIN OUT";
+        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "CONTROLLER"; selected: !root.main-dac; clicked => { root.change(8, 0); } }
+        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: root.main-dac-failed ? "DAC FAILED" : "EXT DAC"; selected: root.main-dac; clicked => { root.change(8, 1); } }
     }
     // Under the ten lines of the right column.
     SettingRow {
@@ -1272,6 +1285,8 @@ export component Overview inherits Window {
     in property <int> setting-trim;
     in property <bool> setting-cue-split;
     in property <int> setting-screensaver: 1;
+    in property <bool> setting-main-dac;
+    in property <bool> setting-main-dac-failed;
     in property <bool> setting-wifi: false;
     // Over everything: 0 nothing, 1 the boot screen, 2 the screensaver, 3 a firmware
     // update being written (`screen_idle.rs`).
@@ -1449,6 +1464,8 @@ export component Overview inherits Window {
         trim: root.setting-trim;
         cue-split: root.setting-cue-split;
         screensaver: root.setting-screensaver;
+        main-dac: root.setting-main-dac;
+        main-dac-failed: root.setting-main-dac-failed;
         wifi: root.setting-wifi;
         change(kind, value) => { root.setting(kind, value); }
     }

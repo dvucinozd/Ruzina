@@ -656,6 +656,9 @@ pub unsafe extern "C" fn ruzina_legacy_uac_fill(
         let rate = state.selected.map_or(0, |chosen| chosen.rate);
         fill_from(state, out, sizes, |_, main, headphones| {
             crate::deck_mix::with(|mix| mix.fill(main, headphones, rate, [left, right]));
+            // MAIN to the external DAC instead, when the settings choose it.
+            #[cfg(all(feature = "slint-ui", not(test)))]
+            crate::main_out::route_board(main, rate);
             left || right
         })
     })

@@ -334,6 +334,10 @@ pub fn write_settings(
     json.string(if view.cue_split { "split" } else { "stereo" })?;
     json.raw(",\"screensaver_min\":")?;
     json.unsigned(u32::from(view.screensaver_min))?;
+    json.raw(",\"main\":")?;
+    json.string(if view.main_dac { "dac" } else { "controller" })?;
+    json.raw(",\"main_failed\":")?;
+    json.boolean(view.main_dac_failed)?;
     let info = &view.info;
     json.raw(",\"info\":{\"network\":")?;
     json.string(info.network)?;

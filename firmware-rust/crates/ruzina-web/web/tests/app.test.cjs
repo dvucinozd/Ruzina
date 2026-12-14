@@ -184,7 +184,7 @@ test('the same track key on another load fetches its own overview',async()=>{
   assert.equal(h.calls[5].url,'/api/wave?deck=1');
 });
 const deckSettings=()=>({load_lock:false,jog:['vinyl','cdj'],brightness:{percent:25,min:10,max:50,step:5},
-  trim_db:3,screensaver_min:2,info:{network:'Ruzina-AB2D',firmware:'v1',built:'Nov 25 2026 12:00:00',controller:'',sticks:[{tracks:25,media:'ready'},{tracks:0,media:'removed'}],uptime_s:3725,slot:'ota_1'},
+  trim_db:3,screensaver_min:2,main:'controller',main_failed:false,info:{network:'Ruzina-AB2D',firmware:'v1',built:'Nov 25 2026 12:00:00',controller:'',sticks:[{tracks:25,media:'ready'},{tracks:0,media:'removed'}],uptime_s:3725,slot:'ota_1'},
   profiles:[{name:'Pioneer DDJ-FLX4',id:'2B73:0045',tested:true,active:true},{name:'Numark DJ2GO2 Touch',id:'15E4:0050',tested:false,active:false}]});
 test('the setup page shows the deck\'s settings and information',()=>{
   const h=harness(); h.context.testApi.renderSettings(deckSettings());
@@ -193,6 +193,9 @@ test('the setup page shows the deck\'s settings and information',()=>{
   assert.equal(h.document.querySelector('#info-usb-1').textContent,'25 TRACKS');
   assert.equal(h.document.querySelector('#info-usb-2').textContent,'NO STICK');
   assert.equal(h.document.querySelector('#info-uptime').textContent,'1 h 2 min');
+  assert.equal(h.document.querySelector('#main-dac').textContent,'EXT DAC');
+  h.context.testApi.renderSettings({...deckSettings(),main:'dac',main_failed:true});
+  assert.equal(h.document.querySelector('#main-dac').textContent,'DAC FAILED');
 });
 test('each stick reports its own import or read failure',()=>{
   const h=harness();
@@ -213,6 +216,7 @@ test('a setting change names one setting, and the brightness steps within its ra
   api.renderSettings({...deckSettings(),brightness:{percent:50,min:10,max:50,step:5}});
   assert.equal(api.settingParams('brightness','1'),null);
   assert.equal(String(api.settingParams('jog','cdj','2')),'name=jog&value=cdj&deck=2');
+  assert.equal(String(api.settingParams('main','dac')),'name=main&value=dac');
   assert.equal(String(api.settingParams('load_lock','1')),'name=load_lock&value=1');
 });
 test('a new network password is checked, then sent in the body only',async()=>{

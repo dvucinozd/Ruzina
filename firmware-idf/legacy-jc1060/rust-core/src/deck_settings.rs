@@ -1,6 +1,6 @@
 //! The deck's own settings, kept on flash (RP-11): LOAD LOCK, each deck's jog as VINYL
 //! or CDJ, the screen's brightness, the MAIN trim, the headphones as stereo or split mono
-//! and the screensaver's wait.
+//! the screensaver's wait and where MAIN plays (the controller or the external DAC).
 //!
 //! - **Boot:** the record is read before the screen and USB audio start. The sector the
 //!   saves move on to, once theirs is full, is erased then: an erase stalls the USB
@@ -21,7 +21,8 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use ruzina_settings::{
-    BACKLIGHT_MIN_PERCENT, CueMode, JogMode, MasterTrim, ProductSettings, Screensaver, TimeDisplay,
+    BACKLIGHT_MIN_PERCENT, CueMode, JogMode, MainOutput, MasterTrim, ProductSettings, Screensaver,
+    TimeDisplay,
 };
 
 /// The board's out-of-the-box settings: the shared defaults, with the screen as bright
@@ -137,7 +138,7 @@ fn sanitized(mut settings: ProductSettings) -> ProductSettings {
 
 /// Bits 0-6 the brightness; then one bit each for the time display, the cue mode, two
 /// for the trim, then Wi-Fi, DJ Link, LOAD LOCK and each deck's CDJ jog, then two for the
-/// screensaver.
+/// screensaver and one for the external DAC as MAIN.
 const fn pack(settings: &ProductSettings) -> u32 {
     let trim = match settings.master_trim {
         MasterTrim::ZeroDb => 0,
@@ -159,6 +160,7 @@ const fn pack(settings: &ProductSettings) -> u32 {
             Screensaver::Minutes5 => 2,
             Screensaver::Minutes10 => 3,
         }) << 16
+        | (matches!(settings.main_output, MainOutput::ExternalDac) as u32) << 18
 }
 
 fn unpack(packed: u32) -> ProductSettings {
@@ -190,6 +192,11 @@ fn unpack(packed: u32) -> ProductSettings {
             2 => Screensaver::Minutes5,
             3 => Screensaver::Minutes10,
             _ => Screensaver::Minutes2,
+        },
+        main_output: if bit(18) {
+            MainOutput::ExternalDac
+        } else {
+            MainOutput::Controller
         },
     }
 }

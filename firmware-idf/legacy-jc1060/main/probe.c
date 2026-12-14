@@ -245,6 +245,12 @@ void app_main(void)
            (settings >> 8) & 0xf, settings & 0xff, (settings >> 12) & 1, esp_timer_get_time() - settings_start);
     extern void ruzina_display_backlight(uint32_t percent);
     ruzina_display_backlight(settings & 0xff);
+#if CONFIG_RUZINA_SLINT_UI
+    /* The external MAIN DAC muted (XSMT low) and its I2S channel made, before USB audio
+     * can choose it (main_dac.c). */
+    extern esp_err_t ruzina_main_dac_init(void);
+    (void)ruzina_main_dac_init();
+#endif
 #if CONFIG_RUZINA_WIFI_REMOTE
     /* The deck's network's password, from NVS, before USB audio runs (wifi_remote.c). */
     extern void ruzina_wifi_load_password(void);
@@ -295,5 +301,9 @@ void app_main(void)
         /* The deck's settings are saved here, on this internal-RAM stack, card or not. */
         extern void ruzina_legacy_settings_service(void);
         ruzina_legacy_settings_service();
+#if CONFIG_RUZINA_SLINT_UI
+        extern void ruzina_main_dac_report(void);
+        if (heartbeat % 10 == 0) ruzina_main_dac_report();
+#endif
     }
 }

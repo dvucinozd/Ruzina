@@ -5,6 +5,11 @@ PCM5102A instead of a PCM5122, and the MAIN output has no `Auto` choice (the
 owner's decision; see [MAIN DAC choice](#main-dac-choice)).
 Status: **PLANNED / SCHEMATIC_FEASIBILITY_ONLY / NOT_WIRED / NOT_TESTED**.
 
+Update 2026-12-14: the PCM5102A was ordered, and the firmware for MAIN on it is written
+(step 4 below, with the MAIN output setting of step 6): see
+[JC1060_PCM5102A_WIRING.md](JC1060_PCM5102A_WIRING.md) for the wires, the module check
+and how to turn it on. The headphone DAC (steps 5 and 6) is not started.
+
 This is a continuation task, not an instruction to drive pins or replace the
 current firmware. It applies to the observed JC1060P470C_I_W_Y v1.3 unit only.
 The physical PCB marking has not been confirmed against the supplied V1.0

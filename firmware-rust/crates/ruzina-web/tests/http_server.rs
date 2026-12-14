@@ -148,6 +148,8 @@ impl WebBackend for Fake {
             trim_db: 3,
             cue_split: true,
             screensaver_min: 2,
+            main_dac: true,
+            main_dac_failed: false,
             info: SettingsInfo {
                 network: "Ruzina-AB2D",
                 firmware: "v1 \"test\"",
@@ -257,7 +259,7 @@ fn the_setup_page_reads_and_changes_the_decks_settings() {
         body(&read),
         "{\"load_lock\":false,\"jog\":[\"vinyl\",\"cdj\"],\
 \"brightness\":{\"percent\":25,\"min\":10,\"max\":50,\"step\":5},\"trim_db\":3,\
-\"cue\":\"split\",\"screensaver_min\":2,\"info\":{\"network\":\"Ruzina-AB2D\",\"firmware\":\"v1 \\\"test\\\"\",\
+\"cue\":\"split\",\"screensaver_min\":2,\"main\":\"dac\",\"main_failed\":false,\"info\":{\"network\":\"Ruzina-AB2D\",\"firmware\":\"v1 \\\"test\\\"\",\
 \"built\":\"Nov 25 2026 12:00:00\",\"controller\":\"DDJ-FLX4\",\
 \"sticks\":[{\"tracks\":25,\"media\":\"ready\"},{\"tracks\":0,\"media\":\"removed\"}],\
 \"uptime_s\":61,\"slot\":\"ota_1\",\"clock\":null},\"profiles\":[\

@@ -366,6 +366,13 @@ fn edit_setting(settings: &mut ruzina_settings::ProductSettings, change: Setting
                 _ => Screensaver::Minutes2,
             }
         }
+        SettingChange::MainDac(dac) => {
+            settings.main_output = if dac {
+                ruzina_settings::MainOutput::ExternalDac
+            } else {
+                ruzina_settings::MainOutput::Controller
+            }
+        }
     }
 }
 
@@ -435,6 +442,8 @@ impl WebBackend for Backend<'_> {
                 Screensaver::Minutes5 => 5,
                 Screensaver::Minutes10 => 10,
             },
+            main_dac: settings.main_output == ruzina_settings::MainOutput::ExternalDac,
+            main_dac_failed: crate::main_out::state() == crate::main_out::MainState::DacFailed,
             info: SettingsInfo {
                 network: self.state.name.as_str(),
                 firmware,
