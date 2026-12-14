@@ -1,0 +1,3 @@
+# Diagnostic (--midi-event-log): usb_host_enum.c writes a midi_event line for every
+# controller MIDI event. Play images leave it out (main/Kconfig.projbuild).
+CONFIG_RUZINA_MIDI_EVENT_LOG=y

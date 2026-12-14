@@ -8,6 +8,15 @@ config RUZINA_UAC_PROFILE
     select ESP_TIMER_IN_IRAM
     default n
 
+config RUZINA_MIDI_EVENT_LOG
+    bool "Diagnostic: a console line for every controller MIDI event"
+    default n
+    help
+        The line is written on the USB client task before the event reaches the mix.
+        On s303p it cost 165-184 us an event, over 1 ms 52 times in 4 minutes of
+        scratching and up to 33 ms once, so play images leave it out; the event
+        counts in usb_midi_stop stay.
+
 config RUZINA_CONTENTION_BENCH
     bool "Boot bench: the fill timed against the screen's memory work on the other core"
     depends on RUZINA_UAC_PROFILE && RUZINA_SLINT_UI

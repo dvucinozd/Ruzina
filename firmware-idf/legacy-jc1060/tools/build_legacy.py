@@ -83,6 +83,8 @@ def main():
                              "bytes), e.g. the build's name; the Web Remote shows it and a firmware bundle names it")
     parser.add_argument('--usb-debug', action='store_true',
                         help="Diagnostic: the USB host's hub, port and enumeration logs at debug level")
+    parser.add_argument('--midi-event-log', action='store_true',
+                        help='Diagnostic: a console line for every controller MIDI event')
     args = parser.parse_args()
     if args.version and (len(args.version) > 31 or not all(0x21 <= ord(ch) <= 0x7e for ch in args.version)):
         raise ValueError('--version must be 1..31 printable ASCII characters without spaces')
@@ -197,6 +199,8 @@ def main():
         defaults += [APP / 'sdkconfig.contention-bench.defaults']
     if args.usb_debug:
         defaults += [APP / 'sdkconfig.usb-debug.defaults']
+    if args.midi_event_log:
+        defaults += [APP / 'sdkconfig.midi-event-log.defaults']
     os.environ['IDF_PATH'] = str(idf)
     os.environ['ESP_IDF_VERSION'] = '6.1'
     # Offline build: vendored components only; the component manager would
@@ -214,6 +218,8 @@ def main():
     config = (output / 'sdkconfig').read_text()
     if ('CONFIG_RUZINA_UAC_PROFILE=y' in config) != args.uac_profile:
         raise ValueError('UAC profiling configuration mismatch')
+    if ('CONFIG_RUZINA_MIDI_EVENT_LOG=y' in config) != args.midi_event_log:
+        raise ValueError('MIDI event log configuration mismatch')
     if ('CONFIG_RUZINA_PRODUCER_PROFILE=y' in config) != args.producer_profile:
         raise ValueError('Producer profiling configuration mismatch')
     if ('CONFIG_RUZINA_CONTENTION_BENCH=y' in config) != args.contention_bench:
@@ -356,6 +362,7 @@ def main():
                     version=args.version,
                     usb_stick=args.usb_stick,
                     usb_debug=args.usb_debug,
+                    midi_event_log=args.midi_event_log,
                     # The explicit --config override only; empty does not mean a lower opt-level
                     # (rust-core/Cargo.toml sets 3 for nanomp3-core and nanoaudio-mp3 either way).
                     rust_release_overrides={'nanomp3-core': {'opt-level': 3}} if args.mp3_core_opt3 else {},
