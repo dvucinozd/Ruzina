@@ -294,7 +294,8 @@ unsafe extern "C" {
     /// The running app's description (IDF `esp_app_desc_t`).
     fn esp_app_get_description() -> *const AppDescription;
     /// GT911 touches now (0 when none or no touch controller), the first one mapped to
-    /// the screen in `x` and `y`.
+    /// the screen in `x` and `y`; [`TOUCH_UNCHANGED`] when the chip has no new scan or
+    /// the read failed.
     fn ruzina_touch_poll(
         raw_x: *mut u32,
         raw_y: *mut u32,
@@ -304,13 +305,37 @@ unsafe extern "C" {
     ) -> u32;
 }
 
-/// Reads the touch controller and hands Slint a press, a move or a release; `down`
-/// holds the last touched point.
-fn touch(window: &slint::Window, down: &mut Option<slint::LogicalPosition>, errors: &mut u32) {
+/// `ruzina_touch_poll`'s answer when nothing new came (`TOUCH_UNCHANGED` in
+/// `main/touch_poll.h`): the GT911 scans about every 10 ms and a frame may poll sooner,
+/// so it is no release.
+const TOUCH_UNCHANGED: u32 = 0xff;
+
+/// Polls without news after which a held touch is let go (about 0.5 s of frames): a
+/// touch controller that stopped answering leaves no press stuck.
+const TOUCH_STALE_POLLS: u8 = 30;
+
+/// The touch the screen holds: the last touched point, and the polls since news came.
+#[derive(Default)]
+struct Touch {
+    down: Option<slint::LogicalPosition>,
+    stale: u8,
+}
+
+/// Reads the touch controller and hands Slint a press, a move or a release.
+fn touch(window: &slint::Window, held: &mut Touch, errors: &mut u32) {
     use slint::platform::{PointerEventButton, WindowEvent};
     let (mut raw_x, mut raw_y, mut x, mut y) = (0, 0, 0, 0);
     // SAFETY: five writable locals; C reads I2C on this task only.
-    let touches = unsafe { ruzina_touch_poll(&mut raw_x, &mut raw_y, &mut x, &mut y, errors) };
+    let mut touches = unsafe { ruzina_touch_poll(&mut raw_x, &mut raw_y, &mut x, &mut y, errors) };
+    if touches == TOUCH_UNCHANGED {
+        held.stale = held.stale.saturating_add(1);
+        if held.down.is_none() || held.stale < TOUCH_STALE_POLLS {
+            return;
+        }
+        touches = 0;
+    }
+    held.stale = 0;
+    let down = &mut held.down;
     let event = match (touches > 0, *down) {
         (true, None) => {
             let position = slint::LogicalPosition::new(x as f32, y as f32);
@@ -1356,9 +1381,9 @@ struct LaneModel {
 }
 const _: () = assert!(core::mem::size_of::<LaneModel>() == 80);
 
-/// What a lane cache was drawn for: the track (or its beats), the time the lane shows and
-/// the marks.
-type CacheKey = (usize, i64, u32);
+/// What a lane cache was drawn for: the track (or its beats), the time the lane shows,
+/// the marks and the memory cue lists shown.
+type CacheKey = (usize, i64, u32, u32);
 
 /// A lane as the donor draws it: ring caches the deck screen draws a deck's waveform (or
 /// its beats, in the phase strip) into ahead of the playhead. The lanes' task copies the
@@ -2586,7 +2611,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     let mut shown_shine = SHINE_OFF;
     let mut shown_quote = 0;
     let mut shown_blink = false;
-    let (mut touched, mut touch_errors) = (None, 0);
+    let (mut touched, mut touch_errors) = (Touch::default(), 0);
     // SAFETY: the caller hands over the shown frame buffer.
     let frame = unsafe { core::slice::from_raw_parts_mut(shown, WIDTH * HEIGHT) };
     let mut tracks: [Option<Box<LoadedTrack>>; 2] = [None, None];
@@ -2664,6 +2689,9 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     let mut motions: [Option<Motion>; 2] = [None; 2];
     // Without the lanes' task: each lane's left column and time span as drawn.
     let mut lane_at: [Option<(i64, i64)>; 2] = [None; 2];
+    // Each deck's memory cue lists shown, counted: a stored, deleted or reset memory cue
+    // redraws the lane's caches, which draw the cues' lines and flags.
+    let mut memory_lists = [0u32; 2];
     let timeout_ms = || crate::deck_settings::current().screensaver.timeout_ms();
     let mut saver = Saver::new(0, timeout_ms());
     // UPDATING FIRMWARE is on the screen: nothing more is drawn while the update runs.
@@ -2713,7 +2741,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         });
         // The boot screen, then the screensaver once the deck has stood idle.
         let playing = decks.iter().any(|deck| deck.has(deck_view::PLAYING));
-        let cover = saver.tick(ms as u32, touched.is_some(), playing, timeout_ms());
+        let cover = saver.tick(ms as u32, touched.down.is_some(), playing, timeout_ms());
         // A firmware update covers everything, the boot screen and screensaver too.
         let cover = if crate::screen_idle::updating() {
             Cover::Updating
@@ -2793,6 +2821,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 );
                 deck_view::show_memory_key(deck, deck_view::memory_key(list.serial, list.revision));
                 lane_at[deck] = None;
+                memory_lists[deck] = memory_lists[deck].wrapping_add(1);
                 mini_at[deck] = None;
             }
             // Its cover, decoded after it came.
@@ -3200,6 +3229,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                     track.map_or(0, |track| core::ptr::from_ref(track) as usize),
                     wave.window_ms,
                     revision,
+                    memory_lists[deck],
                 );
                 let loop_left = motion
                     .looped
@@ -3280,7 +3310,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                     window_ms,
                     color: PHASE_TICKS[deck],
                 };
-                let key = (beats.as_ptr() as usize, window_ms, beats.len() as u32);
+                let key = (beats.as_ptr() as usize, window_ms, beats.len() as u32, 0);
                 let motion = Motion {
                     window_ms: window_ms as u32,
                     ..motion

@@ -126,30 +126,39 @@ static _Atomic(TaskHandle_t) uac_gap_waiter;
  * wake the Rust executor, and a wait here must not take those. */
 static _Atomic(SemaphoreHandle_t) uac_decoder_gap;
 static _Atomic bool uac_decoder_waiting;
+/* The edges count as a sequence lock: a fill marks itself running (odd) before it writes
+ * its start, and writes its end before it marks itself done (even); uac_fill_gap trusts
+ * only times read between two equal counts. */
 static void uac_fill_began(uint32_t now)
 {
+    atomic_fetch_add_explicit(&uac_fill_edges,1,memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
     const uint32_t previous=atomic_load_explicit(&uac_fill_start_us,memory_order_relaxed);
     atomic_store_explicit(&uac_fill_period_us,
         fill_gap_period(previous,now,atomic_load_explicit(&uac_fill_period_us,memory_order_relaxed)),
         memory_order_relaxed);
     atomic_store_explicit(&uac_fill_start_us,now,memory_order_relaxed);
-    atomic_fetch_add_explicit(&uac_fill_edges,1,memory_order_acq_rel);
 }
 static void uac_fill_ended(uint32_t now)
 {
     atomic_store_explicit(&uac_fill_end_us,now,memory_order_relaxed);
-    atomic_fetch_add_explicit(&uac_fill_edges,1,memory_order_acq_rel);
+    atomic_fetch_add_explicit(&uac_fill_edges,1,memory_order_release);
     TaskHandle_t waiter=atomic_load_explicit(&uac_gap_waiter,memory_order_acquire);
     if (waiter) xTaskNotifyGive(waiter);
     SemaphoreHandle_t decoder=atomic_load_explicit(&uac_decoder_gap,memory_order_acquire);
     if (decoder && atomic_load_explicit(&uac_decoder_waiting,memory_order_acquire)) xSemaphoreGive(decoder);
 }
+/* A fill that began or ended while the times were read counts as running: the next look,
+ * after its end's wake, sees it whole. */
 static fill_gap_t uac_fill_gap(void)
 {
-    return (fill_gap_t){.running=(atomic_load_explicit(&uac_fill_edges,memory_order_acquire)&1u)!=0,
-        .start_us=atomic_load_explicit(&uac_fill_start_us,memory_order_relaxed),
+    const uint32_t edges=atomic_load_explicit(&uac_fill_edges,memory_order_acquire);
+    fill_gap_t gap={.start_us=atomic_load_explicit(&uac_fill_start_us,memory_order_relaxed),
         .end_us=atomic_load_explicit(&uac_fill_end_us,memory_order_relaxed),
         .period_us=atomic_load_explicit(&uac_fill_period_us,memory_order_relaxed)};
+    atomic_thread_fence(memory_order_acquire);
+    gap.running=(edges&1u)!=0 || atomic_load_explicit(&uac_fill_edges,memory_order_relaxed)!=edges;
+    return gap;
 }
 /* The screen's task only: returns once a step of `budget_us` may start, after at most
  * three fills or ticks; the microseconds it waited. */
@@ -814,9 +823,9 @@ static void uac_begin_selected(void)
         }
     }
     printf("usb_uac interface=%" PRIu32 " alt=%" PRIu32 " ep=%02" PRIx32 " mps=%" PRIu32 " channels=%" PRIu32
-           " bytes=%" PRIu32 " rate=%" PRIu32 " freq_control=%" PRIu32 " headphones=3/4 claim=%s\n",
+           " bytes=%" PRIu32 " rate=%" PRIu32 " freq_control=%" PRIu32 " headphones=%s claim=%s\n",
            uac_info[0], uac_info[1], uac_info[2], uac_info[3], uac_info[4], uac_info[5], uac_info[6], uac_info[7],
-           esp_err_to_name(err));
+           uac_info[4] >= 4 ? "3/4" : "NONE", esp_err_to_name(err));
     if (uac_kind == 1 && uac_info[8])
         printf("usb_uac_feedback ep=%02" PRIx32 " refresh_ms=%u pace=EXPLICIT\n", uac_info[8], 1u << uac_info[9]);
     if (uac_kind == 2)

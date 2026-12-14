@@ -23,7 +23,7 @@ static void dark(uint16_t *fb) { memset(fb, 0, WIDTH * HEIGHT * 2); }
 
 #if !CONFIG_RUZINA_SLINT_UI
 #include "font24.h"
-unsigned ruzina_touch_poll(unsigned *raw_x, unsigned *raw_y, unsigned *x, unsigned *y, uint32_t *errors);
+#include "touch_poll.h"
 /* Rust: asks the load task to preflight a track out of turn and report it. */
 extern void ruzina_legacy_load_select(uint32_t index);
 /* Rust (deck_play.rs): queue the track for the deck 1 decoder. */
@@ -358,7 +358,9 @@ static void touch_task(void *unused)
     bool down = false;
     for (;;) {
         unsigned raw_x, raw_y, x, y;
-        bool pressed = ruzina_touch_poll(&raw_x, &raw_y, &x, &y, &errors) > 0;
+        const unsigned touches = ruzina_touch_poll(&raw_x, &raw_y, &x, &y, &errors);
+        /* No news: the finger stays as it was, and x and y were not written. */
+        const bool pressed = touches == TOUCH_UNCHANGED ? down : touches > 0;
         if (pressed && !down) {
             portENTER_CRITICAL(&lock);
             int32_t index = hit(x, y, shared.tracks);

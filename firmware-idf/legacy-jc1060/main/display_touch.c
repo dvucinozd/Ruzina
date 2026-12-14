@@ -22,6 +22,7 @@
 #include "freertos/semphr.h"
 #include "sdkconfig.h"
 #include "new_panel_commands.h"
+#include "touch_poll.h"
 
 /* Single display owner. GPIO21/22 remain untouched; no audio/C6 owner. The
  * diagnostic profile adds touch; the load profile shares only the panel. */
@@ -652,19 +653,18 @@ esp_err_t ruzina_touch_start(void)
 #undef TRY
 }
 
-/* One poll: returns the reported point count (0..5) with the first point in
- * raw and panel coordinates, and adds failed transfers to `errors`. */
+/* One poll (touch_poll.h). */
 unsigned ruzina_touch_poll(unsigned *raw_x, unsigned *raw_y, unsigned *x, unsigned *y, uint32_t *errors)
 {
     if (!touch) return 0; /* not started, or its start failed */
     uint8_t status;
-    unsigned count = 0;
+    unsigned count = TOUCH_UNCHANGED;
     esp_err_t err = read_touch(0x814e, &status, 1);
     if (err == ESP_OK && (status & 0x80)) {
         count = status & 15;
         uint8_t points[40];
-        if (count > 5) { (*errors)++; count = 0; }
-        if (count && read_touch(0x814f, points, count * 8) == ESP_OK) {
+        if (count > 5) { (*errors)++; count = TOUCH_UNCHANGED; }
+        if (count && count != TOUCH_UNCHANGED && read_touch(0x814f, points, count * 8) == ESP_OK) {
             *raw_x = points[1] | points[2] << 8;
             *raw_y = points[3] | points[4] << 8;
             /* Input dimensions come from the chip's current RAM config,
@@ -673,7 +673,7 @@ unsigned ruzina_touch_poll(unsigned *raw_x, unsigned *raw_y, unsigned *x, unsign
             *y = *raw_y * 599u / (touch_height - 1u);
             if (*x > 1023) *x = 1023;
             if (*y > 599) *y = 599;
-        } else if (count) { (*errors)++; count = 0; }
+        } else if (count && count != TOUCH_UNCHANGED) { (*errors)++; count = TOUCH_UNCHANGED; }
         /* Acknowledge only the ready status byte, never persistent config. */
         const uint8_t clear[] = {0x81, 0x4e, 0};
         if (i2c_master_transmit(touch, clear, sizeof(clear), 100) != ESP_OK) (*errors)++;
