@@ -5,17 +5,26 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s302 (app `b3223e30…`, version `s302`), in slot ota_0: the render
-  graph's skip of a stopped deck (#265, review finding P-02, built from `6b01312e`; main
-  `09f268a9` adds only a smaller build of the same code). A deck with effect storage
-  skips its EQ, filter and effects once it has gone quiet: no input, no effect on, and
-  its output after the effects under half a 16-bit step for a second and a bit, longer
-  than the longest echo. Sent from the Web Remote and kept on 2026-12-14. Its profile
-  build s301p (`b68542e6…`, in ota_1) timed a fill with deck 2 stopped at 717 µs, down
-  from 874 µs, and both decks playing at 1010 µs, unchanged. The owner listened on s301p
-  the same day: an echo on a deck stopped with the echo turned off rang out to its end,
-  and the deck started cleanly when played again; "sve je ok", 0/0 underruns.
+- **On the board:** s304 (app `81add0b8…`, version `s304`), in slot ota_1: the console
+  line for every controller MIDI event only in a diagnostic build (#267, built from
+  `799c6e47` = main `c506ff4e`). On the profile build s303p that line held the USB client
+  task 165–184 µs an event and up to 33 ms, so jog and fader moves reached the mix late;
+  without it a transfer's ingest took 206–209 µs, at most 2.5 ms. Sent from the Web
+  Remote and kept on 2026-12-14. The owner checked it on the FLX4 the same day (jog,
+  crossfader, channel faders, EQ, Browse and Load to deck 2): "sve je ok", 0/0
+  underruns. One fill of 33.9 ms came at boot, at the flash write that keeps the new
+  image, while the FLX4 already streamed.
 - **Before it:**
+  - s302 (app `b3223e30…`, version `s302`), in slot ota_0: the render
+    graph's skip of a stopped deck (#265, review finding P-02, built from `6b01312e`; main
+    `09f268a9` adds only a smaller build of the same code). A deck with effect storage
+    skips its EQ, filter and effects once it has gone quiet: no input, no effect on, and
+    its output after the effects under half a 16-bit step for a second and a bit, longer
+    than the longest echo. Sent from the Web Remote and kept on 2026-12-14. Its profile
+    build s301p (`b68542e6…`, no longer in a slot) timed a fill with deck 2 stopped at 717 µs, down
+    from 874 µs, and both decks playing at 1010 µs, unchanged. The owner listened on s301p
+    the same day: an echo on a deck stopped with the echo turned off rang out to its end,
+    and the deck started cleanly when played again; "sve je ok", 0/0 underruns.
   - s299 (app `7bd34e43…`, version `s299`), no longer in a slot: the fixes
     from the outside review of 2026-12-14 (#263, built from `f10edcd1`; main `3067ba0b`
     adds only the load screen's touch, which the deck screen does not use). A device that
