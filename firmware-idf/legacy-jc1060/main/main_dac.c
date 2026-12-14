@@ -54,6 +54,28 @@ static int32_t main_dac_status;
 /* Counters: frames queued and dropped by the fill; frames sent, times the ring ran empty
  * and starts by the task. */
 static uint32_t main_dac_written, main_dac_dropped, main_dac_sent, main_dac_starved, main_dac_starts;
+/* Writes the driver cut short, and the last error it gave. */
+static uint32_t main_dac_short_writes;
+static esp_err_t main_dac_last_error = ESP_OK;
+/* DMA buffers the I2S finished (its interrupt), and when: the rate the pins really run at. */
+static volatile uint32_t main_dac_dma_done;
+static volatile uint32_t main_dac_dma_overflows;
+
+/* The I2S interrupt runs from flash (no CONFIG_I2S_ISR_IRAM_SAFE): IRAM is kept for the
+ * USB audio fill. */
+static bool main_dac_on_sent(i2s_chan_handle_t chan, i2s_event_data_t *event, void *ctx)
+{
+    (void)chan; (void)event; (void)ctx;
+    main_dac_dma_done++;
+    return false;
+}
+
+static bool main_dac_on_overflow(i2s_chan_handle_t chan, i2s_event_data_t *event, void *ctx)
+{
+    (void)chan; (void)event; (void)ctx;
+    main_dac_dma_overflows++;
+    return false;
+}
 
 static void main_dac_mute(bool mute)
 {
@@ -142,11 +164,17 @@ static void main_dac_run(void *arg)
             chunk[2 * i] = main_dac_ring[2 * at];
             chunk[2 * i + 1] = main_dac_ring[2 * at + 1];
         }
-        __atomic_store_n(&main_dac_tail, tail + frames, __ATOMIC_RELEASE);
         size_t bytes = 0;
-        /* Waits for a free DMA buffer: the I2S clock paces this task. */
-        (void)i2s_channel_write(main_dac, chunk, frames * 2u * sizeof(int16_t), &bytes, pdMS_TO_TICKS(50));
-        main_dac_sent += (uint32_t)(bytes / (2u * sizeof(int16_t)));
+        /* Waits up to 50 ms (the timeout is in milliseconds) for a free DMA buffer: the
+         * I2S clock paces this task. Only the frames the driver took leave the ring. */
+        const esp_err_t err = i2s_channel_write(main_dac, chunk, frames * 2u * sizeof(int16_t), &bytes, 50);
+        const uint32_t taken = (uint32_t)(bytes / (2u * sizeof(int16_t)));
+        __atomic_store_n(&main_dac_tail, tail + taken, __ATOMIC_RELEASE);
+        main_dac_sent += taken;
+        if (err != ESP_OK || taken < frames) {
+            main_dac_short_writes++;
+            main_dac_last_error = err;
+        }
     }
 }
 
@@ -173,6 +201,8 @@ esp_err_t ruzina_main_dac_init(void)
         },
     };
     if (err == ESP_OK) err = i2s_channel_init_std_mode(main_dac, &std);
+    const i2s_event_callbacks_t callbacks = {.on_sent = main_dac_on_sent, .on_send_q_ovf = main_dac_on_overflow};
+    if (err == ESP_OK) err = i2s_channel_register_event_callback(main_dac, &callbacks, NULL);
     if (err == ESP_OK) main_dac_rate = 48000;
     /* On the screen's core, above its tasks: a DMA buffer lasts 2.5 ms, and the task only
      * copies one at a time before it waits again. The USB audio fill keeps core 0. */
@@ -229,7 +259,10 @@ void ruzina_main_dac_report(void)
 {
     if (!main_dac || main_dac_starts == 0) return;
     printf("main_dac_stats running=%d rate=%" PRIu32 " starts=%" PRIu32 " written=%" PRIu32 " sent=%" PRIu32
-           " dropped=%" PRIu32 " starved=%" PRIu32 " queued=%" PRIu32 "\n",
+           " dropped=%" PRIu32 " starved=%" PRIu32 " queued=%" PRIu32 " dma_frames=%" PRIu32
+           " dma_overflows=%" PRIu32 " short_writes=%" PRIu32 " last_error=%s uptime_ms=%" PRIu32 "\n",
            main_dac_running, main_dac_rate, main_dac_starts, main_dac_written, main_dac_sent, main_dac_dropped,
-           main_dac_starved, main_dac_head - main_dac_tail);
+           main_dac_starved, main_dac_head - main_dac_tail, main_dac_dma_done * (uint32_t)MAIN_DAC_BUFFER_FRAMES,
+           main_dac_dma_overflows, main_dac_short_writes, esp_err_to_name(main_dac_last_error),
+           (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS));
 }

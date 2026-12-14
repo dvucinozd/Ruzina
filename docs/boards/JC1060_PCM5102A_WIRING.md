@@ -75,6 +75,7 @@ Every ten seconds once the DAC has run, the log prints:
 
 ```
 main_dac_stats running=1 rate=48000 starts=1 written=... sent=... dropped=... starved=... queued=...
+  dma_frames=... dma_overflows=... short_writes=... last_error=ESP_OK uptime_ms=...
 ```
 
 - `written` (frames the USB audio fill handed over) and `sent` (frames given to the
@@ -85,6 +86,8 @@ main_dac_stats running=1 rate=48000 starts=1 written=... sent=... dropped=... st
   clocks drift apart.
 - `starved`: the times the ring ran empty and the DAC played silence. It should not
   rise while a controller is attached; it does once the controller is pulled out.
+- `dma_frames`: frames the I2S has clocked out, silence included, against `uptime_ms`:
+  the rate on the pins. `short_writes` and `last_error`: writes the driver cut short.
 
 By ear: no clicks at EXT DAC and CONTROLLER changes, at boot, or at a restart (with
 XSMT wired); MAIN and the headphones' cue in time for beatmatching; level and stereo
