@@ -5,17 +5,25 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s304 (app `81add0b8…`, version `s304`), in slot ota_1: the console
-  line for every controller MIDI event only in a diagnostic build (#267, built from
-  `799c6e47` = main `c506ff4e`). On the profile build s303p that line held the USB client
-  task 165–184 µs an event and up to 33 ms, so jog and fader moves reached the mix late;
-  without it a transfer's ingest took 206–209 µs, at most 2.5 ms. Sent from the Web
-  Remote and kept on 2026-12-14. The owner checked it on the FLX4 the same day (jog,
-  crossfader, channel faders, EQ, Browse and Load to deck 2): "sve je ok", 0/0
-  underruns. One fill of 33.9 ms came at boot, at the flash write that keeps the new
-  image, while the FLX4 already streamed.
+- **On the board:** s305 (app `aaf7b746…`, version `s305`), in slot ota_0: Slint's own
+  crates, `i-slint-core` and `i-slint-renderer-software`, built at opt-level 3 (#269,
+  review finding P-01; built from the same change on main `fd47f423`, main `482028c9`).
+  Sent from the Web Remote and kept on 2026-12-14. The owner did the same steps on s304
+  and s305 at each page. Slow frames with the same rows drawn: a Library page turn
+  (430 rows) took 39.4 ms instead of 47.3 ms, Settings (480 rows) 45.3 ms instead of
+  54.9 ms, a whole page 7–10 % less. The Library's mean frame went from 6.6–7.0 ms to
+  4.2 ms. Fills were unchanged, 0/0 underruns, and the image is 32 KB smaller.
 - **Before it:**
-  - s302 (app `b3223e30…`, version `s302`), in slot ota_0: the render
+  - s304 (app `81add0b8…`, version `s304`), in slot ota_1: the console
+    line for every controller MIDI event only in a diagnostic build (#267, built from
+    `799c6e47` = main `c506ff4e`). On the profile build s303p that line held the USB client
+    task 165–184 µs an event and up to 33 ms, so jog and fader moves reached the mix late;
+    without it a transfer's ingest took 206–209 µs, at most 2.5 ms. Sent from the Web
+    Remote and kept on 2026-12-14. The owner checked it on the FLX4 the same day (jog,
+    crossfader, channel faders, EQ, Browse and Load to deck 2): "sve je ok", 0/0
+    underruns. One fill of 33.9 ms came at boot, at the flash write that keeps the new
+    image, while the FLX4 already streamed.
+  - s302 (app `b3223e30…`, version `s302`), no longer in a slot: the render
     graph's skip of a stopped deck (#265, review finding P-02, built from `6b01312e`; main
     `09f268a9` adds only a smaller build of the same code). A deck with effect storage
     skips its EQ, filter and effects once it has gone quiet: no input, no effect on, and
