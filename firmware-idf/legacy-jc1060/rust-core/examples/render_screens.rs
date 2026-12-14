@@ -309,15 +309,17 @@ fn clock() -> u64 {
 }
 
 /// The parts of a frame `frame_parts` prints.
-const PARTS: [&str; 9] = [
-    "total", "prepare", "dirty", "items", "text", "scene", "lines", "texts", "glyphs",
+const PARTS: [&str; 10] = [
+    "total", "prepare", "dirty", "items", "text", "scene", "lines", "texts", "glyphs", "calls",
 ];
 
 /// Draws frames as the board does (a reused buffer, line by line) and prints the fastest
 /// of each part, in nanoseconds on this PC (steadier than the mean on a busy PC), with the
 /// scene's preparation split as the board's slow-frame log splits it (events 27, 50 to 52):
 /// 1000 Library page turns, each changing all ten rows, then 200 frames on each page in
-/// which only the first deck's time changes.
+/// which only the first deck's time changes, then 200 taps on an empty Hot Cue pad; `calls`
+/// counts the lines and ranges Slint drew. After the turns and after the taps the frame,
+/// drawn in parts, must match the whole screen drawn anew.
 fn frame_parts(window: &MinimalSoftwareWindow, ui: &Overview) {
     ui.set_cover(0);
     ui.set_active_tab(1);
@@ -325,15 +327,16 @@ fn frame_parts(window: &MinimalSoftwareWindow, ui: &Overview) {
         ui.get_library_rows().iter().collect::<Vec<_>>(),
     ));
     ui.set_library_rows(rows.clone().into());
-    let mut frame = vec![0u16; WIDTH * HEIGHT];
-    let mut draw = || {
-        let mut parts = [0u64; 9];
+    let frame = std::cell::RefCell::new(vec![0u16; WIDTH * HEIGHT]);
+    let draw = || {
+        let mut parts = [0u64; 10];
         slint::platform::update_timers_and_animations();
         window.draw_if_needed(|renderer| {
             renderer.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
             renderer.set_probe_clock(clock);
             let started = clock();
-            let lines = ruzina_screen_lines::render(renderer, &mut frame, &[], clock, None);
+            let lines =
+                ruzina_screen_lines::render(renderer, &mut frame.borrow_mut(), &[], clock, None);
             let total = clock() - started;
             let prep = renderer.scene_prep();
             parts = [
@@ -346,12 +349,13 @@ fn frame_parts(window: &MinimalSoftwareWindow, ui: &Overview) {
                 u64::from(lines.lines_us),
                 u64::from(prep.texts),
                 u64::from(prep.glyphs),
+                u64::from(lines.calls),
             ];
         });
         parts
     };
-    let fastest = |label: &str, frames: &mut dyn FnMut() -> [u64; 9], count: usize| {
-        let mut best = [u64::MAX; 9];
+    let fastest = |label: &str, frames: &mut dyn FnMut() -> [u64; 10], count: usize| {
+        let mut best = [u64::MAX; 10];
         for _ in 0..count {
             for (best, part) in best.iter_mut().zip(frames()) {
                 *best = (*best).min(part);
@@ -381,6 +385,7 @@ fn frame_parts(window: &MinimalSoftwareWindow, ui: &Overview) {
         },
         1000,
     );
+    matches_whole(window, &frame.borrow(), "library_page_turn");
     for (name, tab) in [
         ("overview", 0),
         ("library", 1),
@@ -401,4 +406,43 @@ fn frame_parts(window: &MinimalSoftwareWindow, ui: &Overview) {
             200,
         );
     }
+    // A tap on an empty Hot Cue pad: the board shows the deck's eight tiles anew
+    // (`show_cues`), with the new cue's time.
+    ui.set_active_tab(2);
+    draw();
+    let mut taps = 0;
+    fastest(
+        "cues_tap",
+        &mut || {
+            taps += 1;
+            if taps % 2 == 0 {
+                ui.set_cues_1(cues(&[0, 1, 3], &["1:12.4", "1:21.0", "1:25.5"]));
+            } else {
+                ui.set_cues_1(cues(
+                    &[0, 1, 3, 5],
+                    &["1:12.4", "1:21.0", "1:25.5", "1:40.2"],
+                ));
+            }
+            draw()
+        },
+        200,
+    );
+    matches_whole(window, &frame.borrow(), "cues_tap");
+}
+
+/// Draws the whole screen anew and checks that `frame`, drawn in parts, matches it.
+fn matches_whole(window: &MinimalSoftwareWindow, frame: &[u16], after: &str) {
+    let mut whole = vec![0u16; WIDTH * HEIGHT];
+    window.request_redraw();
+    window.draw_if_needed(|renderer| {
+        renderer.set_repaint_buffer_type(RepaintBufferType::NewBuffer);
+        ruzina_screen_lines::render(renderer, &mut whole, &[], clock, None);
+        renderer.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
+    });
+    let differ = frame.iter().zip(&whole).filter(|(a, b)| a != b).count();
+    assert_eq!(
+        differ, 0,
+        "{after}: {differ} pixels differ from the whole screen drawn anew"
+    );
+    println!("{after}_matches_whole=1");
 }

@@ -339,6 +339,91 @@ fn region_iter() {
     assert_eq!(iter.next(), None);
 }
 
+/// Ruzina (JC1060 deck screen): the pixels one more row may cost when two rectangles of
+/// the dirty region that share it are drawn as one: two of the deck screen's rows.
+///
+/// Rectangles side by side give each line of their rows a range of its own, so the
+/// board's lines (`ruzina-screen-lines`) cannot gather those lines into blocks: every
+/// range of every line goes to the PPA alone, about 120 µs each, while drawing one more
+/// pixel takes about 0.045 µs. A Hot Cue pad's tap on s304 drew 410 rows in three ranges
+/// and spent 150 ms of a 206 ms frame copying them.
+const JOIN_PIXELS_PER_ROW: f32 = 2048.;
+
+/// Ruzina (JC1060 deck screen): `region` with each two rectangles that share rows joined
+/// into the rectangle around them, when that adds no more than `JOIN_PIXELS_PER_ROW`
+/// pixels for each row they share. Drawing more of the screen than changed draws what is
+/// already there, so only the time differs.
+fn join_side_by_side(region: &DirtyRegion) -> DirtyRegion {
+    let mut boxes = [euclid::Box2D::<_, i_slint_core::lengths::LogicalPx>::zero(); DirtyRegion::MAX_COUNT];
+    let mut count = 0;
+    for b in region.iter() {
+        boxes[count] = b;
+        count += 1;
+    }
+    let mut joined = false;
+    'again: loop {
+        for i in 0..count {
+            for j in i + 1..count {
+                let (a, b) = (boxes[i], boxes[j]);
+                let shared = a.max.y.min(b.max.y) - a.min.y.max(b.min.y);
+                if shared <= 0. {
+                    continue;
+                }
+                let around = a.union(&b);
+                if around.area() - a.area() - b.area() <= shared * JOIN_PIXELS_PER_ROW {
+                    boxes[i] = around;
+                    boxes[j] = boxes[count - 1];
+                    count -= 1;
+                    joined = true;
+                    continue 'again;
+                }
+            }
+        }
+        break;
+    }
+    if !joined {
+        return region.clone();
+    }
+    let mut out = DirtyRegion::default();
+    for b in &boxes[..count] {
+        out.add_box(*b);
+    }
+    out
+}
+
+#[test]
+fn join_side_by_side_joins_what_shares_rows_cheaply() {
+    let r = |x: f32, y: f32, w: f32, h: f32| {
+        euclid::Box2D::from_origin_and_size(euclid::point2(x, y), euclid::size2(w, h))
+    };
+    let boxes = |region: &DirtyRegion| region.iter().collect::<Vec<_>>();
+    // The Hot Cue pads' three ranges over the same 410 rows become one.
+    let mut pads = DirtyRegion::default();
+    pads.add_box(r(58., 52., 108., 410.));
+    pads.add_box(r(174., 52., 108., 410.));
+    pads.add_box(r(290., 52., 700., 410.));
+    assert_eq!(boxes(&join_side_by_side(&pads)), [r(58., 52., 932., 410.)]);
+    // A tall strip and a small change at the other side: far more pixels than rows.
+    let mut apart = DirtyRegion::default();
+    apart.add_box(r(0., 0., 100., 600.));
+    apart.add_box(r(900., 50., 100., 10.));
+    assert_eq!(boxes(&join_side_by_side(&apart)), boxes(&apart));
+    // One above the other shares no row.
+    let mut stacked = DirtyRegion::default();
+    stacked.add_box(r(0., 0., 1024., 40.));
+    stacked.add_box(r(0., 40., 1024., 40.));
+    assert_eq!(boxes(&join_side_by_side(&stacked)), boxes(&stacked));
+    // Two that overlap join; the third, below them, stays.
+    let mut overlap = DirtyRegion::default();
+    overlap.add_box(r(0., 0., 60., 60.));
+    overlap.add_box(r(40., 20., 60., 60.));
+    overlap.add_box(r(0., 300., 10., 10.));
+    assert_eq!(
+        boxes(&join_side_by_side(&overlap)),
+        [r(0., 0., 100., 80.), r(0., 300., 10., 10.)]
+    );
+}
+
 /// Computes what are the x ranges that intersects the region for specified y line.
 ///
 /// This uses a mutable reference to a Vec so that the memory is re-used between calls.
@@ -1559,6 +1644,9 @@ fn prepare_scene(
                 software_renderer.prev_frame_dirty.set(dirty_region_for_this_frame);
             }
         }
+        // Ruzina (JC1060 deck screen): rectangles side by side drawn as one
+        // (`join_side_by_side`).
+        renderer.dirty_region = join_side_by_side(&renderer.dirty_region);
         prep.dirty_us = (now() - dirty_started) as u32;
 
         let rotation =
