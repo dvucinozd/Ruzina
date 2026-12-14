@@ -645,6 +645,30 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   of main `01accdaa`): loads, covers, sticks out and back while a deck played, a Hot Cue
   saved and back after a reload, stale web Hot Cues refused; "sve radi", 0/0
   ([media turns](reviews/2026-12-12-media-turns.md#on-the-board-s293-2026-12-13)).
+- **Hub port recycle (2026-12-13):** pulling a cheap stick out crashed s293 in esp-usb's
+  `ext_port.c` (an assert while the hub's port was recycled). The port's recycle now waits
+  for its outdated status instead (#257, main `0973b07b`). On s294 the owner pulled a bad
+  stick out and put it back six times while deck 2 played: no crash, 0/0 underruns.
+- **MAIN on an external DAC (2026-12-14):** MAIN OUT on the Settings page and the Web
+  Remote's SETUP sends MAIN to a PCM5102A on JP1 through I2S (`main_dac.c`, #258); the
+  headphones stay on the controller. The Settings page's figures sit at 27 pixels a line
+  (#260). On s297 and s298, with no DAC wired, the I2S took 48 000 frames a second in step
+  with the fill, 0/0 underruns ([wiring](boards/JC1060_PCM5102A_WIRING.md)).
+- **Outside review of 2026-12-14:** fixed one PR at a time, each image checked at the
+  board before its merge; the [status page](DEVELOPMENT_STATUS.md#the-boards-images) has
+  each run. #263 (s299): a device that is neither MIDI nor audio is closed, a touch poll
+  with no scan is no release, the fill gap's times are read as a sequence lock, memory
+  cue edits redraw the lanes, the Web Remote's sliders end a cancelled drag. #265 (s302,
+  P-02): a quiet stopped deck skips its EQ, filter and effects. #267 (s304): the console
+  line for every MIDI event only in a diagnostic build. #269 (s305, P-01): Slint's own
+  crates at opt-level 3. #271 (s306): dirty rectangles side by side copied as one.
+  #273 (V-04) and #274 (P-04), on s308: start levels only for a knob the profile
+  reports, and the cover IDCT in 32 bits. #276 (s309, S-04 and S-11): a new Wi-Fi
+  password goes to the access point first; an empty download buffer is refused. #277
+  (s310, S-05, S-01, P-05, P-06): a strict Content-Length, AIFC `twos`, `in24`, `in32`
+  and `fl32`, one hash per local upload, fewer Web Remote redraws. Left open: V-06, which
+  needs a Hercules or an S2 on the board, and the headphones' −12 dB ceiling, which the
+  owner judges by ear.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

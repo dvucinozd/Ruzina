@@ -24,11 +24,11 @@ The board runs `deck-engine` with the Slint deck screen. Two recipes, from the
 repository root in the pinned IDF environment (below), each into a NEW output directory.
 
 **Play image, music from the USB sticks.** These are the flags in the build manifest of
-s281, the image kept for play (`--version` names the image; see the
+s310, the image kept for play (`--version` names the image; see the
 [status page](../../docs/DEVELOPMENT_STATUS.md#the-boards-images)):
 
 ```sh
-python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --version s281
+python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --version s310
 ```
 
 Add `--soak-autoplay` for the soak DJ (both decks keep loading and playing).
@@ -250,7 +250,7 @@ controller's MIDI and audio, both decks play through the product render graph, a
 product deck engine, `ruzina-deck`'s `DeckProductState`, is in charge of transport.
 
 - **Decoding.** Each deck decodes its track (MP3, FLAC, WAV at 16, 24 or 32 bits or
-  float, or AIFF; 88.2 and 96 kHz halved,
+  float, or AIFF/AIFC; 88.2 and 96 kHz halved,
   [WAV and AIFF](../../docs/reviews/2026-12-08-wav24-aiff.md)) into its own PSRAM ring.
 - **Render.** On the USB client task, `ruzina-audio-runtime`'s `FixedRateRenderGraph`
   renders 128-frame blocks: per-deck resampling to 48 kHz with the Tempo fader as
@@ -258,7 +258,10 @@ product deck engine, `ruzina-deck`'s `DeckProductState`, is in charge of transpo
   limiter; the PFL and MAIN headphone mix. The FLX4's mixer controls drive
   `ruzina-mixer`'s `MixerState`, as on the native firmware.
 - **Outputs.** MAIN goes to FLX4 channels 1/2 (the MASTER output), and the headphones
-  to 3/4. Master Volume and Headphone Level start at a quarter until each knob moves.
+  to 3/4. With MAIN OUT on EXT DAC (the Settings page or the Web Remote's SETUP), MAIN
+  goes to a PCM5102A on JP1 instead (`main_dac.c`,
+  [wiring](../../docs/boards/JC1060_PCM5102A_WIRING.md)); the headphones stay on the
+  controller. Master Volume and Headphone Level start at a quarter until each knob moves.
   A level the controller's profile has no knob for stays full, since the controller's
   own audio hardware sets it (the S2 MK3's MAIN and headphones). The headphones keep a
   −12 dB ceiling. HEADPHONES SPLIT on the Settings page (or

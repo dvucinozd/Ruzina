@@ -37,10 +37,10 @@ python3 tools/check_docs.py
 
 ## Current scope
 
-WAV/MP3/FLAC sources feed the same bounded PCM/history/render path. Loops, scratch,
+WAV, AIFF/AIFC, MP3 and FLAC sources feed the same bounded PCM/history/render path. Loops, scratch,
 Master Tempo, FX, PFL and output completion are host tested. The JC1060 streams UAC to
 the FLX4 on the ESP-IDF path, with listening checks; see the
 [status page](../docs/DEVELOPMENT_STATUS.md). Headphones always use the controller's UAC
-channels.
+channels; on the ESP-IDF deck MAIN can go to an external DAC instead.
 
 See the [status page](../docs/DEVELOPMENT_STATUS.md) and [validation](../docs/VALIDATION.md).
