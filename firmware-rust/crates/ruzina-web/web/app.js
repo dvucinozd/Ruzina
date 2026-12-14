@@ -173,6 +173,12 @@ function renderMixer(mixer, status) {
   $('span', $('#sync-lock')).textContent = synced ? 'SYNC LOCK' : 'SYNC OFF';
 }
 
+// Text that changes once a second or less: written only when it differs, so a frame of a
+// playing deck's animation touches the page no more than it must.
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
 // The overview: the peaks in the deck's colour, bright up to the playhead.
 function drawWave(deck) {
   const wave = waveOf(deck);
@@ -187,9 +193,9 @@ function drawWave(deck) {
   }
   if (duration) position = Math.min(position, duration);
   const fraction = duration ? position / duration : 0;
-  $('[data-field="time"]', wave).textContent = clock(position);
-  $('[data-field="length"]', wave).textContent = clock(duration);
-  $('[data-field="remain"]', wave).textContent = `-${clock(Math.max(0, duration - position))}`;
+  setText($('[data-field="time"]', wave), clock(position));
+  setText($('[data-field="length"]', wave), clock(duration));
+  setText($('[data-field="remain"]', wave), `-${clock(Math.max(0, duration - position))}`);
   $('[data-field="progress"]', wave).style.width = `${(fraction * 100).toFixed(2)}%`;
   canvas.ariaValueNow = String(Math.round(fraction * 100));
   const context = canvas.getContext ? canvas.getContext('2d') : null;
@@ -198,7 +204,10 @@ function drawWave(deck) {
   const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
   const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-  const color = getComputedStyle(wave).getPropertyValue('--deck').trim() || '#ff5f1f';
+  // The deck's colour is fixed by the style sheet: read once, not on every frame, since
+  // reading a computed style makes the browser bring its styles up to date first.
+  if (!state.color) state.color = getComputedStyle(wave).getPropertyValue('--deck').trim() || '#ff5f1f';
+  const color = state.color;
   context.clearRect(0, 0, width, height);
   const middle = height / 2;
   const peaks = state.peaks && state.load && state.load === state.wantLoad ? state.peaks : null;
@@ -381,11 +390,20 @@ function sameIdentity(a, b) {
   return !!a && !!b && a.boot === b.boot && a.stick === b.stick && a.revision === b.revision;
 }
 
+// The search field redraws the list once typing pauses, not on every key.
+let searchPending = false;
+function searchSoon() {
+  if (searchPending) return;
+  searchPending = true;
+  setTimeout(() => { searchPending = false; renderLibrary(); }, 150);
+}
+
 function renderLibrary() {
   const snapshot = loadedSnapshot;
   const filter = $('#search').value.trim().toLowerCase();
   const list = $('#tracks');
-  list.replaceChildren();
+  // Rows are built apart from the page and put in at once: one layout, not one a row.
+  const rows = document.createDocumentFragment();
   for (const track of tracks) {
     if (filter && !`${track.title} ${track.artist}`.toLowerCase().includes(filter)) continue;
     const row = document.createElement('li');
@@ -413,8 +431,9 @@ function renderLibrary() {
       });
       row.append(button);
     }
-    list.append(row);
+    rows.append(row);
   }
+  list.replaceChildren(rows);
 }
 
 // A knob: its hidden range input holds the value; a vertical drag on the dial turns it.
@@ -733,7 +752,7 @@ function bindControls() {
     installFirmware($('#firmware-file').files?.[0]);
   });
   $('#to-library').addEventListener('click', () => { $('#library').open = true; });
-  $('#search').addEventListener('input', renderLibrary);
+  $('#search').addEventListener('input', searchSoon);
   for (const button of document.querySelectorAll('[data-stick]')) {
     button.addEventListener('click', () => showStick(Number(button.dataset.stick)));
   }

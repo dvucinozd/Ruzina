@@ -85,7 +85,9 @@ static void client_close(struct client *c)
 }
 
 /* The Content-Length value in a request head of `len` bytes, or 0. Searches only those
- * bytes: the buffer is reused and never NUL-terminated. A head with the field twice gets
+ * bytes: the buffer is reused and never NUL-terminated. The value is one run of digits,
+ * with spaces or tabs only around it (RFC 9110, 8.6); one past WEB_BODY_LIMIT stands for
+ * any longer body. A value that is not one number, or a head with the field twice, gets
  * SIZE_MAX, which the caller refuses (RFC 9112, 6.3). */
 static size_t content_length(const uint8_t *head, size_t len)
 {
@@ -99,14 +101,18 @@ static size_t content_length(const uint8_t *head, size_t len)
         if (i < field_len) continue;
         if (seen) return SIZE_MAX;
         seen = true;
+        size_t j = at + field_len;
+        while (j < len && (head[j] == ' ' || head[j] == '\t')) ++j;
+        const size_t digits = j;
         size_t value = 0;
-        for (size_t j = at + field_len; j < len; ++j) {
-            if (head[j] == ' ' || head[j] == '\t') continue;
-            if (head[j] < '0' || head[j] > '9') break;
-            if (value > WEB_BODY_LIMIT) return SIZE_MAX;
-            value = value * 10 + (size_t)(head[j] - '0');
+        for (; j < len && head[j] >= '0' && head[j] <= '9'; ++j) {
+            /* Checked before each digit, so the value never passes the limit's next one. */
+            if (value <= WEB_BODY_LIMIT) value = value * 10 + (size_t)(head[j] - '0');
         }
-        found = value;
+        if (j == digits) return SIZE_MAX;
+        while (j < len && (head[j] == ' ' || head[j] == '\t')) ++j;
+        if (j >= len || head[j] != '\r') return SIZE_MAX;
+        found = value > WEB_BODY_LIMIT ? WEB_BODY_LIMIT + 1 : value;
     }
     return found;
 }
@@ -151,7 +157,18 @@ static int client_read(struct client *c)
         size_t head = (size_t)(end - c->buffer) + 4;
         size_t body = content_length(c->buffer, head);
 #ifdef WEB_STREAM_MAX
-        if (body > REQUEST_MAX - head && body <= WEB_STREAM_MAX) {
+        if (body == SIZE_MAX || body > WEB_STREAM_MAX) {
+            /* Answered at once, without reading the body: 400 for a Content-Length that is
+             * not one number given once, 413 for a body longer than any firmware bundle. A
+             * client that waits for 100 Continue (curl does, for a large body) hears it
+             * before it sends any. */
+            c->streaming = true;
+            c->stream_left = 0;
+            c->stream_token = 0;
+            c->stream_status = body == SIZE_MAX ? 400 : 413;
+            return 1;
+        }
+        if (body > REQUEST_MAX - head) {
             c->streaming = true;
             c->stream_left = body;
             c->stream_token = 0;

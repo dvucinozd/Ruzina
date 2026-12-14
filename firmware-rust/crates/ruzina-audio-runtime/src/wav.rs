@@ -1,6 +1,7 @@
 //! PCM sources: RIFF/WAVE (16-, 24- and 32-bit integer, 32-bit float, also
 //! WAVE_FORMAT_EXTENSIBLE) and AIFF/AIFC (16-, 24- and 32-bit, big-endian
-//! `NONE` or little-endian `sowt`). Every source decodes to 16-bit stereo.
+//! `NONE`, `twos`, `in24` or `in32`, little-endian `sowt`, and 32-bit float
+//! `fl32`). Every source decodes to 16-bit stereo.
 //! A source above 64 kHz (up to 128 kHz) is halved by a half-band filter,
 //! so the deck sees 44.1 or 48 kHz; one decoded frame is then two file
 //! frames, and every frame number, byte offset and rate past this module
@@ -57,6 +58,7 @@ pub enum PcmSample {
     S16Be,
     S24Be,
     S32Be,
+    F32Be,
 }
 
 impl PcmSample {
@@ -64,7 +66,7 @@ impl PcmSample {
         match self {
             Self::S16Le | Self::S16Be => 2,
             Self::S24Le | Self::S24Be => 3,
-            Self::S32Le | Self::F32Le | Self::S32Be => 4,
+            Self::S32Le | Self::F32Le | Self::S32Be | Self::F32Be => 4,
         }
     }
 
@@ -77,12 +79,15 @@ impl PcmSample {
             Self::S24Be => (i32::from_be_bytes([b[0], b[1], b[2], 0]) >> 8) as f32 / 256.0,
             Self::S32Le => i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 65_536.0,
             Self::S32Be => i32::from_be_bytes([b[0], b[1], b[2], b[3]]) as f32 / 65_536.0,
-            Self::F32Le => {
-                let x = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                if x.is_finite() { x * 32_768.0 } else { 0.0 }
-            }
+            Self::F32Le => float(f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+            Self::F32Be => float(f32::from_be_bytes([b[0], b[1], b[2], b[3]])),
         }
     }
+}
+
+/// A float sample (full scale 1.0) in 16-bit units; a NaN or infinity is silence.
+fn float(x: f32) -> f32 {
+    if x.is_finite() { x * 32_768.0 } else { 0.0 }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -342,10 +347,19 @@ pub fn parse_aiff_common(input: &[u8], aifc: bool) -> Result<WavPcm16Format, Wav
         return Err(WavError::UnsupportedChannels(channels));
     }
     let bits = u16::from_be_bytes([input[6], input[7]]);
-    let little = if aifc {
+    /// How an AIFC's compression type stores its samples.
+    enum Coding {
+        Big,
+        Little,
+        Float,
+    }
+    let coding = if aifc {
         match &input[18..22] {
-            b"NONE" => false,
-            b"sowt" => true,
+            // Big-endian two's complement: `twos` is QuickTime's name for it, and
+            // `in24`/`in32` name the size as well (the size field is still read).
+            b"NONE" | b"twos" | b"in24" | b"in32" => Coding::Big,
+            b"sowt" => Coding::Little,
+            b"fl32" | b"FL32" => Coding::Float,
             other => {
                 return Err(WavError::UnsupportedCompression([
                     other[0], other[1], other[2], other[3],
@@ -353,15 +367,16 @@ pub fn parse_aiff_common(input: &[u8], aifc: bool) -> Result<WavPcm16Format, Wav
             }
         }
     } else {
-        false
+        Coding::Big
     };
-    let sample = match (bits.div_ceil(8), little) {
-        (2, false) => PcmSample::S16Be,
-        (3, false) => PcmSample::S24Be,
-        (4, false) => PcmSample::S32Be,
-        (2, true) => PcmSample::S16Le,
-        (3, true) => PcmSample::S24Le,
-        (4, true) => PcmSample::S32Le,
+    let sample = match (bits.div_ceil(8), coding) {
+        (2, Coding::Big) => PcmSample::S16Be,
+        (3, Coding::Big) => PcmSample::S24Be,
+        (4, Coding::Big) => PcmSample::S32Be,
+        (2, Coding::Little) => PcmSample::S16Le,
+        (3, Coding::Little) => PcmSample::S24Le,
+        (4, Coding::Little) => PcmSample::S32Le,
+        (4, Coding::Float) => PcmSample::F32Be,
         _ => return Err(WavError::UnsupportedBitsPerSample(bits)),
     };
     let rate = extended_rate(&input[8..18]).ok_or(WavError::InvalidSampleRate)?;
@@ -379,10 +394,12 @@ pub fn parse_aiff_frames(input: &[u8]) -> Result<u32, WavError> {
     ]))
 }
 
-/// The 80-bit IEEE extended sample rate of `COMM`, whole hertz only.
+/// The 80-bit IEEE extended sample rate of `COMM`, whole hertz only. The
+/// format keeps its integer bit: a mantissa without it is not normalized, and
+/// its value is not what the exponent says.
 fn extended_rate(b: &[u8]) -> Option<u32> {
     let exponent = i32::from(u16::from_be_bytes([b[0] & 0x7f, b[1]])) - 16_383;
-    if b[0] & 0x80 != 0 || !(0..=31).contains(&exponent) {
+    if b[0] & 0x80 != 0 || b[2] & 0x80 == 0 || !(0..=31).contains(&exponent) {
         return None;
     }
     let mantissa = u32::from_be_bytes([b[2], b[3], b[4], b[5]]);
@@ -914,6 +931,49 @@ mod tests {
         assert_eq!(
             parse_aiff_common(&comm(2, 8, AIFF_44100, b"NONE"), true),
             Err(WavError::UnsupportedBitsPerSample(8))
+        );
+    }
+
+    /// The AIFC types QuickTime and rekordbox write for uncompressed sound.
+    #[test]
+    fn reads_aifc_twos_in24_in32_and_fl32() {
+        for (kind, bits, sample) in [
+            (b"twos", 16, PcmSample::S16Be),
+            (b"in24", 24, PcmSample::S24Be),
+            (b"in32", 32, PcmSample::S32Be),
+            (b"fl32", 32, PcmSample::F32Be),
+            (b"FL32", 32, PcmSample::F32Be),
+        ] {
+            let format = parse_aiff_common(&comm(2, bits, AIFF_44100, kind), true).unwrap();
+            assert_eq!(
+                (format.sample, format.frame_bytes()),
+                (sample, usize::from(bits / 4))
+            );
+        }
+        assert_eq!(
+            parse_aiff_common(&comm(2, 16, AIFF_44100, b"fl32"), true),
+            Err(WavError::UnsupportedBitsPerSample(16))
+        );
+        let float = parse_aiff_common(&comm(2, 32, AIFF_44100, b"fl32"), true).unwrap();
+        let mut source = [0u8; 8];
+        source[..4].copy_from_slice(&0.5f32.to_be_bytes());
+        source[4..].copy_from_slice(&f32::NAN.to_be_bytes());
+        assert_eq!(
+            decode_all(float, &source),
+            [PcmFrame {
+                left: 16_384,
+                right: 0
+            }]
+        );
+    }
+
+    #[test]
+    fn an_unnormalized_sample_rate_is_refused() {
+        let mut rate = AIFF_44100;
+        rate[2] &= 0x7f;
+        assert_eq!(
+            parse_aiff_common(&comm(2, 16, rate, b"NONE"), true),
+            Err(WavError::InvalidSampleRate)
         );
     }
 

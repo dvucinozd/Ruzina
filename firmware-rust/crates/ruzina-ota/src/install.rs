@@ -360,14 +360,22 @@ fn stream<S: BundleSource, F: SlotFlash>(
 ) -> Result<RebootPermit, Failure> {
     let fail = |stage, fault| Failure { stage, fault };
     let mut image_hash = Sha256::new();
-    let mut bundle_hash = Sha256::new();
-    bundle_hash.update(header);
-    let mut chunk = |data: &[u8], image_hash: &mut Sha256, bundle_hash: &mut Sha256| {
+    // The whole bundle's hash binds a pull to its channel offer; a local
+    // upload has none, so it is not computed (the image hash and the
+    // signature cover the upload).
+    let mut bundle_hash = matches!(request.policy, Policy::Pull { .. }).then(|| {
+        let mut hash = Sha256::new();
+        hash.update(header);
+        hash
+    });
+    let mut chunk = |data: &[u8], image_hash: &mut Sha256, bundle_hash: &mut Option<Sha256>| {
         flash
             .write(data)
             .map_err(|_| fail(Stage::WriteFlash, Fault::Flash))?;
         image_hash.update(data);
-        bundle_hash.update(data);
+        if let Some(hash) = bundle_hash {
+            hash.update(data);
+        }
         Ok::<_, Failure>(())
     };
     chunk(image_head, &mut image_hash, &mut bundle_hash)?;
@@ -381,8 +389,8 @@ fn stream<S: BundleSource, F: SlotFlash>(
     if <[u8; 32]>::from(image_hash.finalize()) != manifest.image_sha256 {
         return Err(fail(Stage::ImageHash, Fault::ImageHash));
     }
-    if let Policy::Pull { offer, .. } = request.policy
-        && <[u8; 32]>::from(bundle_hash.finalize()) != offer.sha256
+    if let (Policy::Pull { offer, .. }, Some(hash)) = (request.policy, bundle_hash)
+        && <[u8; 32]>::from(hash.finalize()) != offer.sha256
     {
         return Err(fail(Stage::ChannelHash, Fault::ChannelHash));
     }
