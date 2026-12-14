@@ -20,7 +20,14 @@ const ZIGZAG: [u8; 64] = [
 
 /// `round(8192 * s(u) * cos((2x + 1) u pi / 16))`, s(0) = 1/(2 sqrt 2), else
 /// 1/2, so a row and a column pass together give the 2-D IDCT scaled by 2^26.
-const IDCT: [[i64; 8]; 8] = [
+///
+/// In 32 bits: the board's RISC-V has no 64-bit multiply, and on the JC1060 the
+/// 64-bit IDCT took about 190 ms of a 240 by 240 cover's 280 ms (32 bits: about
+/// 60 ms). A baseline 8-bit JPEG's coefficients lie within 2^11, so the row pass
+/// stays under 2^26; it keeps 2 of its 13 fraction bits (`ROW_SHIFT`), which holds
+/// the column pass under 2^30. Wrapping arithmetic keeps a stream outside that
+/// range defined; its pixels are clamped like any other.
+const IDCT: [[i32; 8]; 8] = [
     [2896, 4017, 3784, 3406, 2896, 2276, 1567, 799],
     [2896, 3406, 1567, -799, -2896, -4017, -3784, -2276],
     [2896, 2276, -1567, -4017, -2896, 799, 3784, 3406],
@@ -30,6 +37,35 @@ const IDCT: [[i64; 8]; 8] = [
     [2896, -3406, 1567, 799, -2896, 4017, -3784, 2276],
     [2896, -4017, 3784, -3406, 2896, -2276, 1567, -799],
 ];
+
+/// The fraction bits the row pass drops, then the column pass.
+const ROW_SHIFT: u32 = 11;
+const COLUMN_SHIFT: u32 = 26 - ROW_SHIFT;
+
+/// The 2-D IDCT of `coefficients` (natural order, dequantized), level-shifted and
+/// clamped to 0..=255.
+fn idct(coefficients: &[i32; 64], out: &mut [i32; 64]) {
+    let mut rows = [0i32; 64];
+    for v in 0..8 {
+        for x in 0..8 {
+            let mut sum = 0i32;
+            for u in 0..8 {
+                sum = sum.wrapping_add(IDCT[x][u].wrapping_mul(coefficients[v * 8 + u]));
+            }
+            rows[v * 8 + x] = sum.wrapping_add(1 << (ROW_SHIFT - 1)) >> ROW_SHIFT;
+        }
+    }
+    for y in 0..8 {
+        for x in 0..8 {
+            let mut sum = 0i32;
+            for v in 0..8 {
+                sum = sum.wrapping_add(IDCT[y][v].wrapping_mul(rows[v * 8 + x]));
+            }
+            out[y * 8 + x] =
+                ((sum.wrapping_add(1 << (COLUMN_SHIFT - 1)) >> COLUMN_SHIFT) + 128).clamp(0, 255);
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Huffman {
@@ -436,13 +472,13 @@ impl BaselineJpegDecoder {
         out: &mut [i32; 64],
     ) -> Option<()> {
         let quant = &self.quant[component.quant];
-        let mut coefficients = [0i64; 64];
+        let mut coefficients = [0i32; 64];
         let size = u32::from(bits.decode(&self.dc[component.dc])?);
         if size > 11 {
             return None;
         }
         component.pred += extend(bits.receive(size), size);
-        coefficients[0] = i64::from(component.pred) * i64::from(quant[0]);
+        coefficients[0] = component.pred.wrapping_mul(i32::from(quant[0]));
         let mut k = 1;
         while k < 64 {
             let rs = bits.decode(&self.ac[component.ac])?;
@@ -459,24 +495,13 @@ impl BaselineJpegDecoder {
                 return None;
             }
             coefficients[usize::from(ZIGZAG[k])] =
-                i64::from(extend(bits.receive(size), size)) * i64::from(quant[k]);
+                extend(bits.receive(size), size).wrapping_mul(i32::from(quant[k]));
             k += 1;
         }
         if k > 64 {
             return None;
         }
-        let mut rows = [0i64; 64];
-        for v in 0..8 {
-            for x in 0..8 {
-                rows[v * 8 + x] = (0..8).map(|u| IDCT[x][u] * coefficients[v * 8 + u]).sum();
-            }
-        }
-        for y in 0..8 {
-            for x in 0..8 {
-                let value: i64 = (0..8).map(|v| IDCT[y][v] * rows[v * 8 + x]).sum();
-                out[y * 8 + x] = (((value + (1 << 25)) >> 26) + 128).clamp(0, 255) as i32;
-            }
-        }
+        idct(&coefficients, out);
         Some(())
     }
 
@@ -524,5 +549,88 @@ impl ArtworkDecoder for BaselineJpegDecoder {
             && (1..=JPEG_THUMB_MAX_EDGE).contains(&edge)
             && out.len() == edge * edge
             && self.decode_inner(jpeg, edge, out).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The IDCT in floating point, level-shifted and clamped like `idct`.
+    fn reference(coefficients: &[i32; 64]) -> [f64; 64] {
+        let s = |u: usize| if u == 0 { 0.5 / 2f64.sqrt() } else { 0.5 };
+        let basis = |x: usize, u: usize| {
+            s(u) * ((2 * x + 1) as f64 * u as f64 * core::f64::consts::PI / 16.0).cos()
+        };
+        core::array::from_fn(|i| {
+            let (y, x) = (i / 8, i % 8);
+            let mut sum = 0.0;
+            for v in 0..8 {
+                for u in 0..8 {
+                    sum += basis(y, v) * basis(x, u) * f64::from(coefficients[v * 8 + u]);
+                }
+            }
+            (sum + 128.0).clamp(0.0, 255.0)
+        })
+    }
+
+    /// Blocks within a baseline JPEG's range, from sparse and small to every
+    /// coefficient at the edge of it: each pixel within one level of the 64-bit IDCT
+    /// this replaced, and within 1.5 of the exact IDCT (the 64-bit one: 0.97; this
+    /// one: 1.10).
+    #[test]
+    fn idct_in_32_bits_stays_within_one_level_of_64_bits() {
+        let mut state = 0x2545_f491u32;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        let mut out = [0i32; 64];
+        for round in 0..2000 {
+            let reach = [16, 256, 2048][round % 3];
+            let coefficients: [i32; 64] = core::array::from_fn(|i| {
+                if i != 0 && next() % 4 != 0 && round % 3 != 2 {
+                    0
+                } else {
+                    (next() % (2 * reach + 1)) as i32 - reach as i32
+                }
+            });
+            idct(&coefficients, &mut out);
+            let before = idct_in_64_bits(&coefficients);
+            for ((got, want), old) in out.iter().zip(reference(&coefficients)).zip(before) {
+                assert!((got - old).abs() <= 1, "{got} against {old} in 64 bits");
+                assert!((f64::from(*got) - want).abs() < 1.5, "{got} against {want}");
+            }
+        }
+    }
+
+    /// The IDCT as it was, in 64 bits.
+    fn idct_in_64_bits(coefficients: &[i32; 64]) -> [i32; 64] {
+        let mut rows = [0i64; 64];
+        for v in 0..8 {
+            for x in 0..8 {
+                rows[v * 8 + x] = (0..8)
+                    .map(|u| i64::from(IDCT[x][u]) * i64::from(coefficients[v * 8 + u]))
+                    .sum();
+            }
+        }
+        core::array::from_fn(|i| {
+            let (y, x) = (i / 8, i % 8);
+            let value: i64 = (0..8)
+                .map(|v| i64::from(IDCT[y][v]) * rows[v * 8 + x])
+                .sum();
+            (((value + (1 << 25)) >> 26) + 128).clamp(0, 255) as i32
+        })
+    }
+
+    /// Coefficients no baseline JPEG holds still give pixels, not an overflow.
+    #[test]
+    fn idct_of_an_impossible_block_is_defined() {
+        let mut out = [0i32; 64];
+        idct(&[i32::MAX; 64], &mut out);
+        idct(&[i32::MIN; 64], &mut out);
+        assert!(out.iter().all(|pixel| (0..=255).contains(pixel)));
     }
 }
