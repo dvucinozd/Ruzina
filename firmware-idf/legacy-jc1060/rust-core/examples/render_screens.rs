@@ -151,15 +151,26 @@ fn demo(ui: &Overview) {
         label: text(label),
         value: text(value),
     };
+    // The lines `slint_ui::show_settings` gives a Web Remote build, the most there are.
+    ui.set_setting_wifi(true);
     ui.set_settings_left(model(vec![
-        line("NETWORK", "Ruzina-AB2D"),
-        line("PASSWORD", "********"),
-        line("WEB", "192.168.4.1"),
+        line("USB 1", "189 tracks"),
+        line("USB 2", "1 track"),
+        line("Deck 1", "44.1 kHz, 0.52 s, 0 underruns"),
+        line("Deck 2", "48.0 kHz, 0.50 s, 0 underruns"),
     ]));
     ui.set_settings_right(model(vec![
-        line("FIRMWARE", "s292"),
-        line("BUILT", "Dec  9 2026 18:00"),
-        line("CONTROLLER", "Pioneer DDJ-FLX4"),
+        line("Controller", "Pioneer DDJ-FLX4"),
+        line("Played", "1:02:03"),
+        line("Limiter", "0 samples"),
+        line("Hot Cues", "saved"),
+        line("Uptime", "1:05:00"),
+        line("Firmware", "s297"),
+        line("Built", "Dec 14 2026 00:56:01"),
+        line("ELF", "368e8cf7"),
+        line("Soak DJ", "off"),
+        line("Wi-Fi", "Ruzina-AB2D"),
+        line("Password", "12345678"),
     ]));
 }
 
