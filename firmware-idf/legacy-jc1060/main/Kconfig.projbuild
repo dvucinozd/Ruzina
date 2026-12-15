@@ -32,7 +32,18 @@ config RUZINA_MEDIA_USB_STICK
     help
         A hub on the HS port carries the controller and a mass-storage stick. The FS
         port stays USB Serial/JTAG, so the PC keeps the console and may power the
-        board. A self-powered hub must not drive 5 V back up its upstream port.
+        board, unless RUZINA_USB_FS_HOST puts the controller there. A self-powered hub
+        must not drive 5 V back up its upstream port.
+
+config RUZINA_USB_FS_HOST
+    bool "The final layout: both USB ports as hosts, the controller on the FS port"
+    default n
+    help
+        Both of the P4's USB controllers are hosts: the HS port for a hub with the
+        sticks, the FS port for the controller, at full speed. The FS port no longer
+        serves USB Serial/JTAG (COM3), so the board takes its power on CN2: never a PC
+        on the FS port while CN2 is powered (two 5 V sources on USB5V_IN). The console
+        stays on UART0 (CN2); images come by OTA, or over UART0 with BOOT.
 
 config RUZINA_PRODUCER_PROFILE
     bool "Diagnostic producer wall partitions and USB service observations"

@@ -358,17 +358,26 @@ them. The owner's listening checks are separate, shorter runs. The
      answer is a hub with its own supply for the sticks; first check with a multimeter that
      the hub (and the FLX4's own power port, if used) puts no 5 V back on the board's VBUS.
      Never two live 5 V sources on `USB5V_IN`.
-  2. **Both USB ports as hosts:** the vendored esp-usb 1.6.0 supports both ESP32-P4 USB
-     controllers at once (`usb_host_config_t.peripheral_map`, dual host since 1.3.0); the
-     firmware installs only the HS one today (`main/usb_host_enum.c`). The FS port then no
-     longer serves USB Serial/JTAG (COM3): images come by OTA, or over UART0 with BOOT.
-     A dual-host install also ignores the deck's own FIFO split (`main/usb_fifo.h`, read
-     back by a first install), so each port's FIFO then comes from the Kconfig bias.
+  2. **Both USB ports as hosts:** written, not yet on the board (it needs step 1). The
+     build flag `--fs-host` installs esp-usb on both P4 controllers
+     (`peripheral_map = BIT0 | BIT1`, `main/usb_host_enum.c`): HS for the hub with the
+     sticks, FS for the controller. The FS PHY then leaves USB Serial/JTAG, so COM3 and its
+     copy of the console go (`sdkconfig.fs-host.defaults`); the console stays on UART0, and
+     images come by OTA, or over UART0 with BOOT. esp-usb ignores a custom FIFO split on
+     two ports, and its own split by any bias leaves the FS port's periodic OUT 128 bytes,
+     under the FLX4's 384-byte packet. A small change to the vendored esp-usb lets each
+     port take its own split ([notice](../firmware-idf/legacy-jc1060/third_party/esp-usb-NOTICE.md)):
+     HS keeps the deck's, FS gets 640 bytes of periodic OUT (`usb_fifo_plan_fs`). The log
+     prints both (`S6_USB_FIFO port=HS` and `port=FS`). Images without the flag install
+     on HS alone, as before.
   3. **The FLX4 at full speed on the FS port:** its audio (4 channels, 48 kHz, 16 bit,
-     384 bytes a millisecond) fits a full-speed isochronous endpoint (up to 1023), and the
-     UAC code already chooses by speed (`ruzina_legacy_uac_select`), but the FLX4 has only
-     run at high speed so far. Measure fills and underruns. On its own controller its audio
-     is apart from the stick's reads, and the boot drop (`Enqueue URB error`) may go.
+     384 bytes a millisecond) fits a full-speed isochronous endpoint (up to 1023). The UAC
+     code chooses by speed (`ruzina_legacy_uac_select`), and a host test now selects the
+     FLX4's alternate at full speed when its endpoint says bInterval 1, as a full-speed
+     descriptor should. The FLX4 has only run at high speed so far, so its real full-speed
+     descriptor is first seen on the board. A UAC2 controller (the S2 MK3) is refused at
+     full speed. Measure fills and underruns. On its own controller its audio is apart
+     from the stick's reads, and the boot drop (`Enqueue URB error`) may go.
   4. **Two sticks:** done on today's layout ([two sticks](reviews/2026-12-06-two-sticks.md)), with the FLX4 and both sticks on the
      powered hub (it puts no 5 V back on its USB-C, measured 2026-12-05). The sticks must
      be high-speed: a full-speed one behind the hub has no transaction translator. In
