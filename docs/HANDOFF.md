@@ -669,6 +669,12 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   and `fl32`, one hash per local upload, fewer Web Remote redraws. Left open: V-06, which
   needs a Hercules or an S2 on the board, and the headphones' −12 dB ceiling, which the
   owner judges by ear.
+- **Review of main `8807b2cf` (2026-12-15):** an outside review, 11 findings, each
+  checked in the code. Findings 01–03 are fixed in #280: UAC2 mixes at its clock's rate
+  (the S2 MK3 would have been silent), a refused MIDI IN submit is tried again, and a
+  controller that went away closes before new devices are looked at. On s311 (all of main
+  `047d5c59`) the owner played on the FLX4 and put it back twice, and took USB 2 out and
+  back: "sve radi", 0/0 underruns. The rest (04–11) is smaller or a design question.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
