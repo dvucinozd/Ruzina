@@ -226,6 +226,8 @@ fn inpulse_500_is_paced_by_its_feedback(config: &[u8]) {
     // no SET_CUR; feedback on IN 0x81, refreshed every 2^5 ms.
     assert_eq!(info, [1, 1, 0x01, 540, 4, 3, 44_100, 0, 0x81, 5, 0, 0]);
     assert_eq!(reject(), [0, 0, 0]);
+    // The mix renders for the endpoint's rate.
+    assert_eq!(with(|state| stream_rate(state)), 44_100);
     // Before any reading: the nominal 44.1 frames per ms.
     assert_eq!(feedback_stats(), [0, 0, 0, 44_100 * 65_536 / 1000]);
     let mut out = vec![0u8; 6 * 540];
@@ -327,6 +329,12 @@ fn s2_mk3_negotiates_its_clock(config: &[u8]) {
     let [state, rate, retries, detail] = clock_status();
     assert_eq!((state, rate, detail), (2, 48_000, 0));
     assert_eq!(retries, 2);
+    // The mix renders for the clock's rate. A UAC2 alternate has no UAC1 selection,
+    // whose rate the fill once read: the S2 MK3 then got a mix at 0 Hz, silence.
+    assert_eq!(
+        with(|state| (state.selected.is_none(), stream_rate(state))),
+        (true, 48_000)
+    );
     // Ready: SET_INTERFACE to alternate 1 of interface 1, no endpoint SET_CUR.
     let mut request = [0u8; 11];
     // SAFETY: eleven writable bytes.
@@ -448,6 +456,7 @@ fn a_refused_configuration_names_its_reason() {
     // A selection clears the reason; the FLX4 has no feedback to follow.
     assert_eq!(select_config(&flx4_config(), true), 1);
     assert_eq!(reject(), [0, 0, 0]);
+    assert_eq!(with(|state| stream_rate(state)), 48_000);
     assert_eq!(feedback(&feedback_wire(48.0)), -1);
     assert_eq!(feedback_stats(), [0, 0, 0, 0]);
 }

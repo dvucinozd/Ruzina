@@ -653,7 +653,7 @@ pub unsafe extern "C" fn ruzina_legacy_uac_fill(
     let [left, right] = crate::controller_midi::playing();
     #[cfg(feature = "deck-mix")]
     with(|state| {
-        let rate = state.selected.map_or(0, |chosen| chosen.rate);
+        let rate = stream_rate(state);
         fill_from(state, out, sizes, |_, main, headphones| {
             crate::deck_mix::with(|mix| mix.fill(main, headphones, rate, [left, right]));
             // MAIN to the external DAC instead, when the settings choose it.
@@ -662,6 +662,14 @@ pub unsafe extern "C" fn ruzina_legacy_uac_fill(
             left || right
         })
     })
+}
+
+/// The rate the mix renders for: the stream's, a UAC1 endpoint's or a UAC2 clock's. A
+/// UAC2 alternate has no UAC1 selection (`state.selected` is `None` for it), so the rate
+/// is never read from there; 0 while nothing streams, which the mix answers with silence.
+#[cfg(any(test, feature = "deck-mix"))]
+fn stream_rate(state: &State) -> u32 {
+    state.stream.map_or(0, |stream| stream.rate)
 }
 
 /// Packs one 1 ms packet per entry of `sizes` into `out`, the tone on the

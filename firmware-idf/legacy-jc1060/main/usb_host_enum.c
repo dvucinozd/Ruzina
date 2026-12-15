@@ -51,6 +51,7 @@ static usb_transfer_t *midi_in, *midi_out;
 static uint8_t midi_interface = 0xff;
 static bool midi_in_busy, midi_out_busy;
 static TickType_t midi_retry_at; /* 0: none; else tick to resubmit after an error */
+static uint32_t midi_backoff_ms; /* the wait after the last refused submit; 0 after a good one */
 static TickType_t lamp_off_at;   /* 0: none; else tick to clear the lamp test */
 static TickType_t out_hold_until; /* 0: none; else no Bulk-OUT before this tick */
 static uint32_t midi_transfers, midi_events, midi_errors, out_transfers, out_bytes, out_errors;
@@ -120,6 +121,30 @@ void ruzina_bridge_midi_event(uint32_t deck, uint32_t control, uint32_t kind, in
 #endif
 }
 
+/* Tries the client task again after `ms`. */
+static void midi_retry_in(uint32_t ms)
+{
+    midi_retry_at = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
+    if (!midi_retry_at) midi_retry_at = 1;
+}
+
+/* Puts the one Bulk-IN up. A refused submit leaves nothing in flight, so no callback
+ * would ever come to try again: the client task tries again instead, after a wait that
+ * doubles from 100 ms up to 2 s, for as long as the device stays. */
+static void midi_in_submit(void)
+{
+    const esp_err_t err = usb_host_transfer_submit(midi_in);
+    if (err == ESP_OK) {
+        midi_in_busy = true;
+        midi_backoff_ms = 0;
+        return;
+    }
+    midi_errors++;
+    midi_backoff_ms = !midi_backoff_ms ? 100 : midi_backoff_ms >= 1000 ? 2000 : midi_backoff_ms * 2;
+    midi_retry_in(midi_backoff_ms);
+    printf("midi_in submit=%s retry_ms=%" PRIu32 "\n", esp_err_to_name(err), midi_backoff_ms);
+}
+
 static void midi_in_done(usb_transfer_t *transfer)
 {
     midi_in_busy = false;
@@ -135,15 +160,12 @@ static void midi_in_done(usb_transfer_t *transfer)
          * event; retry from the client task after a grace period instead. */
         midi_errors++;
         printf("midi_in status=%d retry_ms=100\n", transfer->status);
-        midi_retry_at = xTaskGetTickCount() + pdMS_TO_TICKS(100);
-        if (!midi_retry_at) midi_retry_at = 1;
+        midi_retry_in(100);
         fflush(stdout);
         return;
     }
     /* Keep exactly one Bulk-IN outstanding while the device stays open. */
-    if (device && !gone && transfer->status == USB_TRANSFER_STATUS_COMPLETED
-            && usb_host_transfer_submit(transfer) == ESP_OK)
-        midi_in_busy = true;
+    if (device && !gone && transfer->status == USB_TRANSFER_STATUS_COMPLETED) midi_in_submit();
     fflush(stdout);
 }
 
@@ -160,8 +182,7 @@ static void midi_retry(void)
     midi_flush();
     if (!midi_retry_at || (int32_t)(xTaskGetTickCount() - midi_retry_at) < 0) return;
     midi_retry_at = 0;
-    if (device && !gone && midi_in && !midi_in_busy && usb_host_transfer_submit(midi_in) == ESP_OK)
-        midi_in_busy = true;
+    if (device && !gone && midi_in && !midi_in_busy) midi_in_submit();
 }
 
 /* Claims the first MIDI streaming interface (class 01/03) that has a Bulk-IN
@@ -189,8 +210,7 @@ static void midi_start(const usb_device_desc_t *dev, const usb_config_desc_t *co
         midi_in->bEndpointAddress = in;
         midi_in->callback = midi_in_done;
         midi_in->num_bytes = mps;
-        err = usb_host_transfer_submit(midi_in);
-        midi_in_busy = err == ESP_OK;
+        midi_in_submit(); /* a refusal is tried again from the client task */
     }
     /* Bulk-OUT on the same interface carries the LED echo and lamp test. */
     esp_err_t out_err = ESP_ERR_NOT_FOUND;
@@ -222,6 +242,7 @@ static bool midi_stop(void)
     }
     if (midi_in_busy || midi_out_busy) { printf("usb_midi drain=HELD\n"); return false; }
     midi_retry_at = lamp_off_at = out_hold_until = 0;
+    midi_backoff_ms = 0;
     uint32_t totals[8];
     ruzina_legacy_midi_totals(totals);
     uint32_t overflow = ruzina_legacy_midi_out_overflow();
@@ -400,6 +421,20 @@ static void client_task(void *unused)
          * until then they wait. */
         for (int i = 0; i < MSC_SLOTS; i++)
             if (msc[i].gone && msc_idle(&msc[i])) msc_unbind(&msc[i]);
+#endif
+        /* The controller that went away closes before any new device is looked at: until
+         * then `device` is still its handle, and a new controller would be taken for a
+         * stick and closed. While its audio or MIDI still drains, the new devices wait. */
+        if (gone && device) {
+            if (!uac_stop()) continue;
+            if (!midi_stop()) continue;
+            gone = false;
+            usb_host_device_close(client, device);
+            device = NULL;
+            printf("usb_detach n=%" PRIu32 "\n", ++detaches);
+            fflush(stdout);
+        }
+#if CONFIG_RUZINA_MEDIA_USB_STICK
         while (pending_count && !msc_closing()) {
 #else
         while (pending_count) {
@@ -421,15 +456,6 @@ static void client_task(void *unused)
             }
 #endif
             if (!device) report(address);
-        }
-        if (gone && device) {
-            if (!uac_stop()) continue;
-            if (!midi_stop()) continue;
-            gone = false;
-            usb_host_device_close(client, device);
-            device = NULL;
-            printf("usb_detach n=%" PRIu32 "\n", ++detaches);
-            fflush(stdout);
         }
         uac_start_poll();
         uac_clock_poll();
