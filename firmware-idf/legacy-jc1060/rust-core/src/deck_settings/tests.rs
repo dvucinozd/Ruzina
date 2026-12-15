@@ -79,6 +79,11 @@ fn a_change_is_saved_once_it_has_been_quiet() {
     owe_again();
     assert!(take_owed(SAVE_QUIET_MS).unwrap().load_lock);
     assert_eq!(take_owed(SAVE_QUIET_MS * 2), None);
+    // A change made after the saver read its clock is not quiet yet, not ages old.
+    change(1_001, |s| s.load_lock = false);
+    assert_eq!(take_owed(1_000), None);
+    assert_eq!(take_owed(1_001 + SAVE_QUIET_MS - 1), None);
+    assert!(!take_owed(1_001 + SAVE_QUIET_MS).unwrap().load_lock);
 }
 
 #[test]

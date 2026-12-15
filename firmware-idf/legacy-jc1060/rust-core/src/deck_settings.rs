@@ -92,11 +92,12 @@ pub(crate) fn change(now_ms: u32, edit: impl Fn(&mut ProductSettings)) -> Produc
 }
 
 /// The settings to save now, once the last change has been quiet long enough. Taking
-/// them clears the debt; a change after this owes a new save.
+/// them clears the debt; a change after this owes a new save. A change stamped after
+/// `now_ms` (another task changed them after the caller read its clock) is not quiet:
+/// the clock may wrap, so "after" is less than half its range ahead.
 pub(crate) fn take_owed(now_ms: u32) -> Option<ProductSettings> {
-    if !OWED.load(Ordering::Acquire)
-        || now_ms.wrapping_sub(CHANGED_MS.load(Ordering::Relaxed)) < SAVE_QUIET_MS
-    {
+    let quiet = now_ms.wrapping_sub(CHANGED_MS.load(Ordering::Relaxed));
+    if !OWED.load(Ordering::Acquire) || !(SAVE_QUIET_MS..=u32::MAX / 2).contains(&quiet) {
         return None;
     }
     OWED.swap(false, Ordering::AcqRel).then(current)

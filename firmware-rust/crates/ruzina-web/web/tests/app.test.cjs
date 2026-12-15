@@ -31,6 +31,7 @@ function harness() {
   const context=vm.createContext({document, URLSearchParams, Uint32Array, XMLHttpRequest,
     crypto:{getRandomValues:a=>a}, Date:{now:()=>now},
     setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length;},
+    clearTimeout:id=>{if(id&&timers[id-1]) timers[id-1].cleared=true;},
     fetch:(url,init)=>new Promise((resolve,reject)=>calls.push({url,init,resolve,reject}))});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../app.js'),'utf8')+
     '\nglobalThis.testApi={control,pollStatus,renderDeck,dragging,renderSettings,settingParams,passwordProblem,changePassword,firmwareProblem,installFirmware};',context);
@@ -321,10 +322,11 @@ test('the search redraws the list once typing pauses, from the latest text',asyn
   const before=h.timers.length;
   search.value='a'; search.listeners.input(); search.value='alp'; search.listeners.input();
   assert.equal(list.children.length,3,'nothing redrawn while typing');
-  const redraws=h.timers.slice(before).filter(t=>t.delay===150);
-  assert.equal(redraws.length,1,'one redraw for both keys');
-  redraws[0].fn();
+  const waits=h.timers.slice(before).filter(t=>t.delay===150);
+  assert.equal(waits.length,2,'each key starts the wait again');
+  assert.deepEqual(waits.map(t=>!!t.cleared),[true,false],'the first key\'s wait is called off');
+  waits[1].fn();
   assert.deepEqual(list.children.map(row=>row.children[0].children[0].textContent),['Alpha','Alps']);
   search.value='z'; search.listeners.input();
-  assert.equal(h.timers.slice(before).filter(t=>t.delay===150).length,2,'a later key schedules again');
+  assert.equal(h.timers.slice(before).filter(t=>t.delay===150).length,3,'a later key waits again');
 });

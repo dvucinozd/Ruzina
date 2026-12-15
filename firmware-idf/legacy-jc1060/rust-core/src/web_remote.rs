@@ -53,7 +53,8 @@ pub(crate) struct Exchange {
 const TAKE_MS: u32 = 250;
 /// How long it then waits for the answer, which the USB task gives in the same turn.
 const ANSWER_MS: u32 = 1_000;
-/// One wait's length.
+/// One wait's length, as asked: the task's tick may make it longer, so each wait counts
+/// what it really took (`ruzina_web_wait`).
 const STEP_MS: u32 = 2;
 
 /// The engine did it.
@@ -111,8 +112,7 @@ impl Exchange {
                     return None;
                 }
             }
-            wait();
-            waited += STEP_MS;
+            waited += wait();
         }
     }
 
@@ -132,15 +132,25 @@ impl Exchange {
         (answered >> 8 == ticket).then_some(answered as u8)
     }
 
-    /// USB task: the waiting request's ticket and arguments, if one waits.
+    /// USB task: the waiting request's ticket and arguments, if one waits. The arguments
+    /// are read before the request is taken down, and it is taken only if it is still the
+    /// same ticket: a request the web task withdrew and replaced meanwhile is never run
+    /// with the new one's arguments.
     fn take(&self) -> Option<(u32, [u32; 3])> {
-        let ticket = self.asked.swap(0, Ordering::Acquire);
-        (ticket != 0).then(|| {
-            (
-                ticket,
-                self.args.each_ref().map(|a| a.load(Ordering::Relaxed)),
-            )
-        })
+        loop {
+            let ticket = self.asked.load(Ordering::Acquire);
+            if ticket == 0 {
+                return None;
+            }
+            let args = self.args.each_ref().map(|a| a.load(Ordering::Relaxed));
+            if self
+                .asked
+                .compare_exchange(ticket, 0, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Some((ticket, args));
+            }
+        }
     }
 
     /// USB task: the answer to the request with `ticket`.
@@ -165,9 +175,12 @@ pub(crate) static LOAD_GENERATIONS: [AtomicU32; 2] = [const { AtomicU32::new(0) 
 
 /// One short wait of the web task.
 #[cfg(not(test))]
-fn wait() {
+/// Waits about [`STEP_MS`]; returns the milliseconds it took. FreeRTOS waits whole ticks,
+/// 10 ms at the board's 100 Hz, so counting `STEP_MS` a wait made the time limits five
+/// times longer than they say.
+fn wait() -> u32 {
     unsafe extern "C" {
-        fn ruzina_web_wait(ms: u32);
+        fn ruzina_web_wait(ms: u32) -> u32;
     }
     // SAFETY: a plain delay of the calling task, the web task.
     unsafe { ruzina_web_wait(STEP_MS) }
@@ -181,12 +194,13 @@ std::thread_local! {
 }
 
 #[cfg(test)]
-fn wait() {
+fn wait() -> u32 {
     USB_TURN.with(|turn| {
         if let Some(turn) = turn.borrow_mut().as_mut() {
             turn();
         }
     });
+    STEP_MS
 }
 
 /// What the web task keeps between requests: the catalog and each deck's track.
