@@ -353,13 +353,16 @@ pub fn parse_aiff_common(input: &[u8], aifc: bool) -> Result<WavPcm16Format, Wav
         Little,
         Float,
     }
-    let coding = if aifc {
+    // The coding, and the sample size a type names itself (0: the size field says).
+    let (coding, named_bits) = if aifc {
         match &input[18..22] {
             // Big-endian two's complement: `twos` is QuickTime's name for it, and
-            // `in24`/`in32` name the size as well (the size field is still read).
-            b"NONE" | b"twos" | b"in24" | b"in32" => Coding::Big,
-            b"sowt" => Coding::Little,
-            b"fl32" | b"FL32" => Coding::Float,
+            // `in24`/`in32` name the size as well.
+            b"NONE" | b"twos" => (Coding::Big, 0),
+            b"in24" => (Coding::Big, 24),
+            b"in32" => (Coding::Big, 32),
+            b"sowt" => (Coding::Little, 0),
+            b"fl32" | b"FL32" => (Coding::Float, 32),
             other => {
                 return Err(WavError::UnsupportedCompression([
                     other[0], other[1], other[2], other[3],
@@ -367,8 +370,13 @@ pub fn parse_aiff_common(input: &[u8], aifc: bool) -> Result<WavPcm16Format, Wav
             }
         }
     } else {
-        Coding::Big
+        (Coding::Big, 0)
     };
+    // A type that names its size and a size field that says otherwise contradict each
+    // other: which one the file's samples follow is not known, so it is refused.
+    if named_bits != 0 && bits != named_bits {
+        return Err(WavError::UnsupportedBitsPerSample(bits));
+    }
     let sample = match (bits.div_ceil(8), coding) {
         (2, Coding::Big) => PcmSample::S16Be,
         (3, Coding::Big) => PcmSample::S24Be,
@@ -394,16 +402,20 @@ pub fn parse_aiff_frames(input: &[u8]) -> Result<u32, WavError> {
     ]))
 }
 
-/// The 80-bit IEEE extended sample rate of `COMM`, whole hertz only. The
-/// format keeps its integer bit: a mantissa without it is not normalized, and
-/// its value is not what the exponent says.
+/// The 80-bit IEEE extended sample rate of `COMM`, whole hertz only: a rate with a
+/// fraction is refused. The format keeps its integer bit: a mantissa without it is not
+/// normalized, and its value is not what the exponent says.
 fn extended_rate(b: &[u8]) -> Option<u32> {
     let exponent = i32::from(u16::from_be_bytes([b[0] & 0x7f, b[1]])) - 16_383;
     if b[0] & 0x80 != 0 || b[2] & 0x80 == 0 || !(0..=31).contains(&exponent) {
         return None;
     }
-    let mantissa = u32::from_be_bytes([b[2], b[3], b[4], b[5]]);
-    Some(mantissa >> (31 - exponent))
+    let mantissa = u64::from_be_bytes([b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9]]);
+    let fraction_bits = 63 - exponent as u32;
+    if mantissa & ((1u64 << fraction_bits) - 1) != 0 {
+        return None;
+    }
+    u32::try_from(mantissa >> fraction_bits).ok()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -950,10 +962,24 @@ mod tests {
                 (sample, usize::from(bits / 4))
             );
         }
-        assert_eq!(
-            parse_aiff_common(&comm(2, 16, AIFF_44100, b"fl32"), true),
-            Err(WavError::UnsupportedBitsPerSample(16))
-        );
+        // A type that names its size refuses a size field that says otherwise.
+        for (kind, bits) in [
+            (b"fl32", 16),
+            (b"fl32", 25),
+            (b"in24", 16),
+            (b"in24", 20),
+            (b"in32", 24),
+            (b"in32", 31),
+        ] {
+            assert_eq!(
+                parse_aiff_common(&comm(2, bits, AIFF_44100, kind), true),
+                Err(WavError::UnsupportedBitsPerSample(bits)),
+                "{kind:?} {bits}"
+            );
+        }
+        // Types that name no size take it from the field: 20 bits in three bytes.
+        let twenty = parse_aiff_common(&comm(2, 20, AIFF_44100, b"twos"), true).unwrap();
+        assert_eq!(twenty.sample, PcmSample::S24Be);
         let float = parse_aiff_common(&comm(2, 32, AIFF_44100, b"fl32"), true).unwrap();
         let mut source = [0u8; 8];
         source[..4].copy_from_slice(&0.5f32.to_be_bytes());
@@ -973,6 +999,23 @@ mod tests {
         rate[2] &= 0x7f;
         assert_eq!(
             parse_aiff_common(&comm(2, 16, rate, b"NONE"), true),
+            Err(WavError::InvalidSampleRate)
+        );
+    }
+
+    #[test]
+    fn a_sample_rate_with_a_fraction_is_refused() {
+        // 44 100.5 Hz: the bit below the units, in the first and the last mantissa byte.
+        let mut half = AIFF_44100;
+        half[2..10].copy_from_slice(&((44_100u64 << 1 | 1) << (63 - 16)).to_be_bytes());
+        assert_eq!(
+            parse_aiff_common(&comm(2, 16, half, b"NONE"), true),
+            Err(WavError::InvalidSampleRate)
+        );
+        let mut low = AIFF_44100;
+        low[9] = 1;
+        assert_eq!(
+            parse_aiff_common(&comm(2, 16, low, b"NONE"), true),
             Err(WavError::InvalidSampleRate)
         );
     }

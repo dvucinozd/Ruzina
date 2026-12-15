@@ -34,7 +34,7 @@ pub(crate) enum DacStatus {
     Idle,
     /// Streaming at this rate.
     Running(u32),
-    /// The I2S driver failed to start.
+    /// The I2S driver failed to start, or stopped taking frames (`main_dac.c`).
     Failed,
 }
 
@@ -53,7 +53,7 @@ pub(crate) trait Dac {
 pub(crate) enum MainState {
     Controller,
     ExternalDac,
-    /// The external DAC is chosen but its driver failed to start: MAIN is silent.
+    /// The external DAC is chosen but its driver failed: MAIN is silent.
     DacFailed,
 }
 

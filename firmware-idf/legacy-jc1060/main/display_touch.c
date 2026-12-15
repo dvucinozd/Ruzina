@@ -619,13 +619,38 @@ void ruzina_rtc_start(i2c_master_bus_handle_t bus);
 static i2c_master_dev_handle_t touch;
 static uint16_t touch_width, touch_height;
 
-static esp_err_t read_touch(uint16_t reg, uint8_t *data, size_t size)
+static esp_err_t read_touch_from(i2c_master_dev_handle_t device, uint16_t reg, uint8_t *data, size_t size)
 {
     uint8_t address[2] = {reg >> 8, reg & 255};
-    return i2c_master_transmit_receive(touch, address, 2, data, size, 100);
+    return i2c_master_transmit_receive(device, address, 2, data, size, 100);
 }
 
-/* Finds the controller, checks its ID and reads the current RAM config size. */
+static esp_err_t read_touch(uint16_t reg, uint8_t *data, size_t size)
+{
+    return read_touch_from(touch, reg, data, size);
+}
+
+/* Checks the controller's ID and reads its current RAM config size into `touch_width` and
+ * `touch_height`. */
+static esp_err_t check_touch(i2c_master_dev_handle_t device, uint16_t address)
+{
+    uint8_t id[4], dimensions[4];
+    esp_err_t err = read_touch_from(device, 0x8140, id, sizeof(id));
+    if (err != ESP_OK) return err;
+    if (memcmp(id, "911", 3) != 0) return ESP_ERR_INVALID_RESPONSE;
+    err = read_touch_from(device, 0x8048, dimensions, sizeof(dimensions));
+    if (err != ESP_OK) return err;
+    const uint16_t width = dimensions[0] | dimensions[1]<<8, height = dimensions[2] | dimensions[3]<<8;
+    if (width<2 || height<2 || width>4096 || height>4096) return ESP_ERR_INVALID_RESPONSE;
+    touch_width = width; touch_height = height;
+    printf("S6_TOUCH_ID address=0x%02x id=%02x%02x%02x%02x config_size=%ux%u mode=POLLING reset_irq=UNTOUCHED\n",
+           address,id[0],id[1],id[2],id[3],touch_width,touch_height);
+    return ESP_OK;
+}
+
+/* Finds the controller, checks its ID and reads the current RAM config size. Polls use
+ * the controller only once all of that passed: a rejected one stays unused, so no poll
+ * scales by a size it refused. */
 esp_err_t ruzina_touch_start(void)
 {
     esp_err_t err;
@@ -640,15 +665,14 @@ esp_err_t ruzina_touch_start(void)
     else if (i2c_master_probe(i2c, 0x14, 100) == ESP_OK) address=0x14;
     if (!address) return ESP_ERR_NOT_FOUND;
     i2c_device_config_t dev = {.dev_addr_length=I2C_ADDR_BIT_LEN_7, .device_address=address, .scl_speed_hz=100000};
-    TRY(i2c_master_bus_add_device(i2c, &dev, &touch));
-    uint8_t id[4], dimensions[4];
-    TRY(read_touch(0x8140, id, sizeof(id)));
-    if (memcmp(id, "911", 3) != 0) return ESP_ERR_INVALID_RESPONSE;
-    TRY(read_touch(0x8048, dimensions, sizeof(dimensions)));
-    touch_width=dimensions[0] | dimensions[1]<<8; touch_height=dimensions[2] | dimensions[3]<<8;
-    if (touch_width<2 || touch_height<2 || touch_width>4096 || touch_height>4096) return ESP_ERR_INVALID_RESPONSE;
-    printf("S6_TOUCH_ID address=0x%02x id=%02x%02x%02x%02x config_size=%ux%u mode=POLLING reset_irq=UNTOUCHED\n",
-           address,id[0],id[1],id[2],id[3],touch_width,touch_height);
+    i2c_master_dev_handle_t device;
+    TRY(i2c_master_bus_add_device(i2c, &dev, &device));
+    err = check_touch(device, address);
+    if (err != ESP_OK) {
+        i2c_master_bus_rm_device(device);
+        return err;
+    }
+    touch = device;
     return ESP_OK;
 #undef TRY
 }

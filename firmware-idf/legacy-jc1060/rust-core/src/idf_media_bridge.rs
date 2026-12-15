@@ -713,7 +713,7 @@ pub extern "C" fn ruzina_legacy_settings_service() {
         return;
     }
     if !crate::media_signal::playing().into_iter().any(|p| p)
-        && let Some(settings) = crate::deck_settings::take_owed((started / 1_000) as u32)
+        && let Some(settings) = crate::deck_settings::take_owed((now_us() / 1_000) as u32)
     {
         match settings_flash::save(&settings, audio_still) {
             Saved::Yes => {

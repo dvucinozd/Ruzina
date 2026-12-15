@@ -390,12 +390,12 @@ function sameIdentity(a, b) {
   return !!a && !!b && a.boot === b.boot && a.stick === b.stick && a.revision === b.revision;
 }
 
-// The search field redraws the list once typing pauses, not on every key.
-let searchPending = false;
+// The search field redraws the list once typing pauses for 150 ms, not on every key:
+// each key starts the wait again.
+let searchTimer = null;
 function searchSoon() {
-  if (searchPending) return;
-  searchPending = true;
-  setTimeout(() => { searchPending = false; renderLibrary(); }, 150);
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { searchTimer = null; renderLibrary(); }, 150);
 }
 
 function renderLibrary() {

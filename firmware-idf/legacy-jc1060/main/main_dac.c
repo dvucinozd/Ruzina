@@ -41,6 +41,9 @@
  * brings 6 ms at a time, and the task starts moving frames once one fill's worth waits. */
 #define MAIN_DAC_RING 1024u
 #define MAIN_DAC_PRIME 288u
+/* Writes in a row that the driver takes nothing of before the stream counts as failed:
+ * at least 20 ticks, 200 ms. */
+#define MAIN_DAC_WRITE_FAILURES 20u
 
 static i2s_chan_handle_t main_dac;
 static uint32_t main_dac_rate;
@@ -52,6 +55,9 @@ static uint32_t main_dac_head, main_dac_tail;
  * runs at, 0 while stopped or starting, -1 when the driver failed. */
 static uint32_t main_dac_wanted;
 static int32_t main_dac_status;
+/* Requests made; the task answers each one with a status, even one that changes nothing
+ * it serves (a stop and a start before it looked). */
+static uint32_t main_dac_asks;
 /* Counters: frames queued and dropped by the fill; frames sent, times the ring ran empty
  * and starts by the task. */
 static uint32_t main_dac_written, main_dac_dropped, main_dac_sent, main_dac_starved, main_dac_starts;
@@ -163,19 +169,29 @@ static void main_dac_run(void *arg)
 {
     (void)arg;
     static int16_t chunk[MAIN_DAC_BUFFER_FRAMES * 2];
-    uint32_t serving = 0;
+    uint32_t serving = 0, answered = 0, failures = 0;
     bool primed = false;
     for (;;) {
-        const uint32_t wanted = __atomic_load_n(&main_dac_wanted, __ATOMIC_ACQUIRE);
-        if (wanted != serving) {
+        const uint32_t asks = __atomic_load_n(&main_dac_asks, __ATOMIC_ACQUIRE);
+        if (asks != answered) {
+            const uint32_t wanted = __atomic_load_n(&main_dac_wanted, __ATOMIC_ACQUIRE);
             int32_t status = 0;
-            main_dac_drain(chunk);
-            if (wanted == 0) main_dac_stop();
-            else status = main_dac_start(wanted) == ESP_OK ? (int32_t)wanted : -1;
-            /* Anything the fill queued for the old stream after the drain is dropped. */
-            __atomic_store_n(&main_dac_tail, __atomic_load_n(&main_dac_head, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
-            primed = false;
-            serving = wanted;
+            if (wanted != serving) {
+                main_dac_drain(chunk);
+                if (wanted == 0) main_dac_stop();
+                else status = main_dac_start(wanted) == ESP_OK ? (int32_t)wanted : -1;
+                /* Anything the fill queued for the old stream after the drain is dropped. */
+                __atomic_store_n(&main_dac_tail, __atomic_load_n(&main_dac_head, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+                primed = false;
+                failures = 0;
+                serving = wanted;
+            } else if (wanted) {
+                /* Asked again for the rate it serves: answer again, or the request's
+                 * status, cleared when it was made, would stay "starting" for good. */
+                status = main_dac_running ? (int32_t)wanted : -1;
+            }
+            /* A newer request read with an older count is answered again next turn. */
+            answered = asks;
             __atomic_store_n(&main_dac_status, status, __ATOMIC_RELEASE);
         }
         if (!main_dac_running) {
@@ -211,6 +227,20 @@ static void main_dac_run(void *arg)
         if (err != ESP_OK || taken < frames) {
             main_dac_short_writes++;
             main_dac_last_error = err;
+        }
+        if (taken) {
+            failures = 0;
+        } else if (++failures >= MAIN_DAC_WRITE_FAILURES) {
+            /* The driver takes nothing, write after write: stop the stream and report the
+             * DAC failed, as after a failed start, until the next request. */
+            printf("main_dac failed writes=%" PRIu32 " error=%s\n", failures, esp_err_to_name(err));
+            main_dac_stop();
+            __atomic_store_n(&main_dac_status, -1, __ATOMIC_RELEASE);
+            failures = 0;
+        } else {
+            /* An error that comes back at once would keep this task, above the screen's,
+             * from ever waiting. */
+            vTaskDelay(1);
         }
     }
 }
@@ -265,6 +295,7 @@ void ruzina_main_dac_request(uint32_t rate)
     if (__atomic_load_n(&main_dac_wanted, __ATOMIC_ACQUIRE) == rate) return;
     __atomic_store_n(&main_dac_status, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&main_dac_wanted, rate, __ATOMIC_RELEASE);
+    __atomic_fetch_add(&main_dac_asks, 1, __ATOMIC_RELEASE);
 }
 
 /* The rate the stream runs at; 0 while stopped or starting; -1 when it failed. */

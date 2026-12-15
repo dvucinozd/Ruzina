@@ -62,11 +62,14 @@ extern bool ruzina_web_deck_playing(void);
 extern bool ruzina_rtc_clock(uint32_t *unix);
 
 /* Called from ruzina_web_handle: the web task waits a moment for the USB task to answer a
- * load or a seek. At least one tick, so the USB task gets its turn. */
-void ruzina_web_wait(uint32_t ms)
+ * load or a seek. At least one tick, so the USB task gets its turn; returns the
+ * milliseconds that is, which the caller counts against its limits. */
+uint32_t ruzina_web_wait(uint32_t ms)
 {
-    const TickType_t ticks = pdMS_TO_TICKS(ms);
-    vTaskDelay(ticks ? ticks : 1);
+    TickType_t ticks = pdMS_TO_TICKS(ms);
+    if (!ticks) ticks = 1;
+    vTaskDelay(ticks);
+    return (uint32_t)ticks * portTICK_PERIOD_MS;
 }
 
 static const char *const hosted_tasks[] = {
