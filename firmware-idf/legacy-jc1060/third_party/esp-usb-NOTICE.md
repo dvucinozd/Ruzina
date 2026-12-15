@@ -1,8 +1,8 @@
 # Vendored USB Host Library (`espressif/usb` 1.6.0)
 
 `esp-usb-1.6.0/usb/` holds all 28 files of the Espressif component registry
-archive `espressif__usb-v1.6.0.zip`, unmodified except for one change in
-`src/ext_port.c` (see below). The archive was downloaded on
+archive `espressif__usb-v1.6.0.zip`, unmodified except for two changes, in
+`src/ext_port.c` and `src/hcd_dwc.c` (see below). The archive was downloaded on
 2026-10-31 with the owner's approval from
 `https://components-file.espressif.com/components/espressif/usb/1.6.0/`.
 
@@ -27,7 +27,9 @@ diagnostic requires it. `.gitattributes` keeps the files byte-identical, and
 the build manifest hashes them with the other sources. There is no managed or
 wildcard registry dependency.
 
-## The change
+## The changes
+
+### A stale port change on recycle
 
 `src/ext_port.c`, `handle_recycle()`, under a `Ruzina (JC1060 deck)` comment: a
 port whose status is outdated (a SetPortFeature or ClearPortFeature is still in
@@ -43,3 +45,21 @@ had no fix by 2026-12-13.
   `0760b3c8ef14813db621b66c19d27caea5391793c592ca480b6ce18121797736`
 - To move to a newer esp-usb, check whether its `handle_recycle()` still
   asserts on a stale change, and carry the change over if it does.
+
+### Each root port's FIFO split
+
+`src/hcd_dwc.c`, under `Ruzina (JC1060 deck)` comments: a weak
+`ruzina_usb_port_fifo()` that chooses nothing, and a call to it in
+`hcd_port_init()` right after the split from the Kconfig bias. When it returns
+true, its RX, non-periodic and periodic TX line counts replace that split for
+the port. esp-usb ignores `fifo_settings_custom` once it installs on more than
+one port, and the P4's HS and FS controllers have FIFOs of different sizes. The
+deck's `--fs-host` image installs on both (`main/usb_host_enum.c`) and defines
+the hook (`main/usb_fifo.h`): on HS the split it already gave as a custom FIFO,
+and on FS room for one 540-byte isochronous packet. Every other image leaves the
+weak default, so its split is as before.
+
+- Upstream `src/hcd_dwc.c` SHA-256:
+  `f7be5cff2be70176baab93e1b4e643e1d5bd3cd56383f01cc79392c76c5adc15`
+- To move to a newer esp-usb, check whether it accepts a FIFO split per port
+  on a dual install; carry the hook over if it does not.

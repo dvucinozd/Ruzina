@@ -1,0 +1,7 @@
+# The final layout (--fs-host): both USB ports are hosts, the controller on the FS port at
+# full speed, the hub with the sticks on the HS port. The FS PHY leaves USB Serial/JTAG
+# (COM3), so its copy of the console goes; the console stays on UART0 (CN2, COM8). The
+# bootloader still has USB Serial/JTAG for download mode.
+CONFIG_RUZINA_USB_FS_HOST=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=n

@@ -1136,6 +1136,18 @@ static void  _calculate_fifo_from_bias(port_t *port, const usb_dwc_hal_context_t
 #endif
 }
 
+/* Ruzina (JC1060 deck): the application may give each root port its own FIFO split.
+ * esp-usb ignores fifo_settings_custom when it installs on more than one port, and the
+ * P4's two controllers have FIFOs of different sizes. Called with the port's number and
+ * its FIFO size in lines; true means the three counts are written. The default chooses
+ * nothing, so esp-usb's split from the Kconfig bias stays. */
+__attribute__((weak)) bool ruzina_usb_port_fifo(int port_number, uint32_t total_lines,
+                                                uint32_t *rx_lines, uint32_t *nptx_lines, uint32_t *ptx_lines)
+{
+    (void)port_number; (void)total_lines; (void)rx_lines; (void)nptx_lines; (void)ptx_lines;
+    return false;
+}
+
 // --------------------------------------------- Host Controller Driver ------------------------------------------------
 
 static port_t *port_obj_alloc(void)
@@ -1614,6 +1626,14 @@ esp_err_t hcd_port_init(int port_number, const hcd_port_config_t *port_config, h
     if (_is_fifo_config_by_bias(&port_obj->fifo_config)) {
         // Calculate default FIFO sizes based on Kconfig bias settings
         _calculate_fifo_from_bias(port_obj, port_obj->hal);
+        // Ruzina (JC1060 deck): the application's split for this port, if it has one.
+        uint32_t rx_lines, nptx_lines, ptx_lines;
+        if (ruzina_usb_port_fifo(port_number, port_obj->hal->constant_config.fifo_size,
+                                 &rx_lines, &nptx_lines, &ptx_lines)) {
+            port_obj->fifo_config.rx_fifo_lines = rx_lines;
+            port_obj->fifo_config.nptx_fifo_lines = nptx_lines;
+            port_obj->fifo_config.ptx_fifo_lines = ptx_lines;
+        }
     }
 
     esp_intr_enable(port_obj->isr_hdl);
