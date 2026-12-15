@@ -674,7 +674,14 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   (the S2 MK3 would have been silent), a refused MIDI IN submit is tried again, and a
   controller that went away closes before new devices are looked at. On s311 (all of main
   `047d5c59`) the owner played on the FLX4 and put it back twice, and took USB 2 out and
-  back: "sve radi", 0/0 underruns. The rest (04–11) is smaller or a design question.
+  back: "sve radi", 0/0 underruns. Findings 04, 06 and 09–11 are fixed in #282: the
+  external DAC answers every request and fails after writes that go nowhere, a rejected
+  GT911 stays unused, the Web Remote's waits count real time, a settings change is never
+  taken for an old one, and AIFC refuses a size or rate that contradicts itself. The
+  library search now waits for typing to pause. On s312 (all of main `a14ee54b`) the
+  owner checked touch, a saved setting, the Web Remote and AIFC tracks: 0/0 underruns.
+  Left to the owner: 05 (the web title and position during a load), 07 (a design
+  choice) and 08 (the external DAC with the Inpulse or the S2).
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

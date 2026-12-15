@@ -5,28 +5,50 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s311 (app `d164b3f2…`, version `s311`), in slot ota_1: built from
-  `a83a996a`, the same tree as main `047d5c59` (#280). It adds findings 01–03 of the
-  outside review of main `8807b2cf` (2026-12-15) to s310:
-  - **UAC2 mix rate (03):** the USB audio fill gave the mix the UAC1 selection's rate,
-    which a UAC2 alternate does not have, so the S2 MK3 would have been mixed at 0 Hz,
-    in silence. The rate now comes from the stream. Host-tested; no S2 here.
-  - **MIDI IN after a refused submit (01):** a refused Bulk-IN submit left MIDI with
-    nothing in flight and no retry. The client task now tries again after 100 ms,
-    doubling up to 2 s, while the device stays.
-  - **A controller plugged back quickly (02):** new devices were looked at before the
-    controller that went away was closed, while `device` was still its handle, so a
-    controller back at once was taken for a would-be stick and closed. The old one now
-    closes first, and new devices wait until it has.
+- **On the board:** s312 (app `7167c469…`, version `s312`), in slot ota_0: built from
+  `c53bba32`, the same tree as main `a14ee54b` (#282). It adds the smaller findings of
+  the outside review of main `8807b2cf` (2026-12-15) to s311:
+  - **External DAC (04):** every request is answered, so a stop and a start that land
+    before the DAC's task looks no longer leave it "starting" for good. If the driver
+    takes nothing for 20 writes in a row, the stream stops and MAIN shows the DAC failed.
+  - **Touch (06):** the GT911 is used only once its ID and size have passed; before, a
+    rejected one stayed in use, and a width of 1 would have divided by zero.
+  - **Web Remote waits (09):** a wait counts the time it really took, whole ticks of
+    10 ms, so a LOAD or a seek gives up after the 250 ms and 1.25 s it says, not five
+    times that. A request is taken with its own arguments, never a newer one's.
+  - **Settings (10):** the saver reads its clock when it decides, so a change made just
+    then waits its two quiet seconds instead of counting as ages old.
+  - **AIFC (11):** `in24` needs a size field of 24, `in32` and `fl32` 32; a sample rate
+    with a fraction is refused.
+  - **Search:** the library list is redrawn once typing pauses for 150 ms.
 
-  Sent from the Web Remote and kept on 2026-12-15. The owner played on the FLX4, pulled
-  it out and put it back twice (MIDI and audio bound again each time), and took USB 2
-  out and back while the other deck played: "sve radi", 0/0 underruns. The longest fill
-  was 34 ms, at the flash write that keeps the new image during boot, as on s304. A
-  refused MIDI submit and a held controller close did not come up, so those two paths
-  ran only in code review.
+  Sent from the Web Remote and kept on 2026-12-15. The owner checked touch, changed the
+  brightness (saved once, after the quiet wait, and still 45 % after), used the Web
+  Remote's LOAD, seek and search, played the `fl32` and `twos` test tracks, and played
+  both decks on the FLX4: 0/0 underruns, the longest fill 6.0 ms, at boot. The DAC
+  paths, a rejected GT911 and a stalled USB task during a web LOAD did not come up.
 - **Before it:**
-  - s310 (app `e6820ec1…`, version `s310`), in slot ota_0: built from `5f8999ec`, the
+  - s311 (app `d164b3f2…`, version `s311`), in slot ota_1: built from `a83a996a`, the
+    same tree as main `047d5c59` (#280). It adds findings 01–03 of the outside review of
+    main `8807b2cf` to s310:
+    - **UAC2 mix rate (03):** the USB audio fill gave the mix the UAC1 selection's
+      rate, which a UAC2 alternate does not have, so the S2 MK3 would have been mixed at
+      0 Hz, in silence. The rate now comes from the stream. Host-tested; no S2 here.
+    - **MIDI IN after a refused submit (01):** a refused Bulk-IN submit left MIDI with
+      nothing in flight and no retry. The client task now tries again after 100 ms,
+      doubling up to 2 s, while the device stays.
+    - **A controller plugged back quickly (02):** new devices were looked at before the
+      controller that went away was closed, while `device` was still its handle, so a
+      controller back at once was taken for a would-be stick and closed. The old one
+      now closes first, and new devices wait until it has.
+
+    Sent from the Web Remote and kept on 2026-12-15. The owner played on the FLX4,
+    pulled it out and put it back twice (MIDI and audio bound again each time), and took
+    USB 2 out and back while the other deck played: "sve radi", 0/0 underruns. The
+    longest fill was 34 ms, at the flash write that keeps the new image during boot, as
+    on s304. A refused MIDI submit and a held controller close did not come up, so those
+    two paths ran only in code review.
+  - s310 (app `e6820ec1…`, version `s310`), no longer in a slot: built from `5f8999ec`, the
     same tree as main `d4c6b8c0`. It adds the last fixes from the outside review of
     2026-12-14 to s308:
     - **Wi-Fi password and OTA edges (#276, S-04 and S-11):** a new password goes to the
@@ -435,7 +457,7 @@ them. The owner's listening checks are separate, shorter runs. The
     4 with it; [decoder gap](reviews/2026-12-02-decoder-fill-gap.md)): Master Tempo fills
     1.7 % over 3 ms (s251p, main: 15.1 %), longest 3727 µs (4036); 0/0 underruns. The
     decoders now wait for a gap between fills, as the screen does.
-  - **Play images s293 to s311** (no profiler; each run on the board is under its image
+  - **Play images s293 to s312** (no profiler; each run on the board is under its image
     above): 0/0 underruns in every run. Where it was read, the longest fill was 2.1 to
     3.2 ms, except one of about 34 ms at the boot of s304 and of s311, at the flash
     write that kept the new image while the FLX4 already streamed.
