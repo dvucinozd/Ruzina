@@ -22,7 +22,11 @@
 //! Two departures from the product, for a diagnostic on headphones:
 //! - Master Volume and Headphone Level start at a quarter until each knob
 //!   first moves, instead of the product's full scale.
-//! - The headphone output keeps a fixed -12 dB ceiling.
+//! - The headphone output keeps a fixed -12 dB ceiling while the deck sets the
+//!   headphone level (a Headphone Level knob the controller reports, or no
+//!   controller). A controller whose level is in its own audio hardware (the
+//!   S2 MK3), or that mixes its own headphones (the Inpulse 500), gets them in
+//!   full: its own knob is the level.
 use crate::deck_play::{RINGS, Reader};
 use crate::uac_profile::{self, Stage};
 #[cfg(feature = "deck-engine")]
@@ -248,6 +252,17 @@ impl Mix {
     #[cfg(test)]
     pub(crate) const fn native_headphones(&self) -> bool {
         self.native_headphones
+    }
+
+    /// The headphones' gain on top of the mix: [`HEADPHONE_CEILING`] while the deck sets
+    /// their level, full when the controller does, in its own mix or its own hardware.
+    /// Before, the S2 MK3's headphones were 12 dB down at its knob's top.
+    pub(crate) const fn headphone_ceiling(&self) -> f32 {
+        if self.native_headphones || !self.level_knobs[1] {
+            1.0
+        } else {
+            HEADPHONE_CEILING
+        }
     }
 
     /// Master Volume and Headphone Level as the mixer has them.
@@ -679,11 +694,7 @@ impl Mix {
         let monitor = self.block.headphones[self.position];
         self.position += 1;
         // The controller's own level stands in for the ceiling.
-        let ceiling = if self.native_headphones {
-            1.0
-        } else {
-            HEADPHONE_CEILING
-        };
+        let ceiling = self.headphone_ceiling();
         (
             main,
             PcmFrame {
