@@ -33,6 +33,7 @@ const SLOW_FRAME_US: u32 = 30_000;
 
 // A rectangle Rust draws, which Slint must never write over. The numbers below match
 // the dark rectangles in `overview.slint`.
+use crate::lane_column::{self, blend};
 use ruzina_screen_lines::Area;
 
 const LANE_WIDTH: usize = 814;
@@ -41,6 +42,7 @@ const LANE_WIDTH: usize = 814;
 const LANES_X: usize = 129;
 const _: () = assert!(LANES_X + LANE_WIDTH / 2 == 536);
 const LANE_HEIGHT: usize = 200;
+const _: () = assert!(lane_column::HALF_MAX as usize == (LANE_HEIGHT - 8) / 2);
 /// The two lanes, right of the deck buttons, with the phase strip's 24 pixels between them:
 /// their bar triangles touch it (the owner asked, on s185p).
 const LANES: [Area; 2] = [
@@ -226,9 +228,8 @@ const MINI_MEMORY_ROWS: usize = 5;
 /// The running loop: its ends as lines, and its span shaded behind the waveform.
 const LOOP_EDGE: u16 = rgb(0xff, 0x77, 0x00);
 const LOOP_SHADE: u16 = rgb(0x30, 0x1c, 0x00);
-/// The white edge on loud peaks.
+/// The white edge on loud peaks (from `lane_column`'s loudness).
 const TIP: u16 = rgb(0xf5, 0xf0, 0xed);
-const TIP_LOUDNESS: u8 = 26;
 
 const fn rgb(red: u8, green: u8, blue: u8) -> u16 {
     ((red as u16 >> 3) << 11) | ((green as u16 >> 2) << 5) | (blue as u16 >> 3)
@@ -818,38 +819,17 @@ impl Wave<'_> {
         position_ms as i64 * LANE_WIDTH as i64 / self.window_ms
     }
 
-    /// Loudness and colour of the loudest detail column under track pixel `at`;
-    /// `None` outside the track.
-    fn sample(&self, at: i64) -> Option<(u8, u16)> {
-        if self.rate_hz == 0 || at < 0 {
-            return None;
-        }
-        let rate = i64::from(self.rate_hz);
-        let first = usize::try_from(self.pixel_ms(at) * rate / 1_000).ok()?;
-        let len = self.detail.len();
-        if first >= len {
-            return None;
-        }
-        let last = usize::try_from((self.pixel_ms(at + 1) * rate + 999) / 1_000)
-            .unwrap_or(0)
-            .clamp(first + 1, len);
-        self.detail[first..last]
-            .iter()
-            .map(|&column| ink(column))
-            .reduce(|best, next| if next.0 > best.0 { next } else { best })
-    }
-
-    /// Half height, colour and white tip of track pixel `at`, drawn as the donor does:
-    /// the loudest of the pixel and its two neighbours, at least a centre line, so the
-    /// shape stays joined. `None` outside the track.
-    fn column(&self, at: i64) -> Option<(u8, u16, bool)> {
-        let own = self.sample(at)?;
-        let (loudness, color) = [self.sample(at - 1), self.sample(at + 1)]
-            .into_iter()
-            .flatten()
-            .fold(own, |best, next| if next.0 > best.0 { next } else { best });
-        let half = 1 + u32::from(loudness) * (LANE_HEIGHT as u32 - 8) / 62;
-        Some((half as u8, color, loudness >= TIP_LOUDNESS && half >= 3))
+    /// Track pixel `at` as the lane draws it (`lane_column`); `None` outside the track.
+    fn column(&self, at: i64) -> Option<lane_column::Column> {
+        let (peak, source) = lane_column::detail_at(
+            self.detail,
+            |column| column.peak,
+            self.rate_hz,
+            self.window_ms,
+            LANE_WIDTH as i64,
+            at,
+        )?;
+        Some(lane_column::Column::new(peak, ink(source)))
     }
 
     /// The grid line at track pixel `at`: a bar line on a downbeat, a beat line on other
@@ -919,22 +899,20 @@ impl Wave<'_> {
     }
 }
 
-/// A waveform column's loudness (0 to 31) and its colour in the donor's palette. A
-/// Rekordbox column carries a 3-bit colour hint, which the import keeps as a blue to
-/// white shade; other colours stay as they are.
-fn ink(column: WaveformColumn) -> (u8, u16) {
-    let loudness = ((u32::from(column.peak) * 31 + 32_767) / 65_535) as u8;
+/// A waveform column's colour in the donor's palette. A Rekordbox column carries a 3-bit
+/// colour hint, which the import keeps as a blue to white shade; other colours stay as
+/// they are.
+fn ink(column: WaveformColumn) -> u16 {
     let hint = ((column.color_rgb565 >> 11) * 7 + 15) / 31;
     let shade = ((hint * 31 / 7) << 11) | ((hint * 63 / 7) << 5) | 31;
     if shade != column.color_rgb565 {
-        return (loudness, band_mix(column.color_rgb565));
+        return band_mix(column.color_rgb565);
     }
-    let color = match hint {
+    match hint {
         0..=2 => LOWS,
         3 | 4 => MIDS,
         _ => HIGHS,
-    };
-    (loudness, color)
+    }
 }
 
 /// A Rekordbox colour column (PWV4), whose red, green and blue are its bass, mid and
@@ -1086,6 +1064,8 @@ fn draw_columns(
         return;
     }
     let mut half = [0u8; LANE_WIDTH];
+    // The part of the pixel past `half` the waveform covers, of 256.
+    let mut edge = [0u8; LANE_WIDTH];
     let mut color = [BACKGROUND; LANE_WIDTH];
     let mut back = [BACKGROUND; LANE_WIDTH];
     // The distance from the middle where the white tip starts; past the column if none.
@@ -1101,10 +1081,10 @@ fn draw_columns(
             back[i] = mark;
             continue;
         }
-        if let Some((height, ink, tipped)) = wave.column(at) {
-            (half[i], color[i]) = (height, ink);
-            if tipped {
-                tip[i] = height - 1;
+        if let Some(column) = wave.column(at) {
+            (half[i], edge[i], color[i]) = (column.half, column.edge, column.ink);
+            if column.tipped {
+                tip[i] = column.half - 1;
             }
         }
     }
@@ -1112,12 +1092,19 @@ fn draw_columns(
     let mut line = [BACKGROUND; LANE_WIDTH];
     for distance in 0..=middle {
         let reach = distance as u8;
-        for (pixel, (((&height, &ink), &ground), &tip)) in line[..width]
+        for (pixel, ((((&height, &ink), &ground), &tip), &edge)) in line[..width]
             .iter_mut()
-            .zip(half.iter().zip(&color).zip(&back).zip(&tip))
+            .zip(half.iter().zip(&color).zip(&back).zip(&tip).zip(&edge))
         {
-            *pixel = if height == 0 || reach > height {
+            *pixel = if height == 0 {
                 ground
+            } else if reach > height {
+                // The edge pixel, in the colour of the pixel below it.
+                if reach == height + 1 && edge != 0 {
+                    blend(if tip <= height { TIP } else { ink }, ground, edge)
+                } else {
+                    ground
+                }
             } else if reach >= tip {
                 TIP
             } else {
@@ -1888,7 +1875,7 @@ fn draw_mini(
             colors[column] = if x.is_some_and(|x| column < x) {
                 PLAYED_SHADE
             } else {
-                ink(*entry).1
+                ink(*entry)
             };
         }
     }
