@@ -340,17 +340,23 @@ fn each_controller_binds_its_own_profile_and_initial_sysex() {
     {
         use ruzina_mixer::MIXER_CONTROL_MAX;
         let levels = || crate::deck_mix::with(|mix| mix.levels());
+        // The -12 dB headphone ceiling holds only while the deck sets their level.
+        let ceiling = || crate::deck_mix::with(|mix| mix.headphone_ceiling());
         let quarter = MIXER_CONTROL_MAX / 4;
         assert_eq!(ruzina_legacy_midi_bind(0x17cc, 0x1710), 1);
         assert_eq!(levels(), [MIXER_CONTROL_MAX; 2]);
+        assert_eq!(ceiling(), 1.0, "the S2 MK3's own knob is the level");
         assert_eq!(ruzina_legacy_midi_bind(0x2b73, 0x0045), 1);
         assert_eq!(levels(), [quarter; 2]);
+        assert_eq!(ceiling(), 0.25, "the FLX4's knob goes through the deck");
         // The Inpulse 500 reports Master Volume and mixes its own headphones.
         assert_eq!(ruzina_legacy_midi_bind(0x06f8, 0xb12b), 1);
         assert_eq!(levels(), [quarter, MIXER_CONTROL_MAX]);
+        assert_eq!(ceiling(), 1.0);
         // Without a controller both count as reported again.
         ruzina_legacy_midi_unbind();
         assert_eq!(levels(), [quarter; 2]);
+        assert_eq!(ceiling(), 0.25);
         take_out(4096);
     }
 
