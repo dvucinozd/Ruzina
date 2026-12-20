@@ -18,8 +18,8 @@
 #include "esp_heap_caps.h"
 #endif
 
-#if ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(6, 1, 0)
-#error "This compile experiment is pinned to ESP-IDF 6.1"
+#if ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(6, 1, 1)
+#error "This compile experiment is pinned to ESP-IDF 6.1.1"
 #endif
 
 /* Scalar ABI only: no Rust layout, allocations, pointers or exceptions cross it. */

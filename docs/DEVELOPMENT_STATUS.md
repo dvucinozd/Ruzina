@@ -319,7 +319,7 @@ documents link here.
 
 ## What runs on the board
 
-The owner's JC1060 (ESP32-P4 v1.3, rev103) runs the legacy path: ESP-IDF 6.1, with the
+The owner's JC1060 (ESP32-P4 v1.3, rev103) runs the legacy path: ESP-IDF 6.1.1 (since s316), with the
 shared `no_std` Rust core in [`firmware-idf/legacy-jc1060`](../firmware-idf/legacy-jc1060). Each row
 below has a dated review with its device evidence, and each review says which kind:
 - a device log with counters (underruns, fill times, read times);
