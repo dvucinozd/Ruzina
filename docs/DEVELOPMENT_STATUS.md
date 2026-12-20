@@ -1,32 +1,46 @@
 # Current development status
 
-Updated 2026-12-20. This page is the one place that names the board's images; the other
+Updated 2026-12-21. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s315 (app `2b2ec5f8…`, version `s315`), in slot ota_0: built from
-  `3e8cc5fd`, the same tree as main `65fc078e` (#285, #286). It adds to s312:
-  - **Headphones in full where the controller sets their level (#285):** the deck's
-    −12 dB headphone ceiling also held for the S2 MK3, whose headphone level is in its
-    own audio hardware, so at the top of its knob the owner heard about a fifth of the
-    level (2026-12-19, on s312). The ceiling now holds only while the deck sets the level
-    (the FLX4, or no controller); the S2 MK3 and the Inpulse 500 get the headphones in
-    full. The FLX4 is unchanged.
-  - **Lanes without blocks (#286):** the owner saw the lane waveform as blocks, without
-    peaks. Each pixel took the loudest of itself and its two neighbours, and zoomed in, a
-    Rekordbox detail column was drawn flat across several pixels, its height in 3-pixel
-    steps. Now a column lands in one pixel, a lone peak stays one pixel wide, zoomed in
-    the lane slopes between columns, and the top pixel of each column is blended
-    (`lane_column.rs`, PC-tested).
+- **On the board:** s316 (app `a7504ca0…`, version `s316`), in both slots: built from
+  `424a3278`, the same tree as main `00b2961b` (#288). It is s315 built with ESP-IDF
+  v6.1.1 instead of v6.1, a bugfix release: the USB HAL no longer aborts on a channel
+  error that comes before the halt, flash program and erase stay in IRAM, a PPA
+  submission can no longer be stranded, the PVT clock stays on, and stale L1 lines of
+  the app's flash mappings are invalidated. The board keeps its v6.1 bootloader, which
+  boots it.
 
-  Sent from the Web Remote and kept on 2026-12-20. The owner played both decks on the
-  FLX4 and looked at the lanes at several zooms: "waveform izgleda puno bolje", 0/0
-  underruns, the longest fill 2.9 ms. A lane frame took 0.1 to 1.7 ms on average; the
-  longest, 41 to 57 ms, were the whole-lane redraws at a zoom change (on s312, while
-  playing, up to 33 ms). The S2 MK3's headphones are not yet checked on s314 or s315.
+  Sent from the Web Remote into ota_1 and kept on 2026-12-21. The owner checked both
+  sticks, the FLX4 on both decks, the screen and the lanes, touch and the Web Remote:
+  "sve radi", 0/0 underruns. Then the same image went into ota_0 (the Web Remote's
+  `older=1`, since it is not newer than the one running) and was kept, so an OTA under
+  v6.1.1 works; s315 was overwritten. After each boot the longest fill was 2.0 to
+  2.9 ms. The S2 MK3's headphones are still not checked.
 - **Before it:**
-  - s314 (app `a1166dcb…`, version `s314`), in slot ota_1: built from `2f816445`, main
+  - s315 (app `2b2ec5f8…`, version `s315`), no longer in a slot: built from
+    `3e8cc5fd`, the same tree as main `65fc078e` (#285, #286). It adds to s312:
+    - **Headphones in full where the controller sets their level (#285):** the deck's
+      −12 dB headphone ceiling also held for the S2 MK3, whose headphone level is in its
+      own audio hardware, so at the top of its knob the owner heard about a fifth of the
+      level (2026-12-19, on s312). The ceiling now holds only while the deck sets the level
+      (the FLX4, or no controller); the S2 MK3 and the Inpulse 500 get the headphones in
+      full. The FLX4 is unchanged.
+    - **Lanes without blocks (#286):** the owner saw the lane waveform as blocks, without
+      peaks. Each pixel took the loudest of itself and its two neighbours, and zoomed in, a
+      Rekordbox detail column was drawn flat across several pixels, its height in 3-pixel
+      steps. Now a column lands in one pixel, a lone peak stays one pixel wide, zoomed in
+      the lane slopes between columns, and the top pixel of each column is blended
+      (`lane_column.rs`, PC-tested).
+
+    Sent from the Web Remote and kept on 2026-12-20. The owner played both decks on the
+    FLX4 and looked at the lanes at several zooms: "waveform izgleda puno bolje", 0/0
+    underruns, the longest fill 2.9 ms. A lane frame took 0.1 to 1.7 ms on average; the
+    longest, 41 to 57 ms, were the whole-lane redraws at a zoom change (on s312, while
+    playing, up to 33 ms). The S2 MK3's headphones are not yet checked on s314 or s315.
+  - s314 (app `a1166dcb…`, version `s314`), no longer in a slot: built from `2f816445`, main
     `4659f681` with #285 (the headphones in full) only. Sent from the Web Remote and kept
     on 2026-12-19: the FLX4 bound, MIDI and audio, 0/0 underruns; the longest fill
     32 ms, at the flash write that keeps the new image during boot, as on s304 and s311.
@@ -481,7 +495,7 @@ them. The owner's listening checks are separate, shorter runs. The
     4 with it; [decoder gap](reviews/2026-12-02-decoder-fill-gap.md)): Master Tempo fills
     1.7 % over 3 ms (s251p, main: 15.1 %), longest 3727 µs (4036); 0/0 underruns. The
     decoders now wait for a gap between fills, as the screen does.
-  - **Play images s293 to s315** (no profiler; each run on the board is under its image
+  - **Play images s293 to s316** (no profiler; each run on the board is under its image
     above): 0/0 underruns in every run. Where it was read, the longest fill was 2.1 to
     3.2 ms, except one of 32 to 34 ms at the boot of s304, s311 and s314, at the flash
     write that kept the new image while the FLX4 already streamed.

@@ -689,6 +689,12 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   pixel and the lane slopes between columns (#286). On s315 (all of main `65fc078e`) the
   owner played the FLX4: "waveform izgleda puno bolje", 0/0 underruns. The S2's
   headphones wait for the S2.
+- **ESP-IDF v6.1.1 (2026-12-21):** the legacy path builds with v6.1.1 (`051e4c4e`), a
+  bugfix release with the same tools (#288). For this board it brings no USB HAL abort on
+  a channel error before the halt, flash writes in IRAM, a PPA race fix, the PVT clock and
+  a P4 L1 cache invalidate. On s316 (all of main `00b2961b`) the owner checked sticks, the
+  FLX4, the screen and the Web Remote: "sve radi", and a second OTA of the same image
+  worked. The board keeps its v6.1 bootloader.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
