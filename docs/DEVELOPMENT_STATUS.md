@@ -1,34 +1,58 @@
 # Current development status
 
-Updated 2026-12-15. This page is the one place that names the board's images; the other
+Updated 2026-12-20. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s312 (app `7167c469…`, version `s312`), in slot ota_0: built from
-  `c53bba32`, the same tree as main `a14ee54b` (#282). It adds the smaller findings of
-  the outside review of main `8807b2cf` (2026-12-15) to s311:
-  - **External DAC (04):** every request is answered, so a stop and a start that land
-    before the DAC's task looks no longer leave it "starting" for good. If the driver
-    takes nothing for 20 writes in a row, the stream stops and MAIN shows the DAC failed.
-  - **Touch (06):** the GT911 is used only once its ID and size have passed; before, a
-    rejected one stayed in use, and a width of 1 would have divided by zero.
-  - **Web Remote waits (09):** a wait counts the time it really took, whole ticks of
-    10 ms, so a LOAD or a seek gives up after the 250 ms and 1.25 s it says, not five
-    times that. A request is taken with its own arguments, never a newer one's.
-  - **Settings (10):** the saver reads its clock when it decides, so a change made just
-    then waits its two quiet seconds instead of counting as ages old.
-  - **AIFC (11):** `in24` needs a size field of 24, `in32` and `fl32` 32; a sample rate
-    with a fraction is refused.
-  - **Search:** the library list is redrawn once typing pauses for 150 ms.
+- **On the board:** s315 (app `2b2ec5f8…`, version `s315`), in slot ota_0: built from
+  `3e8cc5fd`, the same tree as main `65fc078e` (#285, #286). It adds to s312:
+  - **Headphones in full where the controller sets their level (#285):** the deck's
+    −12 dB headphone ceiling also held for the S2 MK3, whose headphone level is in its
+    own audio hardware, so at the top of its knob the owner heard about a fifth of the
+    level (2026-12-19, on s312). The ceiling now holds only while the deck sets the level
+    (the FLX4, or no controller); the S2 MK3 and the Inpulse 500 get the headphones in
+    full. The FLX4 is unchanged.
+  - **Lanes without blocks (#286):** the owner saw the lane waveform as blocks, without
+    peaks. Each pixel took the loudest of itself and its two neighbours, and zoomed in, a
+    Rekordbox detail column was drawn flat across several pixels, its height in 3-pixel
+    steps. Now a column lands in one pixel, a lone peak stays one pixel wide, zoomed in
+    the lane slopes between columns, and the top pixel of each column is blended
+    (`lane_column.rs`, PC-tested).
 
-  Sent from the Web Remote and kept on 2026-12-15. The owner checked touch, changed the
-  brightness (saved once, after the quiet wait, and still 45 % after), used the Web
-  Remote's LOAD, seek and search, played the `fl32` and `twos` test tracks, and played
-  both decks on the FLX4: 0/0 underruns, the longest fill 6.0 ms, at boot. The DAC
-  paths, a rejected GT911 and a stalled USB task during a web LOAD did not come up.
+  Sent from the Web Remote and kept on 2026-12-20. The owner played both decks on the
+  FLX4 and looked at the lanes at several zooms: "waveform izgleda puno bolje", 0/0
+  underruns, the longest fill 2.9 ms. A lane frame took 0.1 to 1.7 ms on average; the
+  longest, 41 to 57 ms, were the whole-lane redraws at a zoom change (on s312, while
+  playing, up to 33 ms). The S2 MK3's headphones are not yet checked on s314 or s315.
 - **Before it:**
-  - s311 (app `d164b3f2…`, version `s311`), in slot ota_1: built from `a83a996a`, the
+  - s314 (app `a1166dcb…`, version `s314`), in slot ota_1: built from `2f816445`, main
+    `4659f681` with #285 (the headphones in full) only. Sent from the Web Remote and kept
+    on 2026-12-19: the FLX4 bound, MIDI and audio, 0/0 underruns; the longest fill
+    32 ms, at the flash write that keeps the new image during boot, as on s304 and s311.
+  - s312 (app `7167c469…`, version `s312`), no longer in a slot: built from
+    `c53bba32`, the same tree as main `a14ee54b` (#282). It adds the smaller findings of
+    the outside review of main `8807b2cf` (2026-12-15) to s311:
+    - **External DAC (04):** every request is answered, so a stop and a start that land
+      before the DAC's task looks no longer leave it "starting" for good. If the driver
+      takes nothing for 20 writes in a row, the stream stops and MAIN shows the DAC failed.
+    - **Touch (06):** the GT911 is used only once its ID and size have passed; before, a
+      rejected one stayed in use, and a width of 1 would have divided by zero.
+    - **Web Remote waits (09):** a wait counts the time it really took, whole ticks of
+      10 ms, so a LOAD or a seek gives up after the 250 ms and 1.25 s it says, not five
+      times that. A request is taken with its own arguments, never a newer one's.
+    - **Settings (10):** the saver reads its clock when it decides, so a change made just
+      then waits its two quiet seconds instead of counting as ages old.
+    - **AIFC (11):** `in24` needs a size field of 24, `in32` and `fl32` 32; a sample rate
+      with a fraction is refused.
+    - **Search:** the library list is redrawn once typing pauses for 150 ms.
+
+    Sent from the Web Remote and kept on 2026-12-15. The owner checked touch, changed the
+    brightness (saved once, after the quiet wait, and still 45 % after), used the Web
+    Remote's LOAD, seek and search, played the `fl32` and `twos` test tracks, and played
+    both decks on the FLX4: 0/0 underruns, the longest fill 6.0 ms, at boot. The DAC
+    paths, a rejected GT911 and a stalled USB task during a web LOAD did not come up.
+  - s311 (app `d164b3f2…`, version `s311`), no longer in a slot: built from `a83a996a`, the
     same tree as main `047d5c59` (#280). It adds findings 01–03 of the outside review of
     main `8807b2cf` to s310:
     - **UAC2 mix rate (03):** the USB audio fill gave the mix the UAC1 selection's
@@ -457,9 +481,9 @@ them. The owner's listening checks are separate, shorter runs. The
     4 with it; [decoder gap](reviews/2026-12-02-decoder-fill-gap.md)): Master Tempo fills
     1.7 % over 3 ms (s251p, main: 15.1 %), longest 3727 µs (4036); 0/0 underruns. The
     decoders now wait for a gap between fills, as the screen does.
-  - **Play images s293 to s312** (no profiler; each run on the board is under its image
+  - **Play images s293 to s315** (no profiler; each run on the board is under its image
     above): 0/0 underruns in every run. Where it was read, the longest fill was 2.1 to
-    3.2 ms, except one of about 34 ms at the boot of s304 and of s311, at the flash
+    3.2 ms, except one of 32 to 34 ms at the boot of s304, s311 and s314, at the flash
     write that kept the new image while the FLX4 already streamed.
 - **Screen:**
   - The lanes and the phase strip move at every refresh

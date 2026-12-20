@@ -682,6 +682,13 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   owner checked touch, a saved setting, the Web Remote and AIFC tracks: 0/0 underruns.
   Left to the owner: 05 (the web title and position during a load), 07 (a design
   choice) and 08 (the external DAC with the Inpulse or the S2).
+- **S2 MK3 headphones and smooth lanes (2026-12-19/20):** the owner played the S2 MK3 on
+  s312, and its headphones were very quiet at the top of its knob. The deck's −12 dB
+  headphone ceiling now holds only while the deck sets the level (#285); the FLX4 is
+  unchanged. The lane waveform showed blocks instead of peaks; a column now lands in one
+  pixel and the lane slopes between columns (#286). On s315 (all of main `65fc078e`) the
+  owner played the FLX4: "waveform izgleda puno bolje", 0/0 underruns. The S2's
+  headphones wait for the S2.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
