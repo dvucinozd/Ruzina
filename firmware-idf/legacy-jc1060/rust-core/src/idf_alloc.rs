@@ -20,7 +20,7 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-// esp_heap_caps.h at the pinned ESP-IDF v6.1 commit fff9895c.
+// esp_heap_caps.h at the pinned ESP-IDF v6.1.1 commit 051e4c4e (unchanged since v6.1).
 const MALLOC_CAP_8BIT: u32 = 1 << 2;
 const MALLOC_CAP_SPIRAM: u32 = 1 << 10;
 const PSRAM: u32 = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
