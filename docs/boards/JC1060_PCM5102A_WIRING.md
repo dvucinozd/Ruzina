@@ -2,8 +2,7 @@
 
 Written 2026-12-14, before the module arrived; updated 2026-12-22, when it was wired. Plan and pin audit:
 [JC1060_EXTERNAL_AUDIO_PLAN.md](JC1060_EXTERNAL_AUDIO_PLAN.md).
-Status: **PLAYS** on s316 with XSMT on 3.3 V (the owner, 2026-12-22). XSMT on GPIO47
-needs s317 or later and is **not yet checked on the board**.
+Status: **PLAYS** on s317 with XSMT on GPIO47 (the owner, 2026-12-22).
 
 > **XSMT and the firmware:** GPIO47 (like all of GPIO39 to 48) gets its power from the
 > P4's internal LDO 4. Up to s316 the USB-stick images never turned it on, so GPIO47 could

@@ -656,7 +656,7 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   with the fill, 0/0 underruns ([wiring](boards/JC1060_PCM5102A_WIRING.md)).
   On 2026-12-22 the owner wired one and it plays on s316, once XSMT moved from GPIO47 to
   3.3 V: GPIO39 to 48 are powered by the P4's LDO 4, which the USB-stick images left off.
-  s317 turns it on in `main_dac.c`; XSMT back on GPIO47 is to be checked with it.
+  s317 turns it on in `main_dac.c` (#290), and the DAC plays with XSMT back on GPIO47.
 - **Outside review of 2026-12-14:** fixed one PR at a time, each image checked at the
   board before its merge; the [status page](DEVELOPMENT_STATUS.md#the-boards-images) has
   each run. #263 (s299): a device that is neither MIDI nor audio is closed, a touch poll

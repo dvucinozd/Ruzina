@@ -10,7 +10,7 @@ Update 2026-12-14: the PCM5102A was ordered, and the firmware for MAIN on it is 
 [JC1060_PCM5102A_WIRING.md](JC1060_PCM5102A_WIRING.md) for the wires, the module check
 and how to turn it on. The headphone DAC (steps 5 and 6) is not started.
 
-Update 2026-12-22: the module is wired and plays MAIN on s316, with XSMT on 3.3 V.
+Update 2026-12-22: the module is wired and plays MAIN, on s317 with XSMT on GPIO47.
 
 This is a continuation task, not an instruction to drive pins or replace the
 current firmware. It applies to the observed JC1060P470C_I_W_Y v1.3 unit only.
