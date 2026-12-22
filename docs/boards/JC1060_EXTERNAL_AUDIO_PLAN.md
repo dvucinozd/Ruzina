@@ -3,12 +3,14 @@
 Recorded: 2026-11-01, at the owner's request. Revised 2026-12-08: MAIN uses a
 PCM5102A instead of a PCM5122, and the MAIN output has no `Auto` choice (the
 owner's decision; see [MAIN DAC choice](#main-dac-choice)).
-Status: **PLANNED / SCHEMATIC_FEASIBILITY_ONLY / NOT_WIRED / NOT_TESTED**.
+Status: **MAIN PLAYS (PCM5102A, 2026-12-22) / HEADPHONE DAC PLANNED, NOT WIRED**.
 
 Update 2026-12-14: the PCM5102A was ordered, and the firmware for MAIN on it is written
 (step 4 below, with the MAIN output setting of step 6): see
 [JC1060_PCM5102A_WIRING.md](JC1060_PCM5102A_WIRING.md) for the wires, the module check
 and how to turn it on. The headphone DAC (steps 5 and 6) is not started.
+
+Update 2026-12-22: the module is wired and plays MAIN on s316, with XSMT on 3.3 V.
 
 This is a continuation task, not an instruction to drive pins or replace the
 current firmware. It applies to the observed JC1060P470C_I_W_Y v1.3 unit only.
@@ -75,6 +77,10 @@ GPIO47, mutes it in hardware at boot and while the stream is rebound.
 Module straps to check on the exact module (many tie them by solder jumpers):
 SCK to ground, FMT low (I2S), FLT low (normal latency filter), DEMP low (no
 de-emphasis), XSMT high to play (or on GPIO47).
+
+**Power of GPIO45 to 47 (2026-12-22):** GPIO39 to 48 take their IO supply from the P4's
+internal LDO 4. The USB-stick images did not turn it on until s317, and XSMT on GPIO47
+kept the DAC muted. The TLV320's I2C on GPIO45/46 below needs the same supply.
 
 ## Important correction: separate external I2C bus
 
