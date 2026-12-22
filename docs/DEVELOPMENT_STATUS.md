@@ -405,7 +405,12 @@ them. The owner's listening checks are separate, shorter runs. The
      answer is a hub with its own supply for the sticks; first check with a multimeter that
      the hub (and the FLX4's own power port, if used) puts no 5 V back on the board's VBUS.
      Never two live 5 V sources on `USB5V_IN`.
-  2. **Both USB ports as hosts:** written, not yet on the board (it needs step 1). The
+  2. **Both USB ports as hosts:** on the board since 2026-12-22 (s318, power on CN2). The
+     FLX4 is recognised on the FS port and its MIDI works, but no track could be loaded:
+     the decks stayed IDLE. A load is taken in the audio fill, which runs only while the
+     controller's audio streams. The likely cause, without a serial log: the FS split
+     wanted 228 FIFO lines and the FS controller has about 200, so esp-usb's own split
+     left periodic OUT 128 bytes. The split now needs 196; to be checked on the board. The
      build flag `--fs-host` installs esp-usb on both P4 controllers
      (`peripheral_map = BIT0 | BIT1`, `main/usb_host_enum.c`): HS for the hub with the
      sticks, FS for the controller. The FS PHY then leaves USB Serial/JTAG, so COM3 and its
@@ -414,7 +419,7 @@ them. The owner's listening checks are separate, shorter runs. The
      two ports, and its own split by any bias leaves the FS port's periodic OUT 128 bytes,
      under the FLX4's 384-byte packet. A small change to the vendored esp-usb lets each
      port take its own split ([notice](../firmware-idf/legacy-jc1060/third_party/esp-usb-NOTICE.md)):
-     HS keeps the deck's, FS gets 640 bytes of periodic OUT (`usb_fifo_plan_fs`). The log
+     HS keeps the deck's, FS gets 576 bytes of periodic OUT (`usb_fifo_plan_fs`). The log
      prints both (`S6_USB_FIFO port=HS` and `port=FS`). The P4 puts its FS host on
      GPIO26/27 (UART1 here) unless told otherwise, so the flag also moves it to the FS
      connector's GPIO24/25 (2026-12-22; s313, never on the board, lacked it). Images without the flag install

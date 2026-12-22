@@ -21,20 +21,21 @@ int main(void)
     assert(!usb_fifo_plan(256, &plan) && !usb_fifo_plan(0, &plan));
     assert(!usb_fifo_plan(1024, NULL));
 
-    /* --fs-host, the FS controller: room for one 540-byte isochronous packet (the Inpulse
-     * 500's; the FLX4's is 384), two 64-byte bulk OUT packets, and the rest RX. */
-    assert(usb_fifo_plan_fs(256, &plan));
-    assert(plan.nptx == 32 && plan.ptx == 160 && plan.rx == 64);
-    assert(plan.rx + plan.nptx + plan.ptx == 256);
-    assert(plan.ptx * 4 >= 540 && plan.nptx * 4 >= 2 * 64);
+    /* --fs-host, the FS controller: of its 256 lines about 200 are left. Room for one
+     * isochronous packet (the FLX4's 384 or 576 bytes, the Inpulse 500's 540), one 64-byte
+     * bulk OUT packet, and the rest RX. */
+    assert(usb_fifo_plan_fs(200, &plan));
+    assert(plan.nptx == 16 && plan.ptx == 144 && plan.rx == 40);
+    assert(plan.rx + plan.nptx + plan.ptx == 200);
+    assert(plan.ptx * 4 >= 576 && plan.nptx * 4 >= 64);
     /* esp-usb's own FS split by any bias leaves periodic OUT 32 lines (128 bytes): under
      * the FLX4's 384-byte packet. */
     assert(256 / 8 * 4 < 384);
     /* RX holds two 64-byte bulk IN packets and the status lines, down to the smallest. */
     assert(plan.rx * 4 >= 2 * 64 + 4 * 4);
-    assert(usb_fifo_plan_fs(228, &plan) && plan.rx == USB_FIFO_FS_RX_MIN_LINES);
+    assert(usb_fifo_plan_fs(196, &plan) && plan.rx == USB_FIFO_FS_RX_MIN_LINES);
     plan = (usb_fifo_plan_t){1, 2, 3};
-    assert(!usb_fifo_plan_fs(227, &plan) && plan.rx == 1 && plan.nptx == 2 && plan.ptx == 3);
+    assert(!usb_fifo_plan_fs(195, &plan) && plan.rx == 1 && plan.nptx == 2 && plan.ptx == 3);
     assert(!usb_fifo_plan_fs(256, NULL));
     return 0;
 }
