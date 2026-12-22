@@ -24,11 +24,11 @@ The board runs `deck-engine` with the Slint deck screen. Two recipes, from the
 repository root in the pinned IDF environment (below), each into a NEW output directory.
 
 **Play image, music from the USB sticks.** These are the flags in the build manifest of
-s312, the image kept for play (`--version` names the image; see the
+s317, the image kept for play (`--version` names the image; see the
 [status page](../../docs/DEVELOPMENT_STATUS.md#the-boards-images)):
 
 ```sh
-python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --version s312
+python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --version s317
 ```
 
 Add `--soak-autoplay` for the soak DJ (both decks keep loading and playing).
@@ -137,10 +137,16 @@ Use the [offline recovery/layout analysis](../../docs/boards/JC1060_LEGACY_RECOV
 before preparing a hardware operation. The historical scripts and frozen ZIP
 are preserved as evidence, not the recommended execution tools.
 
-ESP-IDF **v6.1**, commit `fff9895c82d744c7237be8847347bdd1b07c6643`,
+ESP-IDF **v6.1.1**, commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`,
 owns the bootloader, legacy memory map, runtime and console. The Rust static
 library uses stable **1.95.0** and the existing `riscv32imafc-unknown-none-elf`
 target. Rust panics call C `abort`; no unwinding crosses the ABI.
+
+Images from s316 on are built with v6.1.1; before, v6.1 (`fff9895c`). It is a bugfix
+release: the same compilers, Python requirements and heap-caps values, and for this board
+chiefly the USB HAL no longer aborts on a channel error, flash writes stay in IRAM, PPA
+submissions cannot be stranded, and the PVT clock stays on. A Web Remote update replaces
+only the app, so the board keeps the v6.1 bootloader it was flashed with over UART0.
 
 The CMake link orders IDF's GCC runtime before the Rust archive. The archive's
 precompiled compiler-builtins contains some soft-float C helper objects, even

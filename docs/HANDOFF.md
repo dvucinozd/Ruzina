@@ -654,6 +654,9 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   headphones stay on the controller. The Settings page's figures sit at 27 pixels a line
   (#260). On s297 and s298, with no DAC wired, the I2S took 48 000 frames a second in step
   with the fill, 0/0 underruns ([wiring](boards/JC1060_PCM5102A_WIRING.md)).
+  On 2026-12-22 the owner wired one and it plays on s316, once XSMT moved from GPIO47 to
+  3.3 V: GPIO39 to 48 are powered by the P4's LDO 4, which the USB-stick images left off.
+  s317 turns it on in `main_dac.c` (#290), and the DAC plays with XSMT back on GPIO47.
 - **Outside review of 2026-12-14:** fixed one PR at a time, each image checked at the
   board before its merge; the [status page](DEVELOPMENT_STATUS.md#the-boards-images) has
   each run. #263 (s299): a device that is neither MIDI nor audio is closed, a touch poll
@@ -682,6 +685,19 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   owner checked touch, a saved setting, the Web Remote and AIFC tracks: 0/0 underruns.
   Left to the owner: 05 (the web title and position during a load), 07 (a design
   choice) and 08 (the external DAC with the Inpulse or the S2).
+- **S2 MK3 headphones and smooth lanes (2026-12-19/20):** the owner played the S2 MK3 on
+  s312, and its headphones were very quiet at the top of its knob. The deck's −12 dB
+  headphone ceiling now holds only while the deck sets the level (#285); the FLX4 is
+  unchanged. The lane waveform showed blocks instead of peaks; a column now lands in one
+  pixel and the lane slopes between columns (#286). On s315 (all of main `65fc078e`) the
+  owner played the FLX4: "waveform izgleda puno bolje", 0/0 underruns. The S2's
+  headphones wait for the S2.
+- **ESP-IDF v6.1.1 (2026-12-21):** the legacy path builds with v6.1.1 (`051e4c4e`), a
+  bugfix release with the same tools (#288). For this board it brings no USB HAL abort on
+  a channel error before the halt, flash writes in IRAM, a PPA race fix, the PVT clock and
+  a P4 L1 cache invalidate. On s316 (all of main `00b2961b`) the owner checked sticks, the
+  FLX4, the screen and the Web Remote: "sve radi", and a second OTA of the same image
+  worked. The board keeps its v6.1 bootloader.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.

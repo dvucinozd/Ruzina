@@ -1,34 +1,81 @@
 # Current development status
 
-Updated 2026-12-15. This page is the one place that names the board's images; the other
+Updated 2026-12-22. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s312 (app `7167c469…`, version `s312`), in slot ota_0: built from
-  `c53bba32`, the same tree as main `a14ee54b` (#282). It adds the smaller findings of
-  the outside review of main `8807b2cf` (2026-12-15) to s311:
-  - **External DAC (04):** every request is answered, so a stop and a start that land
-    before the DAC's task looks no longer leave it "starting" for good. If the driver
-    takes nothing for 20 writes in a row, the stream stops and MAIN shows the DAC failed.
-  - **Touch (06):** the GT911 is used only once its ID and size have passed; before, a
-    rejected one stayed in use, and a width of 1 would have divided by zero.
-  - **Web Remote waits (09):** a wait counts the time it really took, whole ticks of
-    10 ms, so a LOAD or a seek gives up after the 250 ms and 1.25 s it says, not five
-    times that. A request is taken with its own arguments, never a newer one's.
-  - **Settings (10):** the saver reads its clock when it decides, so a change made just
-    then waits its two quiet seconds instead of counting as ages old.
-  - **AIFC (11):** `in24` needs a size field of 24, `in32` and `fl32` 32; a sample rate
-    with a fraction is refused.
-  - **Search:** the library list is redrawn once typing pauses for 150 ms.
+- **On the board:** s317 (app `6ff1a1aa…`, version `s317`), in slot ota_1: built from
+  `7c4700de` (#290), main `8ad87e9d` with the supply of GPIO47 turned on, so XSMT can lift
+  the mute of the external DAC ([wiring](boards/JC1060_PCM5102A_WIRING.md)).
 
-  Sent from the Web Remote and kept on 2026-12-15. The owner checked touch, changed the
-  brightness (saved once, after the quiet wait, and still 45 % after), used the Web
-  Remote's LOAD, seek and search, played the `fl32` and `twos` test tracks, and played
-  both decks on the FLX4: 0/0 underruns, the longest fill 6.0 ms, at boot. The DAC
-  paths, a rejected GT911 and a stalled USB task during a web LOAD did not come up.
+  On 2026-12-22 the owner wired the PCM5102A for MAIN. On s316 it was silent with XSMT on
+  GPIO47, though the I2S sent 48 000 frames a second with none dropped, and played with
+  XSMT on 3.3 V. s317 was sent from the Web Remote and kept the same day: LDO 4 came on
+  (`ESP_OK`), and with XSMT back on GPIO47 the DAC plays; 0/0 underruns, the longest fill
+  2.2 to 2.3 ms after each boot. Clicks at power-on and output changes were not reported on.
 - **Before it:**
-  - s311 (app `d164b3f2…`, version `s311`), in slot ota_1: built from `a83a996a`, the
+  - s316 (app `a7504ca0…`, version `s316`), in slot ota_0: built from
+    `424a3278`, the same tree as main `00b2961b` (#288). It is s315 built with ESP-IDF
+    v6.1.1 instead of v6.1, a bugfix release: the USB HAL no longer aborts on a channel
+    error that comes before the halt, flash program and erase stay in IRAM, a PPA
+    submission can no longer be stranded, the PVT clock stays on, and stale L1 lines of
+    the app's flash mappings are invalidated. The board keeps its v6.1 bootloader, which
+    boots it.
+
+    Sent from the Web Remote into ota_1 and kept on 2026-12-21. The owner checked both
+    sticks, the FLX4 on both decks, the screen and the lanes, touch and the Web Remote:
+    "sve radi", 0/0 underruns. Then the same image went into ota_0 (the Web Remote's
+    `older=1`, since it is not newer than the one running) and was kept, so an OTA under
+    v6.1.1 works; s315 was overwritten. After each boot the longest fill was 2.0 to
+    2.9 ms. The S2 MK3's headphones are still not checked.
+  - s315 (app `2b2ec5f8…`, version `s315`), no longer in a slot: built from
+    `3e8cc5fd`, the same tree as main `65fc078e` (#285, #286). It adds to s312:
+    - **Headphones in full where the controller sets their level (#285):** the deck's
+      −12 dB headphone ceiling also held for the S2 MK3, whose headphone level is in its
+      own audio hardware, so at the top of its knob the owner heard about a fifth of the
+      level (2026-12-19, on s312). The ceiling now holds only while the deck sets the level
+      (the FLX4, or no controller); the S2 MK3 and the Inpulse 500 get the headphones in
+      full. The FLX4 is unchanged.
+    - **Lanes without blocks (#286):** the owner saw the lane waveform as blocks, without
+      peaks. Each pixel took the loudest of itself and its two neighbours, and zoomed in, a
+      Rekordbox detail column was drawn flat across several pixels, its height in 3-pixel
+      steps. Now a column lands in one pixel, a lone peak stays one pixel wide, zoomed in
+      the lane slopes between columns, and the top pixel of each column is blended
+      (`lane_column.rs`, PC-tested).
+
+    Sent from the Web Remote and kept on 2026-12-20. The owner played both decks on the
+    FLX4 and looked at the lanes at several zooms: "waveform izgleda puno bolje", 0/0
+    underruns, the longest fill 2.9 ms. A lane frame took 0.1 to 1.7 ms on average; the
+    longest, 41 to 57 ms, were the whole-lane redraws at a zoom change (on s312, while
+    playing, up to 33 ms). The S2 MK3's headphones are not yet checked on s314 or s315.
+  - s314 (app `a1166dcb…`, version `s314`), no longer in a slot: built from `2f816445`, main
+    `4659f681` with #285 (the headphones in full) only. Sent from the Web Remote and kept
+    on 2026-12-19: the FLX4 bound, MIDI and audio, 0/0 underruns; the longest fill
+    32 ms, at the flash write that keeps the new image during boot, as on s304 and s311.
+  - s312 (app `7167c469…`, version `s312`), no longer in a slot: built from
+    `c53bba32`, the same tree as main `a14ee54b` (#282). It adds the smaller findings of
+    the outside review of main `8807b2cf` (2026-12-15) to s311:
+    - **External DAC (04):** every request is answered, so a stop and a start that land
+      before the DAC's task looks no longer leave it "starting" for good. If the driver
+      takes nothing for 20 writes in a row, the stream stops and MAIN shows the DAC failed.
+    - **Touch (06):** the GT911 is used only once its ID and size have passed; before, a
+      rejected one stayed in use, and a width of 1 would have divided by zero.
+    - **Web Remote waits (09):** a wait counts the time it really took, whole ticks of
+      10 ms, so a LOAD or a seek gives up after the 250 ms and 1.25 s it says, not five
+      times that. A request is taken with its own arguments, never a newer one's.
+    - **Settings (10):** the saver reads its clock when it decides, so a change made just
+      then waits its two quiet seconds instead of counting as ages old.
+    - **AIFC (11):** `in24` needs a size field of 24, `in32` and `fl32` 32; a sample rate
+      with a fraction is refused.
+    - **Search:** the library list is redrawn once typing pauses for 150 ms.
+
+    Sent from the Web Remote and kept on 2026-12-15. The owner checked touch, changed the
+    brightness (saved once, after the quiet wait, and still 45 % after), used the Web
+    Remote's LOAD, seek and search, played the `fl32` and `twos` test tracks, and played
+    both decks on the FLX4: 0/0 underruns, the longest fill 6.0 ms, at boot. The DAC
+    paths, a rejected GT911 and a stalled USB task during a web LOAD did not come up.
+  - s311 (app `d164b3f2…`, version `s311`), no longer in a slot: built from `a83a996a`, the
     same tree as main `047d5c59` (#280). It adds findings 01–03 of the outside review of
     main `8807b2cf` to s310:
     - **UAC2 mix rate (03):** the USB audio fill gave the mix the UAC1 selection's
@@ -295,7 +342,7 @@ documents link here.
 
 ## What runs on the board
 
-The owner's JC1060 (ESP32-P4 v1.3, rev103) runs the legacy path: ESP-IDF 6.1, with the
+The owner's JC1060 (ESP32-P4 v1.3, rev103) runs the legacy path: ESP-IDF 6.1.1 (since s316), with the
 shared `no_std` Rust core in [`firmware-idf/legacy-jc1060`](../firmware-idf/legacy-jc1060). Each row
 below has a dated review with its device evidence, and each review says which kind:
 - a device log with counters (underruns, fill times, read times);
@@ -323,11 +370,11 @@ them. The owner's listening checks are separate, shorter runs. The
 | SYNC and Quantize | Beat sync, continuous SYNC, Quantize | [beat sync](reviews/2026-11-11-beat-sync.md), [continuous](reviews/2026-11-13-continuous-sync.md), [Quantize](reviews/2026-11-12-quantize.md) |
 | Master Tempo | Its own keylock; with SYNC, phase within 1 ms | [Master Tempo](reviews/2026-11-13-master-tempo.md), [stops](reviews/2026-11-13-mt-phase.md), [controller](reviews/2026-11-14-mt-on-controller.md), [with SYNC](reviews/2026-11-16-sync-mt-line.md) |
 | USB audio fill and the screen | The screen waits for gaps between fills and draws Slint's lines and the lane caches through the PPA from internal RAM; on s170, 5.5 % of Master Tempo fills over 3 ms (s163: 18.3 %), all under 5 ms | [fill contention](reviews/2026-11-21-fill-contention.md), [fill gap](reviews/2026-11-22-fill-gap.md) |
-| Deck screen | Slint, with waveforms drawn by Rust; on black since the GUI pass (2026-11-26): rekordbox 3-band waveforms with a neon green playhead (red until 2026-12-06), 814×200 lanes with a grey phase strip between them (deck 1 red, deck 2 blue; no offset label since 2026-12-06), taller deck cards outlined in their deck's colour with 80-pixel overviews and Hot Cue flags on the overview page, the tempo in cyan; an empty deck's card keeps a loaded one's layout (NO TRACK, 00:00); a tap on a card's overview seeks there (s277), only in the track it shows and to the end of any length (s281); larger PLAY, CUE, MT and Q; Library with ten larger rows, sort buttons, BPM ±4 % and key colours; Croatian letters. The pages can be drawn on the PC (`examples/render_screens.rs`) | [screen](reviews/2026-11-10-deck-screen.md), [palette](reviews/2026-11-21-rust-palette.md), [layout](reviews/2026-11-21-screen-layout.md), [Library filters](reviews/2026-11-21-library-filters.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [GUI pass](reviews/2026-11-26-gui-pass.md), [letters](reviews/2026-11-13-latin-glyphs.md), [load turns](reviews/2026-12-07-load-turns.md) |
+| Deck screen | Slint, with waveforms drawn by Rust; on black since the GUI pass (2026-11-26): rekordbox 3-band waveforms with a neon green playhead (red until 2026-12-06), 814×200 lanes (zoomed in, the lane slopes between the export's columns, a peak stays one pixel wide and its top pixel is blended, since s315: the owner saw blocks) with a grey phase strip between them (deck 1 red, deck 2 blue; no offset label since 2026-12-06), taller deck cards outlined in their deck's colour with 80-pixel overviews and Hot Cue flags on the overview page, the tempo in cyan; an empty deck's card keeps a loaded one's layout (NO TRACK, 00:00); a tap on a card's overview seeks there (s277), only in the track it shows and to the end of any length (s281); larger PLAY, CUE, MT and Q; Library with ten larger rows, sort buttons, BPM ±4 % and key colours; Croatian letters. The pages can be drawn on the PC (`examples/render_screens.rs`) | [screen](reviews/2026-11-10-deck-screen.md), [palette](reviews/2026-11-21-rust-palette.md), [layout](reviews/2026-11-21-screen-layout.md), [Library filters](reviews/2026-11-21-library-filters.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [GUI pass](reviews/2026-11-26-gui-pass.md), [letters](reviews/2026-11-13-latin-glyphs.md), [load turns](reviews/2026-12-07-load-turns.md) |
 | Screen speed | Big frames 84 → 61 ms (Library), 50 → 41 ms (Settings); the lanes and the phase strip move at every refresh (61 a second); a PPA copy that does not end in 50 ms hands the drawing to the CPU, so the screen cannot stand still on it. Since s305 Slint's own crates are built at opt-level 3: a Library page turn 39.4 ms instead of 47.3, Settings 45.3 ms instead of 54.9. Since s306 dirty rectangles side by side are copied as one: a tap on an empty Hot Cue pad 39–42 ms instead of 206–210 | [draw speed](reviews/2026-11-16-screen-draw-speed.md), [UI pool](reviews/2026-11-16-ui-pool.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [smooth lanes](reviews/2026-11-25-smooth-lanes.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Playlists and covers | Rekordbox's playlist tree in the Library, each deck's cover; since s293 a cover is read after the decks' audio, in 4 KiB steps from its own queue slot, and waits while a playing deck has less than 250 ms of audio ready | [playlists and covers](reviews/2026-11-16-playlists-covers.md), [media turns](reviews/2026-12-12-media-turns.md) |
-| Settings | LOAD LOCK, VINYL/CDJ, brightness, MAIN trim, headphones STEREO or SPLIT (master left, cue right; s287), MAIN OUT on the controller or an external DAC (s298; no DAC wired yet, [wiring](boards/JC1060_PCM5102A_WIRING.md)), screensaver wait, kept on flash | [settings](reviews/2026-11-17-settings.md), [screensaver](reviews/2026-11-21-screensaver.md), [split mono](reviews/2026-12-08-cue-split.md) |
-| Controllers | The FLX4, the controller of every image on the board; checked control by control on s304 (2026-12-14). Master Volume and Headphone Level start at a quarter only for a knob the profile reports (s308). DDJ-400, DJ2GO2 Touch, S2 MK3, Inpulse 500 and DDJ-SB3 profiles are chosen by VID:PID; they are untested on this hardware. The DDJ-SB3 gets 16-bit audio where its descriptor says 24-bit, and its VINYL button flips the jog setting. Audio for the Inpulse 500 (UAC1 at 44.1 kHz with explicit feedback, native headphones) and the S2 MK3 (UAC2 at high speed, clock negotiated, 125 µs packets) is written and host-tested against their captured descriptors, but has not played on this board. When the deck refuses a controller's audio it logs why. The Web Remote's SETUP lists the profiles | [profiles](reviews/2026-11-21-controller-profiles.md), [in SETUP](reviews/2026-11-25-profiles-and-polish.md), [S2 and Inpulse audio](reviews/2026-11-26-s2-inpulse-audio.md), [DDJ-SB3](reviews/2026-12-08-ddj-sb3.md) |
+| Settings | LOAD LOCK, VINYL/CDJ, brightness, MAIN trim, headphones STEREO or SPLIT (master left, cue right; s287), MAIN OUT on the controller or an external DAC (s298; a PCM5102A plays since 2026-12-22, s317, [wiring](boards/JC1060_PCM5102A_WIRING.md)), screensaver wait, kept on flash | [settings](reviews/2026-11-17-settings.md), [screensaver](reviews/2026-11-21-screensaver.md), [split mono](reviews/2026-12-08-cue-split.md) |
+| Controllers | The FLX4, the controller of every image on the board; checked control by control on s304 (2026-12-14). Master Volume and Headphone Level start at a quarter only for a knob the profile reports (s308). DDJ-400, DJ2GO2 Touch, S2 MK3, Inpulse 500 and DDJ-SB3 profiles are chosen by VID:PID; they are untested on this hardware. The DDJ-SB3 gets 16-bit audio where its descriptor says 24-bit, and its VINYL button flips the jog setting. Audio for the Inpulse 500 (UAC1 at 44.1 kHz with explicit feedback, native headphones) and the S2 MK3 (UAC2 at high speed, clock negotiated, 125 µs packets) is written and host-tested against their captured descriptors. The S2 MK3 played on s312 (2026-12-19), its headphones 12 dB too quiet at the top of its knob: the deck's −12 dB headphone ceiling now holds only while the deck sets their level (#285). The Inpulse 500 has not played on this board. When the deck refuses a controller's audio it logs why. The Web Remote's SETUP lists the profiles | [profiles](reviews/2026-11-21-controller-profiles.md), [in SETUP](reviews/2026-11-25-profiles-and-polish.md), [S2 and Inpulse audio](reviews/2026-11-26-s2-inpulse-audio.md), [DDJ-SB3](reviews/2026-12-08-ddj-sb3.md) |
 | Boot screen and screensaver | The owner's wordmark with a shine sliding across it; the screensaver on black with one of the owner's sayings each minute; a press only wakes it, from the screen, the Web Remote or the FLX4 (the owner, 2026-12-12) | [screensaver](reviews/2026-11-21-screensaver.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Wi-Fi and Web Remote | The deck's own network (C6 via ESP-Hosted, 2.12.11 on both sides since s244). A console page that works upright and sideways: overviews, meters, Hot Cues 1–8, EQ knobs, mixer, a library of USB 1 or USB 2, four connections, soft takeover; a SETUP view for the deck's settings and information, the network's password, the controller profiles and firmware updates. A new password goes to the access point first and is kept only once it runs (s309) | [network](reviews/2026-11-15-wifi-in-the-deck-image.md), [takeover](reviews/2026-11-15-fader-takeover.md), [connections](reviews/2026-11-16-web-connections.md), [console](reviews/2026-11-22-web-remote-console.md), [SETUP](reviews/2026-11-25-web-remote-setup.md), [password](reviews/2026-11-25-web-remote-network.md) |
 | Clock (RTC) | The Epson RX8025T at 0x32 on I2C0, the touch panel's bus, with a CR1220 backup battery since 2026-12-05: it keeps the time switched off (`vlf=0 valid=1`). The deck sets its clock from it at start; the Web Remote's page sends its own time when the deck's is unset or more than 5 s off, SETUP shows it, and the Wi-Fi report (every 30 s) ends in `clock=` with the time in UTC, or `none` | [review fixes](reviews/2026-12-04-review-fixes.md) |
@@ -468,9 +515,9 @@ them. The owner's listening checks are separate, shorter runs. The
     4 with it; [decoder gap](reviews/2026-12-02-decoder-fill-gap.md)): Master Tempo fills
     1.7 % over 3 ms (s251p, main: 15.1 %), longest 3727 µs (4036); 0/0 underruns. The
     decoders now wait for a gap between fills, as the screen does.
-  - **Play images s293 to s312** (no profiler; each run on the board is under its image
+  - **Play images s293 to s317** (no profiler; each run on the board is under its image
     above): 0/0 underruns in every run. Where it was read, the longest fill was 2.1 to
-    3.2 ms, except one of about 34 ms at the boot of s304 and of s311, at the flash
+    3.2 ms, except one of 32 to 34 ms at the boot of s304, s311 and s314, at the flash
     write that kept the new image while the FLX4 already streamed.
 - **Screen:**
   - The lanes and the phase strip move at every refresh

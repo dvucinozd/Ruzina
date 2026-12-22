@@ -37,13 +37,13 @@ class ConfigTests(unittest.TestCase):
     def test_guards(self):
         baseline=dict(IDF_TARGET='esp32p4',CONFIG_ESP32P4_SELECTS_REV_LESS_V3='ON',
             CONFIG_ESP32P4_REV_MIN_FULL='100',CONFIG_ESP32P4_REV_MAX_FULL='199',
-            CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ='360',IDF_VERSION='6.1.0',
+            CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ='360',IDF_VERSION='6.1.1',
             CONFIG_SPIRAM='ON',CONFIG_SPIRAM_SPEED='200',CONFIG_SPIRAM_USE_CAPS_ALLOC='ON')
         guard=Path(__file__).resolve().parents[1]/'check_config.cmake'
         cases=[({},None),({'IDF_TARGET':'esp32s3'},'ESP32-P4 only'),
                ({'CONFIG_ESP32P4_REV_MIN_FULL':'302'},'v1.x memory/ROM'),
                ({'CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ':'400'},'360 MHz'),
-               ({'IDF_VERSION':'5.5.4'},'IDF 6.1.0'),
+               ({'IDF_VERSION':'5.5.4'},'IDF 6.1.1'),({'IDF_VERSION':'6.1.0'},'IDF 6.1.1'),
                ({'CONFIG_SPIRAM_SPEED':'80'},None),
                ({'CONFIG_SPIRAM':'OFF'},'caps-only PSRAM'),({'CONFIG_SPIRAM_SPEED':'250'},'caps-only PSRAM'),
                ({'CONFIG_SPIRAM_USE_CAPS_ALLOC':'OFF'},'caps-only PSRAM'),

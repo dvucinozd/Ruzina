@@ -32,6 +32,9 @@ mod idf_alloc;
 #[cfg(all(feature = "idf-slint-ui", not(test)))]
 mod slint_ui;
 
+#[cfg(any(test, feature = "idf-slint-ui"))]
+mod lane_column;
+
 #[cfg(feature = "controller-midi")]
 mod controller_midi;
 

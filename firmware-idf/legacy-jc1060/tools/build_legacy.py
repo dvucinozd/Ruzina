@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tomllib
 
-PIN = 'fff9895c82d744c7237be8847347bdd1b07c6643'
+PIN = '051e4c4eb20346e043cdd47bc388fde75ff8af63'
 TARGET = 'riscv32imafc-unknown-none-elf'
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parents[1]
