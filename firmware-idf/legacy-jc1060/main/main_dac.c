@@ -6,6 +6,9 @@
  *
  * - Boot: XSMT is driven low (the DAC mutes in hardware) and the channel is made, but
  *   not started: the pins stay quiet until the Settings page chooses the external DAC.
+ * - XSMT's power: GPIO39 to 48 have their own IO supply, the P4's internal LDO 4, which
+ *   the SD card's path turns on for itself. With the media on a USB stick nothing did,
+ *   and GPIO47 could not lift the mute (s316, 2026-12-22): it is turned on here then.
  * - The USB audio fill (`main_out.rs`) calls nothing from IDF or FreeRTOS: its stack
  *   budget has no room for them. It sets the rate it wants and copies MAIN frames into
  *   a ring here. This file's own task starts and stops the stream and moves the ring's
@@ -28,12 +31,18 @@
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_err.h"
+#if CONFIG_RUZINA_MEDIA_USB_STICK
+#include "esp_ldo_regulator.h"
+#endif
 
 #define MAIN_DAC_PORT I2S_NUM_1
 #define MAIN_DAC_BCK GPIO_NUM_1
 #define MAIN_DAC_LCK GPIO_NUM_2
 #define MAIN_DAC_DIN GPIO_NUM_3
 #define MAIN_DAC_XSMT GPIO_NUM_47
+/* The LDO channel behind GPIO39 to 48 (ESP_LDO_VO4), at the module's logic level. */
+#define MAIN_DAC_XSMT_LDO 4
+#define MAIN_DAC_XSMT_MV 3300
 /* Four DMA buffers of 2.5 ms at 48 kHz: 10 ms. */
 #define MAIN_DAC_BUFFERS 4
 #define MAIN_DAC_BUFFER_FRAMES 120
@@ -251,6 +260,15 @@ esp_err_t ruzina_main_dac_init(void)
     esp_err_t err = gpio_set_level(MAIN_DAC_XSMT, 0);
     if (err == ESP_OK) err = gpio_config(&xsmt);
     if (err == ESP_OK) main_dac_mute(true);
+#if CONFIG_RUZINA_MEDIA_USB_STICK
+    /* After XSMT is set low, so the DAC stays muted as its pin gets power. Held for good.
+     * A failure leaves the DAC muted by GPIO47 but not a module whose XSMT is tied high:
+     * it is logged, and the stream still starts. */
+    static esp_ldo_channel_handle_t xsmt_power;
+    const esp_ldo_channel_config_t ldo = {.chan_id = MAIN_DAC_XSMT_LDO, .voltage_mv = MAIN_DAC_XSMT_MV};
+    const esp_err_t powered = esp_ldo_acquire_channel(&ldo, &xsmt_power);
+    printf("main_dac xsmt_ldo=%d mv=%d result=%s\n", MAIN_DAC_XSMT_LDO, MAIN_DAC_XSMT_MV, esp_err_to_name(powered));
+#endif
     i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(MAIN_DAC_PORT, I2S_ROLE_MASTER);
     chan.dma_desc_num = MAIN_DAC_BUFFERS;
     chan.dma_frame_num = MAIN_DAC_BUFFER_FRAMES;
