@@ -6,6 +6,9 @@
 #include "esp_err.h"
 #include "esp_intr_alloc.h"
 #include "esp_log.h"
+#if CONFIG_RUZINA_USB_FS_HOST
+#include "hal/usb_wrap_ll.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -492,10 +495,23 @@ bool ruzina_usb_port_fifo(int port_number, uint32_t total_lines,
     return true;
 }
 
+/* The board's FS connector is on the P4's FS PHY 0, GPIO24 (D-) and GPIO25 (D+), where USB
+ * Serial/JTAG sits by default. The FS OTG controller sits on PHY 1 then, GPIO26/27, which
+ * here is UART1's connector, and neither IDF nor esp-usb moves it: the two are swapped
+ * before the host starts. The choice is in LP_SYS and may outlast a software reset. */
+static void fs_host_on_connector(void)
+{
+    usb_wrap_ll_phy_select(&USB_WRAP, 0);
+    /* As usb_new_phy() does for GPIO26/27: a USB pad needs the full drive. */
+    gpio_set_drive_capability(GPIO_NUM_24, GPIO_DRIVE_CAP_3);
+    gpio_set_drive_capability(GPIO_NUM_25, GPIO_DRIVE_CAP_3);
+}
+
 /* Both controllers as hosts: the hub with the sticks on HS, the controller on FS. The
  * FS PHY leaves USB Serial/JTAG (sdkconfig.fs-host.defaults). */
 static esp_err_t install_host(const usb_host_config_t *base)
 {
+    fs_host_on_connector();
     usb_host_config_t host = *base;
     host.peripheral_map = BIT0 | BIT1;
     host.root_port_unpowered = false;
@@ -560,9 +576,9 @@ esp_err_t ruzina_usb_host_enum_start(void)
         xTaskCreatePinnedToCore(client_task, "usb_client", 8192, NULL, 4, NULL, 0) != pdPASS)
         return ESP_ERR_NO_MEM;
 #if CONFIG_RUZINA_USB_FS_HOST && CONFIG_RUZINA_MEDIA_USB_STICK
-    printf("S6_USB_HOST port=HS+FS phy=UTMI+FSLS hub=YES claim=MIDI_STREAMING+MSC vbus=HARDWIRED_USB5V_IN client_stack=8192\n");
+    printf("S6_USB_HOST port=HS+FS phy=UTMI+FSLS0(GPIO24/25) hub=YES claim=MIDI_STREAMING+MSC vbus=HARDWIRED_USB5V_IN client_stack=8192\n");
 #elif CONFIG_RUZINA_USB_FS_HOST
-    printf("S6_USB_HOST port=HS+FS phy=UTMI+FSLS hub=YES claim=MIDI_STREAMING vbus=HARDWIRED_USB5V_IN client_stack=8192\n");
+    printf("S6_USB_HOST port=HS+FS phy=UTMI+FSLS0(GPIO24/25) hub=YES claim=MIDI_STREAMING vbus=HARDWIRED_USB5V_IN client_stack=8192\n");
 #elif CONFIG_RUZINA_MEDIA_USB_STICK
     printf("S6_USB_HOST port=HS phy=UTMI hub=YES claim=MIDI_STREAMING+MSC vbus=HARDWIRED_USB5V_IN client_stack=8192\n");
 #else

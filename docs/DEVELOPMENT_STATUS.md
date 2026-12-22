@@ -368,7 +368,9 @@ them. The owner's listening checks are separate, shorter runs. The
      under the FLX4's 384-byte packet. A small change to the vendored esp-usb lets each
      port take its own split ([notice](../firmware-idf/legacy-jc1060/third_party/esp-usb-NOTICE.md)):
      HS keeps the deck's, FS gets 640 bytes of periodic OUT (`usb_fifo_plan_fs`). The log
-     prints both (`S6_USB_FIFO port=HS` and `port=FS`). Images without the flag install
+     prints both (`S6_USB_FIFO port=HS` and `port=FS`). The P4 puts its FS host on
+     GPIO26/27 (UART1 here) unless told otherwise, so the flag also moves it to the FS
+     connector's GPIO24/25 (2026-12-22; s313, never on the board, lacked it). Images without the flag install
      on HS alone, as before.
   3. **The FLX4 at full speed on the FS port:** its audio (4 channels, 48 kHz, 16 bit,
      384 bytes a millisecond) fits a full-speed isochronous endpoint (up to 1023). The UAC
