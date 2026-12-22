@@ -9,7 +9,7 @@ them by path. The native `esp-hal` firmware and the desktop simulator, in
 
 Released M2.5 is the functional reference. The controller-profile parser reads S3CP
 format versions v2, v3 and v4; how many controllers and profiles are qualified on a board
-is a separate question (the JC1060 has run only the DDJ-FLX4). See the
+is a separate question (the JC1060 runs the DDJ-FLX4, and has run the S2 MK3 once). See the
 [parity plan](../docs/M2_5_PARITY_PLAN.md) for transport/library features and unfinished
 services; existing host-tested foundations do not establish complete release parity.
 

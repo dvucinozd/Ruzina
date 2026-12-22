@@ -53,8 +53,8 @@
         <p>This guide is for the <strong>JC1060P470C_I_W_Y with ESP32-P4 silicon revision 1.3 (103)</strong> and the matching Ruzina firmware already installed. It covers the build with the Slint touchscreen and one or two USB drives as its music source.</p>
         <ol class="steps">
           <li><strong>Prepare two tracks.</strong> Analyze them in rekordbox and export them to an exFAT USB drive with the classic Device Library database. <a href="#izvoz">USB export instructions</a></li>
-          <li><strong>Connect your equipment.</strong> Plug the DDJ-FLX4 and one or two USB drives into a hub connected to the JC1060’s HS port. Connect your speakers and headphones to the FLX4 with their levels turned down. <a href="#oprema">Connection diagram</a></li>
-          <li><strong>Start Ruzina.</strong> Power the board through its FS USB-C port. Wait for the startup screen and library scan to finish. Open <b>LIBRARY</b>, select a track, then press <b>LOAD</b> for deck 1.</li>
+          <li><strong>Connect your equipment.</strong> With the power off, plug the DDJ-FLX4 into the JC1060’s FS USB-C port, and a hub with one or two USB drives into its HS port. Connect your speakers and headphones to the FLX4 with their levels turned down. <a href="#oprema">Connection diagram</a></li>
+          <li><strong>Start Ruzina.</strong> Switch on the 5 V supply connected to the board’s CN2 connector. Wait for the startup screen and library scan to finish. Open <b>LIBRARY</b>, select a track, then press <b>LOAD</b> for deck 1.</li>
           <li><strong>Check both outputs.</strong> Center the crossfader, raise channel 1’s fader, press <b>PLAY</b>, and slowly bring up the volume. To check the headphones, turn <b>HEADPHONES MIX</b> toward <b>MASTER</b> and raise <b>HEADPHONES LEVEL</b>. <a href="#miks">Headphone cueing and your first mix</a></li>
         </ol>
       </section>
@@ -65,27 +65,30 @@
           <li>Guition <strong>JC1060P470C_I_W_Y</strong> rev 1.3 with compatible Ruzina firmware.</li>
           <li>Pioneer <strong>DDJ-FLX4</strong> with a USB data cable for its computer or mobile-device port.</li>
           <li>USB hub and one or two exFAT USB drives with a rekordbox export.</li>
+          <li>A 5 V supply for at least 2 A, wired to a 4-pin MX1.25 plug for the board’s CN2 connector (printed or listed as “UART”).</li>
           <li>Powered speakers or an amplifier with a line input, a stereo RCA cable, and headphones.</li>
         </ul>
         <figure class="wiring manual-visual">
           <figcaption>Connections used in the tested setup</figcaption>
           <div class="wiring-route">
-            <span class="wiring-node"><span aria-hidden="true">💻</span> Computer</span>
+            <span class="wiring-node"><span aria-hidden="true">⚡</span> 5 V supply</span>
             <span class="wiring-arrow" aria-hidden="true">→</span>
-            <span class="wiring-node"><span aria-hidden="true">⚡</span> JC1060 FS USB-C</span>
+            <span class="wiring-node"><span aria-hidden="true">🔌</span> JC1060 CN2</span>
           </div>
-          <p>The computer supplies power to the board through FS USB-C.</p>
+          <p>CN2 pin 1 is VIN (+5 V) and pin 4 is GND. Pins 2 and 3 are the service console: leave them empty. Check the polarity with a multimeter before you plug it in.</p>
+          <div class="wiring-route">
+            <span class="wiring-node"><span aria-hidden="true">🖥️</span> JC1060 FS USB-C</span>
+            <span class="wiring-arrow" aria-hidden="true">→</span>
+            <span class="wiring-node"><span aria-hidden="true">🎛️</span> DDJ-FLX4</span>
+          </div>
           <div class="wiring-route">
             <span class="wiring-node"><span aria-hidden="true">🖥️</span> JC1060 HS USB</span>
             <span class="wiring-arrow" aria-hidden="true">→</span>
             <span class="wiring-node"><span aria-hidden="true">🔌</span> USB hub</span>
             <span class="wiring-arrow" aria-hidden="true">→</span>
-            <ul class="wiring-branches">
-              <li class="wiring-node"><span aria-hidden="true">🎛️</span> DDJ-FLX4</li>
-              <li class="wiring-node"><span aria-hidden="true">💾</span> exFAT USB drives (USB 1, USB 2)</li>
-            </ul>
+            <span class="wiring-node"><span aria-hidden="true">💾</span> exFAT USB drives (USB 1, USB 2)</span>
           </div>
-          <p>Use the HS port for both the controller and the music drives.</p>
+          <p>The controller has the FS port to itself. The music drives share the hub on the HS port.</p>
           <div class="wiring-route">
             <span class="wiring-node"><span aria-hidden="true">🎛️</span> DDJ-FLX4</span>
             <span class="wiring-arrow" aria-hidden="true">→</span>
@@ -96,8 +99,16 @@
           </div>
         </figure>
         <aside class="note">
+          <h3>One power source only</h3>
+          <p>Never connect a computer, charger, or power bank to either USB-C port while CN2 is powered. The board joins all its 5 V inputs together, so two supplies would be shorted to each other.</p>
+        </aside>
+        <aside class="note">
+          <h3>Firmware built for the earlier layout</h3>
+          <p>This layout needs firmware built with <code>--fs-host</code> (s319 or a later build of that kind). With older firmware the FLX4 on the FS port is not recognized, or loads no tracks: plug it into the hub on the HS port with the drives instead. That firmware can also be powered by a computer on the FS port, with nothing on CN2.</p>
+        </aside>
+        <aside class="note">
           <h3>USB hub power</h3>
-          <p>The tested hub runs without its external power adapter: with the FLX4 and two drives on it, both decks playing and the screen at full brightness, the board ran 11 minutes on a computer’s USB port with no reset or USB dropout. With its adapter connected, that hub fed about 5 V upstream to the board while the board was already receiving power through FS USB-C. For this setup, use a hub that has been verified to avoid feeding power back to the board. <a href="https://github.com/dvucinozd/Ruzina/blob/7a5ea749fcc7a72b5804d7b2f018e6b047f0f9c5/docs/reviews/2026-11-19-usb-stick-hub.md#hub-power">Hub power measurement</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/reviews/2026-12-08-hub-unpowered.md">Hub without its adapter</a></p>
+          <p>The tested hub runs without its external power adapter. On CN2 power, with the FLX4 on the FS port, two drives on the hub, and the screen at full brightness, the board ran 15 minutes with no reset, about 8 of them with both decks playing. In one test with its adapter connected, that hub fed about 5 V upstream to the board. For this setup, use a hub that has been verified to avoid feeding power back to the board. <a href="https://github.com/dvucinozd/Ruzina/blob/7a5ea749fcc7a72b5804d7b2f018e6b047f0f9c5/docs/reviews/2026-11-19-usb-stick-hub.md#hub-power">Hub power measurement</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/reviews/2026-12-08-hub-unpowered.md">Hub without its adapter</a></p>
         </aside>
       </section>
 
@@ -362,7 +373,7 @@
         <h3>Changing the USB drive and shutting down</h3>
         <ol>
           <li>Pause both decks. If you edited settings or Hot Cues, wait a few seconds for the device to save them.</li>
-          <li>Turn down the outputs before shutting down or changing connections. To shut down normally, disconnect USB power from the board.</li>
+          <li>Turn down the outputs before shutting down or changing connections. To shut down normally, switch off the board’s 5 V supply. After a firmware update, first leave both decks stopped for a few seconds, so that the new firmware is kept.</li>
           <li>If you unplug a drive while the device is running, its LIBRARY shows <b>MEDIA REMOVED</b> and the decks playing from it stop. A deck playing from the other drive keeps playing. When you plug the drive back in, Ruzina reads its library again without restarting.</li>
           <li><b>READING</b> means Ruzina is opening the volume and importing its catalog. Check the affected slot in LIBRARY or the Web Remote settings.</li>
           <li><b>CHECK VOLUME</b> means the partition or exFAT volume could not be mounted. Check the drive on your computer and back up your music before making changes.</li>
@@ -424,7 +435,11 @@
         </details>
         <details>
           <summary>The screen stays dark or the FLX4 is missing</summary>
-          <p>Turn down the outputs, then check power on the FS USB-C port and the hub connection on HS. Start the board with the BOOT button released and wait for the startup screen. Check <b>Controller</b> in SETTINGS. If it reads <b>none</b>, check that you have a data cable and that it is connected to the FLX4 port for a computer or mobile device.</p>
+          <p>Turn down the outputs, then check the 5 V supply on CN2, the FLX4 on the FS port, and the hub on HS. Start the board with the BOOT button released and wait for the startup screen. Check <b>Controller</b> in SETTINGS. If it reads <b>none</b>, check that you have a data cable and that it is connected to the FLX4 port for a computer or mobile device. With firmware for the <a href="#oprema">earlier layout</a>, plug the FLX4 into the hub.</p>
+        </details>
+        <details>
+          <summary>A track’s waveform appears, but the deck shows NO TRACK</summary>
+          <p>A deck takes a track only while the controller’s audio runs. Check <b>Controller</b> in SETTINGS and the FLX4’s connection. Firmware s318 has this fault with the FLX4 on the FS port: update to s319 or later.</p>
         </details>
         <h3>Report an issue</h3>
         <p>Include your board and controller models, firmware version and ELF prefix, media type and format, steps to reproduce, and expected and actual results. Add a photo of the screen or underrun counts if available. Remove the password shown in SETTINGS before sharing. <a href="https://github.com/dvucinozd/Ruzina/issues">GitHub Issues</a></p>
@@ -438,12 +453,12 @@
             <tbody>
               <tr><th scope="row">JC1060 rev 1.3 + DDJ-FLX4</th><td>Tested on hardware with the ESP-IDF build, a USB drive, and RCA MAIN and headphones on the FLX4. Validation of individual features depends on the exact firmware image.</td></tr>
               <tr><th scope="row">DDJ-400 and Numark DJ2GO2 Touch</th><td>Controller profiles are present. Playback and control validation with physical units on this board is pending.</td></tr>
-              <tr><th scope="row">Pioneer DDJ-SB3</th><td>The controller profile and USB audio are present. Its VINYL button switches the jog wheel between VINYL and CDJ. Hardware validation is pending.</td></tr>
-              <tr><th scope="row">Hercules DJControl Inpulse 500</th><td>The controller profile and USB audio are present: 44.1 kHz, with the controller mixing its own headphones. Connect it directly to the HS port, without a hub. Hardware validation is pending.</td></tr>
-              <tr><th scope="row">Traktor Kontrol S2 MK3</th><td>The controller profile and USB audio (USB Audio 2.0) are present. Connect it in MIDI mode by holding the left FLX button while plugging it in. Hardware validation is pending.</td></tr>
+              <tr><th scope="row">Pioneer DDJ-SB3</th><td>The controller profile and USB audio are present. Its VINYL button switches the jog wheel between VINYL and CDJ. Connect it to the FS port in place of the FLX4, never through a hub. Hardware validation is pending.</td></tr>
+              <tr><th scope="row">Hercules DJControl Inpulse 500</th><td>The controller profile and USB audio are present: 44.1 kHz, with the controller mixing its own headphones. Connect it to the FS port in place of the FLX4, never through a hub. Hardware validation is pending.</td></tr>
+              <tr><th scope="row">Traktor Kontrol S2 MK3</th><td>It has played on this board through USB Audio 2.0, on firmware for the earlier layout. Its headphones were too quiet; the fix is not yet checked on hardware. Connect it through the HS port, not the FS port, and in MIDI mode, by holding the left FLX button while plugging it in.</td></tr>
               <tr><th scope="row">Native esp-hal build</th><td>Separate compile-checked target for ESP32-P4 revision 3.2 (302) or newer, developed in its own repository. The rev 1.3 instructions cover the ESP-IDF build.</td></tr>
               <tr><th scope="row">JC8012P4A1C_I_W_Y</th><td>Separate development target. Hardware qualification is pending.</td></tr>
-              <tr><th scope="row">External DAC for MAIN</th><td>The firmware can send MAIN to a PCM5102A module (MAIN OUT in SETTINGS); no module has been wired or heard on this board yet. A headphone DAC is planned. The setup covered here uses the FLX4 for MAIN and headphones.</td></tr>
+              <tr><th scope="row">External DAC for MAIN</th><td>MAIN plays through a PCM5102A module (MAIN OUT in SETTINGS), with firmware s317 or later. The FLX4 must stay connected, and the headphones stay on it. A headphone DAC is planned. <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/boards/JC1060_PCM5102A_WIRING.md">Wiring the module</a></td></tr>
             </tbody>
           </table>
         </div>
@@ -451,7 +466,7 @@
       </section>
 
       <footer class="manual-footer">
-        <p>This manual was checked against the public source at commit <a href="https://github.com/dvucinozd/Ruzina/commit/a529ae56205f01a243e4e1e9c7f0ad460cf744f8"><code>a529ae5</code></a>.</p>
+        <p>This manual was checked against the public source at commit <a href="https://github.com/dvucinozd/Ruzina/commit/a529ae56205f01a243e4e1e9c7f0ad460cf744f8"><code>a529ae5</code></a>. The connections, power, and compatibility were updated on December 23, 2026, for firmware s319.</p>
         <p>Maintainer references. <a href="https://github.com/dvucinozd/Ruzina/blob/a529ae56205f01a243e4e1e9c7f0ad460cf744f8/firmware-idf/legacy-jc1060/rust-core/ui/overview.slint">Device screen</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/a529ae56205f01a243e4e1e9c7f0ad460cf744f8/firmware-rust/crates/ruzina-web/web/index.html">Web Remote</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/7a5ea749fcc7a72b5804d7b2f018e6b047f0f9c5/firmware-rust/crates/ruzina-controller-profile/fixtures/pioneer_ddj_flx4.json">FLX4 profile</a> · <a href="https://www.pioneerdj.com/-/media/pioneerdj/software-info/controller/ddj-flx4/ddj-flx4_midi_message_list_e1.pdf">FLX4 MIDI reference</a></p>
         <a href="#vrh">Back to top ↑</a>
       </footer>

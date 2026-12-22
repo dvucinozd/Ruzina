@@ -1,9 +1,9 @@
 # JC1060 USB host topology (offline, from the vendor schematic)
 
-> **Note, 2026-11-21:** the data roles below are as planned on 2026-10-31. Since then:
+> **Note, 2026-11-21, updated 2026-12-23:** the data roles below are as planned on 2026-10-31. Since then:
 > - **Console:** UART0 on CN2 (GPIO37/38) at 921600 baud, set in
 >   [`sdkconfig.defaults`](../../firmware-idf/legacy-jc1060/sdkconfig.defaults). USB
->   Serial/JTAG on FS keeps an output-only copy. See the
+>   Serial/JTAG on FS keeps an output-only copy, but not with `--fs-host`. See the
 >   [UART0 service link](JC1060_UART0_SERVICE.md).
 > - **Data today (2026-12-23, s319):** the board's power on CN2, the FLX4 alone on the FS
 >   port, the hub with two USB sticks on the HS port. The firmware side is the build flag

@@ -6,7 +6,7 @@
 
 [![User manual](https://img.shields.io/badge/manual-docs.ruzina.top-E64C0C)](https://docs.ruzina.top/)
 [![Platform](https://img.shields.io/badge/platform-ESP32--P4-E7352C?logo=espressif&logoColor=white)](https://www.espressif.com/en/products/socs/esp32-p4)
-[![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.1-B7410E)](firmware-idf/legacy-jc1060/README.md)
+[![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.1.1-B7410E)](firmware-idf/legacy-jc1060/README.md)
 [![Rust](https://img.shields.io/badge/Rust-1.95.0-B7410E?logo=rust&logoColor=white)](firmware-rust/README.md)
 [![Legacy JC1060](https://github.com/dvucinozd/Ruzina/actions/workflows/legacy-idf.yml/badge.svg)](https://github.com/dvucinozd/Ruzina/actions/workflows/legacy-idf.yml)
 [![Rust host](https://github.com/dvucinozd/Ruzina/actions/workflows/rust-host.yml/badge.svg)](https://github.com/dvucinozd/Ruzina/actions/workflows/rust-host.yml)
@@ -17,10 +17,10 @@
 
 Ruzina plays a Rekordbox USB export without a laptop. The P4 hosts the music sticks and
 the DJ controller. It also draws the touchscreen, runs both decks and the mixer, and sends
-MAIN and the headphone cue to the controller.
+MAIN and the headphone cue to the controller, or MAIN to an external DAC.
 
 It runs on the Guition **JC1060P470C_I_W_Y**, a 7-inch 1024×600 touchscreen board, with
-the **Pioneer DDJ-FLX4**. ESP-IDF 6.1 hosts the shared `no_std` Rust core
+the **Pioneer DDJ-FLX4**. ESP-IDF 6.1.1 hosts the shared `no_std` Rust core
 ([`firmware-idf/legacy-jc1060`](firmware-idf/legacy-jc1060)).
 
 Read the **[online user manual](https://docs.ruzina.top/)** for setup, controls and
@@ -39,7 +39,8 @@ firmware updates.
 
 ## Supported DJ controllers
 
-Profiles are chosen by the controller's VID:PID. Only the FLX4 has played on this board.
+Profiles are chosen by the controller's VID:PID. The FLX4 is the controller in use; the S2
+MK3 has played on this board once.
 
 | DJ controller | Status | Audio | Record |
 | --- | --- | --- | --- |
@@ -48,13 +49,13 @@ Profiles are chosen by the controller's VID:PID. Only the FLX4 has played on thi
 | Numark DJ2GO2 Touch | Profile; untested on this board | Not checked on this board | [profiles](docs/reviews/2026-11-21-controller-profiles.md) |
 | Pioneer DDJ-SB3 | Profile; untested on this board | 16-bit audio; its VINYL button flips the jog | [DDJ-SB3](docs/reviews/2026-12-08-ddj-sb3.md) |
 | Hercules DJControl Inpulse 500 | Profile and audio; host-tested only | UAC1 at 44.1 kHz with explicit feedback, its own headphone mix | [S2 and Inpulse audio](docs/reviews/2026-11-26-s2-inpulse-audio.md) |
-| Native Instruments Traktor Kontrol S2 MK3 | Profile and audio; host-tested only | UAC2 at high speed, in MIDI mode | [S2 and Inpulse audio](docs/reviews/2026-11-26-s2-inpulse-audio.md) |
+| Native Instruments Traktor Kontrol S2 MK3 | Played on this board (2026-12-19); its headphones, too quiet then, are not yet checked again | UAC2 at high speed, in MIDI mode, on the HS port | [S2 and Inpulse audio](docs/reviews/2026-11-26-s2-inpulse-audio.md) |
 
 ## Supported boards
 
 | Target | Path | Display | Evidence |
 | --- | --- | --- | --- |
-| JC1060P470C_I_W_Y, ESP32-P4 v1.3 (rev103) | ESP-IDF 6.1 with the Rust core, `firmware-idf/legacy-jc1060` | 7 inch, 1024×600, JD9165 / GT911 | Runs on the owner's unit; each image on the [status page](docs/DEVELOPMENT_STATUS.md#the-boards-images) |
+| JC1060P470C_I_W_Y, ESP32-P4 v1.3 (rev103) | ESP-IDF 6.1.1 with the Rust core, `firmware-idf/legacy-jc1060` | 7 inch, 1024×600, JD9165 / GT911 | Runs on the owner's unit; each image on the [status page](docs/DEVELOPMENT_STATUS.md#the-boards-images) |
 | JC1060P470C_I_W_Y, ESP32-P4 v3.2 (rev302) or newer | Native `esp-hal` firmware, in [ruzina-apta](https://github.com/dvucinozd/ruzina-apta) | as above | Compiles only |
 | JC8012P4A1C_I_W_Y | Native `esp-hal` firmware, in [ruzina-apta](https://github.com/dvucinozd/ruzina-apta) | 10.1 inch, 800×1280, JD9365 / GSL3680 | Source-audited candidate, not qualified |
 
@@ -72,10 +73,12 @@ Both boards have 16 MiB of flash and 32 MiB of PSRAM. See the
 | One or two exFAT USB sticks | Rekordbox exports with the classic Device Library (`export.pdb`) |
 | Epson RX8025T with a CR1220 battery | The clock, on the touch panel's I2C bus; it keeps time switched off |
 | Powered speakers and headphones | On the FLX4's RCA MASTER and headphone jack |
+| PCM5102A module (optional) | MAIN on an external DAC ([wiring](docs/boards/JC1060_PCM5102A_WIRING.md)) |
 
 > [!CAUTION]
-> The board's VBUS is hard-wired to its USB 5 V input. A hub with its own adapter fed
-> about 5 V back to the board in a test, so run the hub without one. Read the
+> The board's VBUS is hard-wired to its USB 5 V input. Never have two live 5 V sources on
+> it: no computer on either USB-C port while CN2 is powered. A hub with its own adapter fed
+> about 5 V back to the board in one test, so run the hub without one. Read the
 > [USB topology](docs/boards/JC1060_USB_TOPOLOGY.md) and the
 > [recovery guide](docs/boards/JC1060_LEGACY_RECOVERY.md) before changing the wiring or
 > flashing over USB.
@@ -84,10 +87,12 @@ Both boards have 16 MiB of flash and 32 MiB of PSRAM. See the
 
 1. With the power off, plug the DDJ-FLX4 into the **FS** USB-C port and a USB hub into the
    **HS** port, then one or two sticks into the hub. The first stick plugged in is **USB 1**.
-2. Power the board on **CN2** with 5 V. Never connect a computer to either USB-C port while
-   CN2 is powered: the two supplies would be shorted together.
+2. Power the board on **CN2** with 5 V: `VIN` is pin 1 and `GND` pin 4. Check the polarity
+   with a multimeter first. Never connect a computer to either USB-C port while CN2 is
+   powered: the two supplies would be shorted together.
 3. Connect the speakers to the FLX4's RCA MASTER output and headphones to its jack, with
-   the levels down.
+   the levels down. With a PCM5102A wired, MAIN can go to it instead (**SETTINGS**, MAIN
+   OUT: EXT DAC).
 4. Wait for the boot screen and the library scan. Open **LIBRARY**, select a track and
    press **LOAD** for deck 1.
 
@@ -183,10 +188,11 @@ counters only; the owner's listening checks are separate, shorter runs.
   with its image and workload, is on the [status page](docs/DEVELOPMENT_STATUS.md#open).
 - A whole page still takes about 40 ms to draw (a Library page turn 39.4 ms on s305).
 - USB audio stops while a firmware update is written (both decks are stopped).
-- The FLX4 drops and enumerates again once at every boot.
-- MAIN on an external PCM5102A (Settings, MAIN OUT) is written but not yet wired or heard
-  ([wiring](docs/boards/JC1060_PCM5102A_WIRING.md)); a headphone DAC (TLV320DAC3100) is
-  planned ([plan](docs/boards/JC1060_EXTERNAL_AUDIO_PLAN.md)).
+- With the FLX4 on the FS port, fills and underruns are not yet measured.
+- The S2 MK3's headphones at full level are not yet checked.
+- A headphone DAC (TLV320DAC3100) is planned
+  ([plan](docs/boards/JC1060_EXTERNAL_AUDIO_PLAN.md)). MAIN already plays on a PCM5102A
+  ([wiring](docs/boards/JC1060_PCM5102A_WIRING.md)).
 
 **Evidence layers:** each claim names its layer.
 - **Physical:** this JC1060 on the ESP-IDF path.
@@ -205,17 +211,18 @@ Pajoniiir's DDJ-FLX4 profile and its Censor were carried over.
 
 ## Build from source
 
-The deck image is built with ESP-IDF **6.1** and Rust **1.95.0**, into a new output
+The deck image is built with ESP-IDF **6.1.1** and Rust **1.95.0**, into a new output
 directory, from the repository root:
 
 ```sh
-python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --slint-ui --fill-iram --usb-stick --version sNNN
+python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --slint-ui --fill-iram --usb-stick --fs-host --version sNNN
 python firmware-idf/legacy-jc1060/tools/ota_bundle.py bundle --private-key KEY.pem --input /absolute/new/play/build/ruzina_legacy_probe.bin --output sNNN.ddjota
 python -m unittest discover -s firmware-idf/legacy-jc1060/tools/tests -v
 ```
 
 The [legacy README](firmware-idf/legacy-jc1060/README.md#build-recipes-for-the-deck-screen-image)
-has every flag and the profile images. The deck screen's pages can be drawn on the PC:
+has every flag and the profile images; without `--fs-host` the image is for the FLX4 on the
+hub and power from a computer. The deck screen's pages can be drawn on the PC:
 
 ```sh
 cd firmware-idf/legacy-jc1060/rust-core
@@ -255,7 +262,7 @@ variants of October and November 2026 are in the tag `bringup-archive`.
 ## Repository layout
 
 ```text
-firmware-idf/legacy-jc1060/  the ESP-IDF 6.1 path with the shared Rust core: what runs on the JC1060
+firmware-idf/legacy-jc1060/  the ESP-IDF 6.1.1 path with the shared Rust core: what runs on the JC1060
 firmware-rust/crates/        product, media, audio, controller and web modules, shared with ruzina-apta
 firmware-rust/tools/         the documentation link check
 tools/                       offline source, budget and readiness analyses

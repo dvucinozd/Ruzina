@@ -56,7 +56,7 @@ the port. esp-usb ignores `fifo_settings_custom` once it installs on more than
 one port, and the P4's HS and FS controllers have FIFOs of different sizes. The
 deck's `--fs-host` image installs on both (`main/usb_host_enum.c`) and defines
 the hook (`main/usb_fifo.h`): on HS the split it already gave as a custom FIFO,
-and on FS room for one 540-byte isochronous packet. Every other image leaves the
+and on FS room for one 576-byte isochronous packet. Every other image leaves the
 weak default, so its split is as before.
 
 - Upstream `src/hcd_dwc.c` SHA-256:
