@@ -660,7 +660,9 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
 - **The final USB layout (2026-12-23):** the board's power on CN2, the FLX4 alone on the FS
   port and the hub with both sticks on HS, behind the build flag `--fs-host` (#284). On s318
   the FLX4's MIDI worked but no track could be loaded: the FS FIFO split did not fit the FS
-  controller, so its audio never started. s319 fixes it: "sve radi na portu 7"
+  controller, so its audio never started. s319 fixes it: "sve radi na portu 7". It was kept
+  over a power cycle; the FLX4 and a stick came out and back while a deck played, with no
+  click on the external DAC. Its fills are not measured: no serial log
   ([status](DEVELOPMENT_STATUS.md#still-to-come)).
 - **Outside review of 2026-12-14:** fixed one PR at a time, each image checked at the
   board before its merge; the [status page](DEVELOPMENT_STATUS.md#the-boards-images) has

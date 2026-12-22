@@ -1,8 +1,9 @@
 # JC1060: wiring and turning on the PCM5102A MAIN DAC
 
-Written 2026-12-14, before the module arrived; updated 2026-12-22, when it was wired. Plan and pin audit:
+Written 2026-12-14, before the module arrived; updated 2026-12-23. Plan and pin audit:
 [JC1060_EXTERNAL_AUDIO_PLAN.md](JC1060_EXTERNAL_AUDIO_PLAN.md).
-Status: **PLAYS** on s317 with XSMT on GPIO47 (the owner, 2026-12-22).
+Status: **PLAYS** since s317 with XSMT on GPIO47 (the owner, 2026-12-22). On s319 the owner
+heard no click (2026-12-23).
 
 > **XSMT and the firmware:** GPIO47 (like all of GPIO39 to 48) gets its power from the
 > P4's internal LDO 4. Up to s316 the USB-stick images never turned it on, so GPIO47 could

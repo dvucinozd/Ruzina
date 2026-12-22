@@ -1,6 +1,6 @@
 # JC1060 legacy ESP-IDF / Rust experiment
 
-This separate experiment addresses the received unit on COM3, whose eFuse
+This separate path addresses the owner's unit (first seen on COM3), whose eFuse
 revision is **103 (v1.3)**. It does not relax the native firmware's minimum
 revision 302, replace its esp-hal/esp-rtos startup, or activate product owners.
 See the [arrival evidence and assessment](../../docs/boards/JC1060_ARRIVAL_2026-10-30.md).
@@ -97,8 +97,8 @@ python ../tools/full_screens.py /absolute/out ../../../docs/manual --webp
 - **CI:** the [legacy CI](../../.github/workflows/legacy-idf.yml) builds
   `--soak-autoplay --slint-ui --fill-iram` for pull requests and `main`: from the SD card
   with and without `--uac-profile`, and once with `--usb-stick`. It also builds the flags
-  of the image the board plays, `--slint-ui --fill-iram --usb-stick` without the soak DJ,
-  and runs the Rust core's tests and clippy for that image's `idf-web-remote`. Those are
+  of the image the board plays, `--slint-ui --fill-iram --usb-stick --fs-host` without the
+  soak DJ, the same without `--fs-host`, and runs the Rust core's tests and clippy for that image's `idf-web-remote`. Those are
   build checks of the pushed source. A CI image is not the image the board keeps, which
   the status page names by its app hash.
 

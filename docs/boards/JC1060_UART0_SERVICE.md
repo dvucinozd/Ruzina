@@ -6,19 +6,18 @@ owner's unit.
 
 ## Why
 
-The plan is:
-- the USB stick on the FS Type-C port;
-- the FLX4 on the HS Type-C port;
-- power on the board's 4-pin "UART" connector.
+The plan of 2026-11-13 was the USB stick on the FS Type-C port, the FLX4 on HS, and power on
+the board's 4-pin "UART" connector. Since 2026-12-23 (s319) it is the other way round: the
+FLX4 on FS, the hub with the sticks on HS, power on CN2.
 
 The FS PHY cannot serve USB Serial/JTAG (COM3) and an OTG host at once. So the console
-and flashing move to UART0, before the stick takes the FS port.
+and flashing moved to UART0, before a USB device took the FS port.
 
 ## Connectors (vendor photo numbers)
 
 | No. | Vendor label | Schematic | Pins (1 to 4) | Use |
 |---|---|---|---|---|
-| 10 | MX 1.25 4P UART | CN2 | VIN, TX0 (GPIO37), RX0 (GPIO38), GND | **Service link and future power input** |
+| 10 | MX 1.25 4P UART | CN2 | VIN, TX0 (GPIO37), RX0 (GPIO38), GND | **Service link and power input** |
 | 8 | MX 1.25 4P UART1 | J5 | `USB5V_IN`, TX1 (GPIO26), RX1 (GPIO27), GND | Not used |
 | 11 | MX 1.25 4P RS-485 | J4 | `USB5V_IN`, A, B, GND | Not used |
 
@@ -39,7 +38,7 @@ A 3.3 V USB-UART adapter: a CP210x, which is COM8 on the owner's PC.
 
 | CN2 pin | Adapter |
 |---|---|
-| 1 VIN | nothing, while the PC powers the board over FS |
+| 1 VIN | nothing from the adapter; the board's 5 V supply, or empty while the PC powers the board over FS |
 | 2 TX0 | RXD |
 | 3 RX0 | TXD |
 | 4 GND | GND |
@@ -49,6 +48,15 @@ A 3.3 V USB-UART adapter: a CP210x, which is COM8 on the owner's PC.
 - anything sourcing on HS;
 - VIN on CN2;
 - pin 1 of J4 or J5.
+
+### A log while CN2 carries the power
+
+With an `--fs-host` image COM3 is gone, and CN2 carries the supply. Not tried yet:
+- the supply feeds pin 1 (VIN) and pin 4 (GND);
+- the adapter gets pin 2 (TX0) on its RXD, and shares pin 4 (GND);
+- the adapter's own 5 V or 3.3 V pin stays unconnected.
+
+For flashing, its TXD goes to pin 3 (RX0) as well.
 
 ## Firmware console
 
@@ -60,7 +68,8 @@ What follows:
 - **COM8 (UART0)** carries the bootloader and the app log, and takes console input. The
   operator's `R` restart now works only here.
 - **COM3** still gets a copy of the app's output while it is connected, but not the
-  bootloader's lines, and it takes no input.
+  bootloader's lines, and it takes no input. An `--fs-host` image (s318 and later) has no
+  COM3: the FS port is a USB host there.
 
 ## Flashing over UART0
 
@@ -105,8 +114,8 @@ then press Reset. `--mode boot` needs COM3.
   dropping off USB. A loopback test proved the adapter. CN2 was identified by its
   3.3 V TX0 in the ROM.
 
-## Next
+## Since then
 
-- Done 2026-12-22: power from CN2 VIN (5 V, at least 2 A) with the PC off the FS port.
-- Done 2026-12-23: the FS port as an OTG FS host, for the FLX4 and not the stick as first
-  planned ([status](../DEVELOPMENT_STATUS.md#still-to-come)).
+- 2026-12-22: power from CN2's VIN (5 V, at least 2 A) with the PC off the FS port.
+- 2026-12-23: the FS port is an OTG FS host, for the FLX4
+  ([status](../DEVELOPMENT_STATUS.md#still-to-come)).

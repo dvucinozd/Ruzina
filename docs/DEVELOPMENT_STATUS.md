@@ -8,9 +8,14 @@ documents link here.
 - **On the board:** s319 (app `6f93e56f…`, version `s319`), in slot ota_1: built with
   `--fs-host` from `f3aa5501` (#284). It is the final USB layout: the power on CN2, the
   FLX4 alone on the FS port, the hub with both sticks on HS. Sent from the Web Remote on
-  2026-12-23. The owner: "sve radi na portu 7"; both decks played, MAIN on the PCM5102A,
-  both sticks ready. There is no serial log (COM3 is gone, and CN2 carries the power), so
-  its fills and underruns are not measured.
+  2026-12-23 and kept: after a power cycle the deck still ran it.
+
+  The owner: "sve radi na portu 7". Watched over Wi-Fi for 15 minutes at 100 % brightness:
+  both decks played, each from its own stick, MAIN on the PCM5102A, with no reset and no
+  Wi-Fi drop. The FLX4 and then each stick came out while a deck played, and MAIN OUT went
+  to the controller and back; the FLX4 and USB 2 were seen to come back. The owner heard no
+  click on the external DAC. There is no serial log (COM3 is gone, and CN2 carries the
+  power), so its fills and underruns are not measured.
 - **Before it:**
   - s318 (app `b988ca57…`, version `s318`), in slot ota_0: built with `--fs-host` from
     `31b8206a` (#284). The FLX4 is recognised on the FS port and its MIDI works, but no
@@ -24,8 +29,7 @@ documents link here.
     on GPIO47, though the I2S sent 48 000 frames a second with none dropped, and played
     with XSMT on 3.3 V. s317 was sent from the Web Remote and kept the same day: LDO 4
     came on (`ESP_OK`), and with XSMT back on GPIO47 the DAC plays; 0/0 underruns, the
-    longest fill 2.2 to 2.3 ms after each boot. Clicks at power-on and output changes were
-    not reported on. The same evening it ran the load test on CN2's power
+    longest fill 2.2 to 2.3 ms after each boot. The same evening it ran the load test on CN2's power
     ([final layout](#still-to-come), step 1).
   - s316 (app `a7504ca0…`, version `s316`), no longer in a slot: built from
     `424a3278`, the same tree as main `00b2961b` (#288). It is s315 built with ESP-IDF
@@ -372,7 +376,7 @@ them. The owner's listening checks are separate, shorter runs. The
 | Track formats | MP3, FLAC; WAV at 16, 24 or 32 bits or float, and AIFF/AIFC (s286), AIFC also big-endian `twos`, `in24` and `in32` and 32-bit float `fl32` (s310); 88.2 and 96 kHz WAV and AIFF halved by a half-band filter, 176.4 and 192 kHz refused (Rekordbox exports only 44.1, 48 and 96 kHz); 88.2 and 96 kHz FLAC halved by the same filter (s288), higher FLAC through the resampler alone | [WAV and AIFF](reviews/2026-12-08-wav24-aiff.md), [hi-res FLAC](reviews/2026-12-08-flac-hires.md) |
 | Seeks | Indexed MP3 seeks, untagged VBR included | [MP3 index](reviews/2026-11-04-mp3-seek-index.md), [VBR](reviews/2026-11-05-untagged-vbr-seek.md) |
 | Long runs | Soaks of 35 to 42 minutes, and 45 minutes of scripted gestures, 0/0 underruns; logs and counters only, nobody listened | [soak](reviews/2026-11-04-soak-autoplay.md), [every control](reviews/2026-11-06-full-control-soak.md), [stick soak](reviews/2026-11-19-stick-soak.md) |
-| Music from USB sticks | Two exFAT sticks, USB 1 and USB 2, behind a powered hub on the HS port with the FLX4; each deck plays from its own track's stick, and the screen's Library and the Web Remote show one stick at a time. A stick pulled out stops only its decks and shows MEDIA REMOVED; put back, it is read again with no restart; one that is in but cannot be read says why: CHECK VOLUME / USE EXFAT, CATALOG ERROR / CHECK EXPORT or STICK FAILED / PULL IT OUT, and READING / PLEASE WAIT while it is read (s293; only READING seen on the board); its playlists go with it, and the Web Remote's SETUP shows each stick (NO STICK, READING… or its tracks). No SD card. A track loads onto one deck while the other plays: the decoders stop for at most 326 ms of a 1.49 s reserve, 0/0 underruns over 14 loads (s262). A cluster chain that loops ends in an error | [stick behind a hub](reviews/2026-11-19-usb-stick-hub.md), [8 KiB reads](reviews/2026-11-19-stick-8k-reads.md), [put back](reviews/2026-11-25-stick-reinsert.md), [review fixes](reviews/2026-12-04-review-fixes.md), [two sticks](reviews/2026-12-06-two-sticks.md), [review fixes](reviews/2026-12-07-review-fixes.md) |
+| Music from USB sticks | Two exFAT sticks, USB 1 and USB 2, behind a hub on the HS port; each deck plays from its own track's stick, and the screen's Library and the Web Remote show one stick at a time. A stick pulled out stops only its decks and shows MEDIA REMOVED; put back, it is read again with no restart; one that is in but cannot be read says why: CHECK VOLUME / USE EXFAT, CATALOG ERROR / CHECK EXPORT or STICK FAILED / PULL IT OUT, and READING / PLEASE WAIT while it is read (s293; only READING seen on the board); its playlists go with it, and the Web Remote's SETUP shows each stick (NO STICK, READING… or its tracks). No SD card. A track loads onto one deck while the other plays: the decoders stop for at most 326 ms of a 1.49 s reserve, 0/0 underruns over 14 loads (s262). A cluster chain that loops ends in an error | [stick behind a hub](reviews/2026-11-19-usb-stick-hub.md), [8 KiB reads](reviews/2026-11-19-stick-8k-reads.md), [put back](reviews/2026-11-25-stick-reinsert.md), [review fixes](reviews/2026-12-04-review-fixes.md), [two sticks](reviews/2026-12-06-two-sticks.md), [review fixes](reviews/2026-12-07-review-fixes.md) |
 | Loops and scratch | From a played-audio history, with 5.8 ms crossfades | [loops](reviews/2026-11-05-loops.md), [scratch](reviews/2026-11-05-scratch.md) |
 | Censor | Shift + PLAY held on a playing deck plays the history backwards while the deck runs on; the release fades back in 10 ms; the screen shows the backward position (s283) | [Censor](reviews/2026-12-08-censor.md) |
 | Beat FX and Pad FX | In the render graph, Delay and the channel switch included (s203); FX page by touch; the Overview's FX column in the effect's colour | [FX](reviews/2026-11-05-fx.md), [FX by touch](reviews/2026-11-12-fx-touch.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md) |
@@ -385,8 +389,9 @@ them. The owner's listening checks are separate, shorter runs. The
 | Deck screen | Slint, with waveforms drawn by Rust; on black since the GUI pass (2026-11-26): rekordbox 3-band waveforms with a neon green playhead (red until 2026-12-06), 814×200 lanes (zoomed in, the lane slopes between the export's columns, a peak stays one pixel wide and its top pixel is blended, since s315: the owner saw blocks) with a grey phase strip between them (deck 1 red, deck 2 blue; no offset label since 2026-12-06), taller deck cards outlined in their deck's colour with 80-pixel overviews and Hot Cue flags on the overview page, the tempo in cyan; an empty deck's card keeps a loaded one's layout (NO TRACK, 00:00); a tap on a card's overview seeks there (s277), only in the track it shows and to the end of any length (s281); larger PLAY, CUE, MT and Q; Library with ten larger rows, sort buttons, BPM ±4 % and key colours; Croatian letters. The pages can be drawn on the PC (`examples/render_screens.rs`) | [screen](reviews/2026-11-10-deck-screen.md), [palette](reviews/2026-11-21-rust-palette.md), [layout](reviews/2026-11-21-screen-layout.md), [Library filters](reviews/2026-11-21-library-filters.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [GUI pass](reviews/2026-11-26-gui-pass.md), [letters](reviews/2026-11-13-latin-glyphs.md), [load turns](reviews/2026-12-07-load-turns.md) |
 | Screen speed | Big frames 84 → 61 ms (Library), 50 → 41 ms (Settings); the lanes and the phase strip move at every refresh (61 a second); a PPA copy that does not end in 50 ms hands the drawing to the CPU, so the screen cannot stand still on it. Since s305 Slint's own crates are built at opt-level 3: a Library page turn 39.4 ms instead of 47.3, Settings 45.3 ms instead of 54.9. Since s306 dirty rectangles side by side are copied as one: a tap on an empty Hot Cue pad 39–42 ms instead of 206–210 | [draw speed](reviews/2026-11-16-screen-draw-speed.md), [UI pool](reviews/2026-11-16-ui-pool.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [smooth lanes](reviews/2026-11-25-smooth-lanes.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Playlists and covers | Rekordbox's playlist tree in the Library, each deck's cover; since s293 a cover is read after the decks' audio, in 4 KiB steps from its own queue slot, and waits while a playing deck has less than 250 ms of audio ready | [playlists and covers](reviews/2026-11-16-playlists-covers.md), [media turns](reviews/2026-12-12-media-turns.md) |
-| Settings | LOAD LOCK, VINYL/CDJ, brightness, MAIN trim, headphones STEREO or SPLIT (master left, cue right; s287), MAIN OUT on the controller or an external DAC (s298; a PCM5102A plays since 2026-12-22, s317, [wiring](boards/JC1060_PCM5102A_WIRING.md)), screensaver wait, kept on flash | [settings](reviews/2026-11-17-settings.md), [screensaver](reviews/2026-11-21-screensaver.md), [split mono](reviews/2026-12-08-cue-split.md) |
-| Controllers | The FLX4, the controller of every image on the board; checked control by control on s304 (2026-12-14). Master Volume and Headphone Level start at a quarter only for a knob the profile reports (s308). DDJ-400, DJ2GO2 Touch, S2 MK3, Inpulse 500 and DDJ-SB3 profiles are chosen by VID:PID; they are untested on this hardware. The DDJ-SB3 gets 16-bit audio where its descriptor says 24-bit, and its VINYL button flips the jog setting. Audio for the Inpulse 500 (UAC1 at 44.1 kHz with explicit feedback, native headphones) and the S2 MK3 (UAC2 at high speed, clock negotiated, 125 µs packets) is written and host-tested against their captured descriptors. The S2 MK3 played on s312 (2026-12-19), its headphones 12 dB too quiet at the top of its knob: the deck's −12 dB headphone ceiling now holds only while the deck sets their level (#285). The Inpulse 500 has not played on this board. When the deck refuses a controller's audio it logs why. The Web Remote's SETUP lists the profiles | [profiles](reviews/2026-11-21-controller-profiles.md), [in SETUP](reviews/2026-11-25-profiles-and-polish.md), [S2 and Inpulse audio](reviews/2026-11-26-s2-inpulse-audio.md), [DDJ-SB3](reviews/2026-12-08-ddj-sb3.md) |
+| Settings | LOAD LOCK, VINYL/CDJ, brightness, MAIN trim, headphones STEREO or SPLIT (master left, cue right; s287), MAIN OUT on the controller or an external DAC (s298; a PCM5102A plays since 2026-12-22, s317, with no click heard, [wiring](boards/JC1060_PCM5102A_WIRING.md)), screensaver wait, kept on flash | [settings](reviews/2026-11-17-settings.md), [screensaver](reviews/2026-11-21-screensaver.md), [split mono](reviews/2026-12-08-cue-split.md) |
+| USB layout and power | Both USB ports are hosts (`--fs-host`, s319): the FLX4 alone on the FS port at full speed, the hub with the sticks on HS, and the board's power on CN2 with no computer attached. Images without the flag run everything on the HS port | [still to come](#still-to-come), [USB topology](boards/JC1060_USB_TOPOLOGY.md) |
+| Controllers | The FLX4, the controller of every image on the board but for one run of the S2 MK3; checked control by control on s304 (2026-12-14). Master Volume and Headphone Level start at a quarter only for a knob the profile reports (s308). DDJ-400, DJ2GO2 Touch, S2 MK3, Inpulse 500 and DDJ-SB3 profiles are chosen by VID:PID; of these only the S2 MK3 has run on this hardware. The DDJ-SB3 gets 16-bit audio where its descriptor says 24-bit, and its VINYL button flips the jog setting. Audio for the Inpulse 500 (UAC1 at 44.1 kHz with explicit feedback, native headphones) and the S2 MK3 (UAC2 at high speed, clock negotiated, 125 µs packets) is written and host-tested against their captured descriptors. The S2 MK3 played on s312 (2026-12-19), its headphones 12 dB too quiet at the top of its knob: the deck's −12 dB headphone ceiling now holds only while the deck sets their level (#285), which the owner has not yet heard on the S2. The Inpulse 500 has not played on this board. When the deck refuses a controller's audio it logs why. The Web Remote's SETUP lists the profiles | [profiles](reviews/2026-11-21-controller-profiles.md), [in SETUP](reviews/2026-11-25-profiles-and-polish.md), [S2 and Inpulse audio](reviews/2026-11-26-s2-inpulse-audio.md), [DDJ-SB3](reviews/2026-12-08-ddj-sb3.md) |
 | Boot screen and screensaver | The owner's wordmark with a shine sliding across it; the screensaver on black with one of the owner's sayings each minute; a press only wakes it, from the screen, the Web Remote or the FLX4 (the owner, 2026-12-12) | [screensaver](reviews/2026-11-21-screensaver.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Wi-Fi and Web Remote | The deck's own network (C6 via ESP-Hosted, 2.12.11 on both sides since s244). A console page that works upright and sideways: overviews, meters, Hot Cues 1–8, EQ knobs, mixer, a library of USB 1 or USB 2, four connections, soft takeover; a SETUP view for the deck's settings and information, the network's password, the controller profiles and firmware updates. A new password goes to the access point first and is kept only once it runs (s309) | [network](reviews/2026-11-15-wifi-in-the-deck-image.md), [takeover](reviews/2026-11-15-fader-takeover.md), [connections](reviews/2026-11-16-web-connections.md), [console](reviews/2026-11-22-web-remote-console.md), [SETUP](reviews/2026-11-25-web-remote-setup.md), [password](reviews/2026-11-25-web-remote-network.md) |
 | Clock (RTC) | The Epson RX8025T at 0x32 on I2C0, the touch panel's bus, with a CR1220 backup battery since 2026-12-05: it keeps the time switched off (`vlf=0 valid=1`). The deck sets its clock from it at start; the Web Remote's page sends its own time when the deck's is unset or more than 5 s off, SETUP shows it, and the Wi-Fi report (every 30 s) ends in `clock=` with the time in UTC, or `none` | [review fixes](reviews/2026-12-04-review-fixes.md) |
@@ -394,63 +399,58 @@ them. The owner's listening checks are separate, shorter runs. The
 
 ## Still to come
 
-- **The final layout** (planned with the owner, 2026-11-26; on the board since 2026-12-23,
-  s319): the board's power on CN2, the FLX4 alone on the FS port, and a hub on the HS port
-  for **two music sticks**. Before it, the FLX4 and both sticks shared the hub on the HS
-  port, which needs no supply of its own
-  ([hub unpowered](reviews/2026-12-08-hub-unpowered.md)). The console is already on UART0 (CN2,
-  GPIO37/38, 921600 baud; see the [UART0 service link](boards/JC1060_UART0_SERVICE.md)).
-  In order:
-  1. **The supply:** there is no USB meter, so it was checked by load instead. On
-     2026-12-02, s254f (`--full-brightness`) ran 17 minutes on the PC's USB power at 100 %
-     brightness with the FLX4 and a stick on the hub, both decks playing and tracks loading
-     from the stick: no reset, no brownout and no USB drop
-     ([review](reviews/2026-12-02-full-brightness.md)), so the 50 % brightness cap is gone.
-     On 2026-12-08 the hub's own supply was unplugged: s281 ran 11 minutes on the PC's
-     port with the hub, the FLX4 and both sticks, at 100 % brightness, both decks playing
-     and loading from both sticks, with no reset, no USB drop and 0/0 underruns
-     ([hub unpowered](reviews/2026-12-08-hub-unpowered.md)).
-     On 2026-12-22 the power moved to CN2, with no PC on the board: s317 ran 20 minutes with
-     the FLX4 and one stick on the hub, about 17 of them at 100 % brightness and 8 with both
-     decks playing. No reset, no Wi-Fi or USB drop, and the owner found CN2's connector not
-     hot. Everything on either port's VBUS comes
-     straight from `USB5V_IN`, with no current limit
-     ([USB topology](boards/JC1060_USB_TOPOLOGY.md#vbus-and-power)),
-     and with power on CN2 it all runs through its MX1.25 connector, commonly rated about
-     1 A a contact. The FLX4 asks for up to 500 mA, a stick 100 to 300 mA. The likely
-     answer is a hub with its own supply for the sticks; first check with a multimeter that
-     the hub (and the FLX4's own power port, if used) puts no 5 V back on the board's VBUS.
-     Never two live 5 V sources on `USB5V_IN`.
-  2. **Both USB ports as hosts:** done, on the board since 2026-12-23 (s319). On s318 the
-     FLX4's MIDI worked on the FS port, but no track could be loaded and the decks stayed
-     IDLE. A load is taken in the audio fill, which runs only while the controller's audio
-     streams. The FS split wanted 228 FIFO lines, and the FS controller has about 200 (256
-     less those it keeps; worked out, not read from a log), so esp-usb's own split applied.
-     The split now needs 196, and s319 plays. The build flag `--fs-host` installs esp-usb
-     on both P4 controllers (`peripheral_map = BIT0 | BIT1`, `main/usb_host_enum.c`):
-     HS for the hub with the sticks, FS for the controller. The FS PHY then leaves USB Serial/JTAG, so COM3 and its
-     copy of the console go (`sdkconfig.fs-host.defaults`); the console stays on UART0, and
-     images come by OTA, or over UART0 with BOOT. esp-usb ignores a custom FIFO split on
-     two ports, and its own split by any bias leaves the FS port's periodic OUT 128 bytes,
-     under the FLX4's 384-byte packet. A small change to the vendored esp-usb lets each
-     port take its own split ([notice](../firmware-idf/legacy-jc1060/third_party/esp-usb-NOTICE.md)):
-     HS keeps the deck's, FS gets 576 bytes of periodic OUT (`usb_fifo_plan_fs`). The log
-     prints both (`S6_USB_FIFO port=HS` and `port=FS`). The P4 puts its FS host on
-     GPIO26/27 (UART1 here) unless told otherwise, so the flag also moves it to the FS
-     connector's GPIO24/25 (2026-12-22; s313, never on the board, lacked it). Images without the flag install
-     on HS alone, as before.
-  3. **The FLX4 at full speed on the FS port:** its audio (4 channels, 48 kHz, 16 bit,
-     384 bytes a millisecond) fits a full-speed isochronous endpoint (up to 1023). The UAC
-     code chooses by speed (`ruzina_legacy_uac_select`), and a host test now selects the
-     FLX4's alternate at full speed when its endpoint says bInterval 1, as a full-speed
-     descriptor should. On s319 the FLX4 streams there: both decks play. A UAC2 controller
-     (the S2 MK3) is refused at full speed, so it needs the HS port. Still to measure, once
-     a serial log can be taken: fills and underruns. On its own controller its audio is apart
-     from the stick's reads, and the boot drop (`Enqueue URB error`) may go.
-  4. **Two sticks:** done on today's layout ([two sticks](reviews/2026-12-06-two-sticks.md)), with the FLX4 and both sticks on the
-     powered hub (it puts no 5 V back on its USB-C, measured 2026-12-05). The sticks must
-     be high-speed: a full-speed one behind the hub has no transaction translator. In
-     order, one PR each:
+- **The final layout** is done (planned with the owner 2026-11-26, on the board since
+  2026-12-23, s319): the board's power on CN2, the FLX4 alone on the FS port, and a hub on
+  the HS port for **two music sticks**. Before it, the FLX4 and both sticks shared the hub
+  on the HS port. The console is on UART0 (CN2, GPIO37/38, 921600 baud; see the
+  [UART0 service link](boards/JC1060_UART0_SERVICE.md)). Its steps:
+  1. **The supply:** done. There is no USB meter, so it was checked by load:
+     - 2026-12-02, s254f (`--full-brightness`): 17 minutes on the PC's USB power at 100 %
+       brightness with the FLX4 and a stick on the hub, both decks playing and loading: no
+       reset, no brownout, no USB drop ([review](reviews/2026-12-02-full-brightness.md)). The
+       50 % brightness cap is gone since.
+     - 2026-12-08, s281: 11 minutes on the PC's port with the hub, the FLX4 and both sticks,
+       the hub's own supply unplugged: no reset, no USB drop, 0/0 underruns
+       ([hub unpowered](reviews/2026-12-08-hub-unpowered.md)).
+     - 2026-12-22, s317 on CN2's power, no PC on the board: 20 minutes with the FLX4 and one
+       stick on the hub, about 17 of them at 100 % brightness and 8 with both decks playing.
+       No reset, no Wi-Fi or USB drop, and the owner found CN2's connector not hot.
+     - 2026-12-23, s319 on CN2's power: 15 minutes at 100 % brightness with the FLX4 on the FS
+       port and both sticks on the hub, no reset.
+
+     Everything on either port's VBUS comes straight from `USB5V_IN`, with no current limit
+     ([USB topology](boards/JC1060_USB_TOPOLOGY.md#vbus-and-power)), and all of it runs
+     through CN2's MX1.25 connector, commonly rated about 1 A a contact. The FLX4 asks for up
+     to 500 mA, a stick 100 to 300 mA. Never two live 5 V sources on `USB5V_IN`: no computer
+     on either USB-C port while CN2 is powered.
+  2. **Both USB ports as hosts:** done (#284). The build flag `--fs-host` installs esp-usb on
+     both P4 controllers (`peripheral_map = BIT0 | BIT1`, `main/usb_host_enum.c`): HS for the
+     hub with the sticks, FS for the controller. Images without it install on HS alone, as
+     before. What it takes:
+     - **The console:** the FS PHY leaves USB Serial/JTAG, so COM3 and its copy of the console
+       go (`sdkconfig.fs-host.defaults`). The console stays on UART0, and images come by OTA,
+       or over UART0 with BOOT.
+     - **The pins:** the P4 puts its FS host on GPIO26/27 (UART1 here) unless told otherwise;
+       the flag moves it to the FS connector's GPIO24/25.
+     - **A FIFO split per port:** esp-usb ignores a custom split on two ports, and its own
+       leaves the FS port's periodic OUT 128 bytes, under the FLX4's 384-byte packet. A small
+       change to the vendored esp-usb lets each port take its own
+       ([notice](../firmware-idf/legacy-jc1060/third_party/esp-usb-NOTICE.md)): HS keeps the
+       deck's, FS gets 576 bytes of periodic OUT (`usb_fifo_plan_fs`). The log prints both
+       (`S6_USB_FIFO port=HS` and `port=FS`).
+     - **What went wrong on s318:** the FLX4's MIDI worked, but no track could be loaded and
+       the decks stayed IDLE. A load is taken in the audio fill, which runs only while the
+       controller's audio streams. The FS split wanted 228 FIFO lines, and the FS controller
+       has about 200 (256 less those it keeps; worked out, not read from a log), so esp-usb's
+       own split applied. It now needs 196, and s319 plays.
+  3. **The FLX4 at full speed on the FS port:** done. Its audio (4 channels, 48 kHz, 16 bit,
+     384 bytes a millisecond) fits a full-speed isochronous endpoint (up to 1023), and on
+     s319 both decks play through it. The UAC code chooses by speed
+     (`ruzina_legacy_uac_select`). A UAC2 controller (the S2 MK3) is refused at full speed, so
+     it needs the HS port.
+  4. **Two sticks:** done ([two sticks](reviews/2026-12-06-two-sticks.md)), at first with the
+     FLX4 on the same hub. The sticks must be high-speed: a full-speed one behind the hub has
+     no transaction translator. In order, one PR each:
      1. Done in #206: two slots in `main/usb_msc.inc`, each stick its own device,
         transfers and semaphores, the first plugged in USB 1; a stick never taken as the
         controller. A USB 3 stick behind the hub needs 100 ms after its port reset
@@ -488,22 +488,18 @@ them. The owner's listening checks are separate, shorter runs. The
         Since `01accdaa` (R8) a cover is read after the decks' audio, from its own queue
         slot in 4 KiB steps: on s293 a cover job took 58 to 123 ms in all, with no break in
         the sound ([media turns](reviews/2026-12-12-media-turns.md#on-the-board-s293-2026-12-13)).
-        Still open: a stick seated badly that attaches at full speed and stops the hub's
-        events until a warm restart.
-- **External audio:** see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
+- **Headphones on a second DAC** (TLV320DAC3100): not started; see the [external audio plan](boards/JC1060_EXTERNAL_AUDIO_PLAN.md).
 - **Other controllers on hardware:**
-  - **Inpulse 500:** directly on the HS port, with no hub, since esp-usb has no
-    transaction translator for a full-speed device behind a high-speed hub. Expect
+  - **Inpulse 500:** a full-speed device, so on the FS port with `--fs-host`, whose FIFO
+    split holds its 540-byte packet; without the flag directly on the HS port. Never behind
+    the hub: esp-usb has no transaction translator. Expect
     `rate=44100` and `usb_uac_feedback ep=81` with its counters.
-  - **S2 MK3:** in MIDI mode (hold left FLX while plugging it in). Expect
+  - **S2 MK3:** on the HS port, since its audio needs high speed; it played on s312. In MIDI mode (hold left FLX while plugging it in). Expect
     `usb_uac_clock … state=READY` and `packets_per_transfer=48`. Watch `packet_errors`:
     the donor saw HS ISO loss and a bus drop under jog use.
   - **DDJ-400 and DJ2GO2 Touch:** neither has been tried.
-  - **DDJ-SB3:** full speed, so straight into a port. Expect `usb_uac select` with
+  - **DDJ-SB3:** full speed, so on the FS port with `--fs-host`. Expect `usb_uac select` with
     sample bytes 2 at 48 kHz; the donor heard it clean at 44.1 kHz only.
-  - **With the final layout:** a dual-host install ignores the deck's FIFO split
-    (`main/usb_fifo.h`), so the Inpulse 500's 540-byte packet would need the Kconfig bias
-    or a patch there.
 
 ## Open
 
@@ -536,7 +532,7 @@ them. The owner's listening checks are separate, shorter runs. The
     1.7 % over 3 ms (s251p, main: 15.1 %), longest 3727 µs (4036); 0/0 underruns. The
     decoders now wait for a gap between fills, as the screen does.
   - **Play images s293 to s317** (no profiler; each run on the board is under its image
-    above): 0/0 underruns in every run. Where it was read, the longest fill was 2.1 to
+    above): 0/0 underruns in every run. s318 and s319 gave no serial log. Where it was read, the longest fill was 2.1 to
     3.2 ms, except one of 32 to 34 ms at the boot of s304, s311 and s314, at the flash
     write that kept the new image while the FLX4 already streamed.
 - **Screen:**
@@ -569,8 +565,19 @@ them. The owner's listening checks are separate, shorter runs. The
     (s214). Copies are now waited for 50 ms at most, then the CPU draws; the boot screen,
     screensaver and UPDATING FIRMWARE are drawn by the CPU
     ([GUI pass](reviews/2026-11-26-gui-pass.md)).
-- **Boot:** the FLX4 drops and enumerates again once at every boot
-  (`Enqueue URB error: ESP_ERR_INVALID_STATE`); it then works.
+- **Final USB layout, not measured:** the fills and underruns with the FLX4 on the FS port.
+  That needs a serial log: an adapter on CN2's TX0 and GND while the supply feeds VIN
+  ([service link](boards/JC1060_UART0_SERVICE.md#a-log-while-cn2-carries-the-power)).
+- **S2 MK3:** its headphones at full level (#285) and its run on the HS hub with
+  `--fs-host` both wait for the S2.
+- **Hub:** a stick seated badly attaches at full speed and stops the hub's events until a
+  warm restart.
+- **Boot:** on the hub, the FLX4 drops and enumerates again once at every boot
+  (`Enqueue URB error: ESP_ERR_INVALID_STATE`); it then works. Not known on the FS port.
+- **Left to the owner, from the outside reviews:** 05 (the web title and position during a
+  load), 07 (a design choice) and 08 (the external DAC with the Inpulse or the S2) of the
+  [review of `8807b2cf`](HANDOFF.md), and V-06 of 2026-12-14, which needs a Hercules or an
+  S2 on the board.
 - **SD (SD build only):** an SD clock failure at the first boot after a flash.
   - Since s132 the card is tried three times ([retry](reviews/2026-11-18-sd-retry.md)).
     This has not yet been seen working on a failing boot.

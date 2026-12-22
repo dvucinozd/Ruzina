@@ -56,7 +56,7 @@ records where its mapping comes from and what was tested.
 | `hercules_djcontrol_inpulse_500.v4.json` | `06F8:B12B` | the donor's `docs/HERCULES_INPULSE_500_MIDI_MAP.md` | 60-minute soak on the donor's M3 bench; control and LED coverage partial | `570b59ecca6baa7319ef85ca92d7d3a11fbe11ea1f9c9c580a8779031a40f549` |
 | `pioneer_ddj_sb3.json` | `2B73:0019` | Pioneer DDJ-SB3 MIDI Message List ver. 1.01 (two-deck layer) | audio heard clean on all four channels at 44.1 kHz with 16-bit samples (the donor's JC4880) | `530652b62fe05f21e42e365b4cb91970969d028742714ab38489d026e767c645` |
 
-None is tested on this project's hardware. The DDJ-SB3 sends 16-bit samples in a UAC1
+Of these only the S2 MK3 has run on this project's hardware (2026-12-19). The DDJ-SB3 sends 16-bit samples in a UAC1
 alternate that says 24-bit; its profile sets capability bit 6 (`uac_s16le`) for that. The Hercules (asynchronous UAC1 with a
-feedback endpoint) and the S2 MK3 (UAC2) have no audio route here yet; their MIDI works
-without it.
+feedback endpoint) and the S2 MK3 (UAC2) have had their audio route since the
+[S2 and Inpulse audio](../../../../docs/reviews/2026-11-26-s2-inpulse-audio.md) steps.

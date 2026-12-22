@@ -29,6 +29,11 @@ Since s210 (2026-11-25) every image with Wi-Fi uses `partitions-ota.csv`
   restarts before its Web Remote listens again (about 30 s), the previous image starts.
   The previous image also stays in the other slot until the next update, so uploading it
   again is a second way back.
+- **With an `--fs-host` image** (s318 and later) the board runs on CN2 and COM3 is gone.
+  The way in without the Web Remote is UART0 on CN2 with BOOT
+  ([service link](JC1060_UART0_SERVICE.md#flashing-over-uart0)). For a PC on the FS port,
+  first take the power off CN2 and the FLX4 off the port. Neither has been needed or tried
+  with such an image.
 - **Over USB** (the Web Remote does not start, or the slots must be rewritten): write the
   app to `ota_0` at 0x10000 and erase otadata, so the bootloader starts `ota_0`, as
   `s210-ota-flash.py` in the board log does. Keep the pre-write backup of every span
