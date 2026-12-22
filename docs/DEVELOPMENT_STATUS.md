@@ -1,21 +1,33 @@
 # Current development status
 
-Updated 2026-12-22. This page is the one place that names the board's images; the other
+Updated 2026-12-23. This page is the one place that names the board's images; the other
 documents link here.
 
 ## The board's images
 
-- **On the board:** s317 (app `6ff1a1aa…`, version `s317`), in slot ota_1: built from
-  `7c4700de` (#290), main `8ad87e9d` with the supply of GPIO47 turned on, so XSMT can lift
-  the mute of the external DAC ([wiring](boards/JC1060_PCM5102A_WIRING.md)).
-
-  On 2026-12-22 the owner wired the PCM5102A for MAIN. On s316 it was silent with XSMT on
-  GPIO47, though the I2S sent 48 000 frames a second with none dropped, and played with
-  XSMT on 3.3 V. s317 was sent from the Web Remote and kept the same day: LDO 4 came on
-  (`ESP_OK`), and with XSMT back on GPIO47 the DAC plays; 0/0 underruns, the longest fill
-  2.2 to 2.3 ms after each boot. Clicks at power-on and output changes were not reported on.
+- **On the board:** s319 (app `6f93e56f…`, version `s319`), in slot ota_1: built with
+  `--fs-host` from `f3aa5501` (#284). It is the final USB layout: the power on CN2, the
+  FLX4 alone on the FS port, the hub with both sticks on HS. Sent from the Web Remote on
+  2026-12-23. The owner: "sve radi na portu 7"; both decks played, MAIN on the PCM5102A,
+  both sticks ready. There is no serial log (COM3 is gone, and CN2 carries the power), so
+  its fills and underruns are not measured.
 - **Before it:**
-  - s316 (app `a7504ca0…`, version `s316`), in slot ota_0: built from
+  - s318 (app `b988ca57…`, version `s318`), in slot ota_0: built with `--fs-host` from
+    `31b8206a` (#284). The FLX4 is recognised on the FS port and its MIDI works, but no
+    track can be loaded there: the FS FIFO split was too big, so its audio never started
+    ([final layout](#still-to-come), step 2). Of use only with the FLX4 back on the hub.
+  - s317 (app `6ff1a1aa…`, version `s317`), no longer in a slot: built from
+    `7c4700de` (#290), main `8ad87e9d` with the supply of GPIO47 turned on, so XSMT can
+    lift the mute of the external DAC ([wiring](boards/JC1060_PCM5102A_WIRING.md)).
+
+    On 2026-12-22 the owner wired the PCM5102A for MAIN. On s316 it was silent with XSMT
+    on GPIO47, though the I2S sent 48 000 frames a second with none dropped, and played
+    with XSMT on 3.3 V. s317 was sent from the Web Remote and kept the same day: LDO 4
+    came on (`ESP_OK`), and with XSMT back on GPIO47 the DAC plays; 0/0 underruns, the
+    longest fill 2.2 to 2.3 ms after each boot. Clicks at power-on and output changes were
+    not reported on. The same evening it ran the load test on CN2's power
+    ([final layout](#still-to-come), step 1).
+  - s316 (app `a7504ca0…`, version `s316`), no longer in a slot: built from
     `424a3278`, the same tree as main `00b2961b` (#288). It is s315 built with ESP-IDF
     v6.1.1 instead of v6.1, a bugfix release: the USB HAL no longer aborts on a channel
     error that comes before the halt, flash program and erase stay in IRAM, a PPA
@@ -382,9 +394,10 @@ them. The owner's listening checks are separate, shorter runs. The
 
 ## Still to come
 
-- **The final layout** (planned with the owner, 2026-11-26): the board's power on CN2, the
-  FLX4 alone on the FS port, and a hub on the HS port for **two music sticks**. Today the
-  FLX4 and both sticks share a hub on the HS port, which needs no supply of its own
+- **The final layout** (planned with the owner, 2026-11-26; on the board since 2026-12-23,
+  s319): the board's power on CN2, the FLX4 alone on the FS port, and a hub on the HS port
+  for **two music sticks**. Before it, the FLX4 and both sticks shared the hub on the HS
+  port, which needs no supply of its own
   ([hub unpowered](reviews/2026-12-08-hub-unpowered.md)). The console is already on UART0 (CN2,
   GPIO37/38, 921600 baud; see the [UART0 service link](boards/JC1060_UART0_SERVICE.md)).
   In order:
@@ -397,7 +410,10 @@ them. The owner's listening checks are separate, shorter runs. The
      port with the hub, the FLX4 and both sticks, at 100 % brightness, both decks playing
      and loading from both sticks, with no reset, no USB drop and 0/0 underruns
      ([hub unpowered](reviews/2026-12-08-hub-unpowered.md)).
-     Repeat the test once the power is on CN2. Everything on either port's VBUS comes
+     On 2026-12-22 the power moved to CN2, with no PC on the board: s317 ran 20 minutes with
+     the FLX4 and one stick on the hub, about 17 of them at 100 % brightness and 8 with both
+     decks playing. No reset, no Wi-Fi or USB drop, and the owner found CN2's connector not
+     hot. Everything on either port's VBUS comes
      straight from `USB5V_IN`, with no current limit
      ([USB topology](boards/JC1060_USB_TOPOLOGY.md#vbus-and-power)),
      and with power on CN2 it all runs through its MX1.25 connector, commonly rated about
@@ -405,17 +421,32 @@ them. The owner's listening checks are separate, shorter runs. The
      answer is a hub with its own supply for the sticks; first check with a multimeter that
      the hub (and the FLX4's own power port, if used) puts no 5 V back on the board's VBUS.
      Never two live 5 V sources on `USB5V_IN`.
-  2. **Both USB ports as hosts:** the vendored esp-usb 1.6.0 supports both ESP32-P4 USB
-     controllers at once (`usb_host_config_t.peripheral_map`, dual host since 1.3.0); the
-     firmware installs only the HS one today (`main/usb_host_enum.c`). The FS port then no
-     longer serves USB Serial/JTAG (COM3): images come by OTA, or over UART0 with BOOT.
-     A dual-host install also ignores the deck's own FIFO split (`main/usb_fifo.h`, read
-     back by a first install), so each port's FIFO then comes from the Kconfig bias.
+  2. **Both USB ports as hosts:** done, on the board since 2026-12-23 (s319). On s318 the
+     FLX4's MIDI worked on the FS port, but no track could be loaded and the decks stayed
+     IDLE. A load is taken in the audio fill, which runs only while the controller's audio
+     streams. The FS split wanted 228 FIFO lines, and the FS controller has about 200 (256
+     less those it keeps; worked out, not read from a log), so esp-usb's own split applied.
+     The split now needs 196, and s319 plays. The build flag `--fs-host` installs esp-usb
+     on both P4 controllers (`peripheral_map = BIT0 | BIT1`, `main/usb_host_enum.c`):
+     HS for the hub with the sticks, FS for the controller. The FS PHY then leaves USB Serial/JTAG, so COM3 and its
+     copy of the console go (`sdkconfig.fs-host.defaults`); the console stays on UART0, and
+     images come by OTA, or over UART0 with BOOT. esp-usb ignores a custom FIFO split on
+     two ports, and its own split by any bias leaves the FS port's periodic OUT 128 bytes,
+     under the FLX4's 384-byte packet. A small change to the vendored esp-usb lets each
+     port take its own split ([notice](../firmware-idf/legacy-jc1060/third_party/esp-usb-NOTICE.md)):
+     HS keeps the deck's, FS gets 576 bytes of periodic OUT (`usb_fifo_plan_fs`). The log
+     prints both (`S6_USB_FIFO port=HS` and `port=FS`). The P4 puts its FS host on
+     GPIO26/27 (UART1 here) unless told otherwise, so the flag also moves it to the FS
+     connector's GPIO24/25 (2026-12-22; s313, never on the board, lacked it). Images without the flag install
+     on HS alone, as before.
   3. **The FLX4 at full speed on the FS port:** its audio (4 channels, 48 kHz, 16 bit,
-     384 bytes a millisecond) fits a full-speed isochronous endpoint (up to 1023), and the
-     UAC code already chooses by speed (`ruzina_legacy_uac_select`), but the FLX4 has only
-     run at high speed so far. Measure fills and underruns. On its own controller its audio
-     is apart from the stick's reads, and the boot drop (`Enqueue URB error`) may go.
+     384 bytes a millisecond) fits a full-speed isochronous endpoint (up to 1023). The UAC
+     code chooses by speed (`ruzina_legacy_uac_select`), and a host test now selects the
+     FLX4's alternate at full speed when its endpoint says bInterval 1, as a full-speed
+     descriptor should. On s319 the FLX4 streams there: both decks play. A UAC2 controller
+     (the S2 MK3) is refused at full speed, so it needs the HS port. Still to measure, once
+     a serial log can be taken: fills and underruns. On its own controller its audio is apart
+     from the stick's reads, and the boot drop (`Enqueue URB error`) may go.
   4. **Two sticks:** done on today's layout ([two sticks](reviews/2026-12-06-two-sticks.md)), with the FLX4 and both sticks on the
      powered hub (it puts no 5 V back on its USB-C, measured 2026-12-05). The sticks must
      be high-speed: a full-speed one behind the hub has no transaction translator. In

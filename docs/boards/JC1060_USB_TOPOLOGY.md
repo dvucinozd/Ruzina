@@ -5,13 +5,16 @@
 >   [`sdkconfig.defaults`](../../firmware-idf/legacy-jc1060/sdkconfig.defaults). USB
 >   Serial/JTAG on FS keeps an output-only copy. See the
 >   [UART0 service link](JC1060_UART0_SERVICE.md).
-> - **Data today:** the FLX4 and two USB sticks share a hub on the HS port
+> - **Data today (2026-12-23, s319):** the board's power on CN2, the FLX4 alone on the FS
+>   port, the hub with two USB sticks on the HS port. The firmware side is the build flag
+>   `--fs-host`: both controllers as hosts, no USB Serial/JTAG
+>   ([status](../DEVELOPMENT_STATUS.md#still-to-come)). No PC on either USB-C port while
+>   CN2 is powered.
+> - **Without `--fs-host`:** the FLX4 and two USB sticks share a hub on the HS port
 >   ([stick behind a hub](../reviews/2026-11-19-usb-stick-hub.md),
 >   [two sticks](../reviews/2026-12-06-two-sticks.md)); no SD card is needed. On the PC's
 >   USB power the hub needs no supply of its own
 >   ([hub unpowered](../reviews/2026-12-08-hub-unpowered.md)).
-> - **Still to come:** the board's power on CN2 and the FLX4 alone on the FS port
->   ([status](../DEVELOPMENT_STATUS.md#still-to-come)).
 >
 > Data roles and power sources are separate questions: the VBUS and power notes below
 > still hold for every layout.
@@ -28,10 +31,15 @@ This is a schematic reading, not a physical measurement of the received unit.
 | Connector | Data nets | Module pins (JC-ESP32P4-M3) | P4 block |
 |---|---|---|---|
 | `USB3` "High speed USB", Type-C | `ESP_USB_P/N` (A6/A7, B6/B7), TVS D6/D7 | 40 `ESP_USB_P`, 39 `ESP_USB_N` | USB 2.0 OTG HS with the UTMI PHY |
-| `USB2` "Full Speed USB", Type-C | `USB1P1_P/N`, TVS D4/D5 | 43 `USB1_P1_P`, 42 `USB1_P1_N` | the single FS/LS PHY (`SOC_USB_FSLS_PHY_NUM` 1) |
+| `USB2` "Full Speed USB", Type-C | `USB1P1_P/N`, TVS D4/D5 | 43 `USB1_P1_P`, 42 `USB1_P1_N` | FS PHY 0, GPIO24 (D−) and GPIO25 (D+) |
 
+- **The P4 has two FS PHYs,** though IDF counts one (`SOC_USB_FSLS_PHY_NUM` 1). By
+  default USB Serial/JTAG is on PHY 0 (GPIO24/25) and OTG FS on PHY 1 (GPIO26/27).
+  GPIO26/27 are UART1 on this board, connector 8, so an OTG FS host reaches the FS
+  connector only once the two are swapped (`LP_SYS.usb_ctrl`, `--fs-host`; IDF does not
+  do it).
 - The FS connector is the USB Serial/JTAG link used for COM3, the console and
-  all flashing so far. The FS PHY cannot serve both Serial/JTAG and OTG FS at
+  all flashing so far. Its PHY cannot serve both Serial/JTAG and OTG FS at
   once. Using that port for a controller would remove the console.
 - **The HS connector is the only host port that keeps the console.** The HS
   OTG controller also serves full- and low-speed devices, which covers typical

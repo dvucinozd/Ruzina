@@ -759,7 +759,9 @@ static void uac_start(const usb_config_desc_t *config, usb_speed_t speed)
         }
     }
     uac_kind = ruzina_legacy_uac_select((const uint8_t *)config, config->wTotalLength, speed == USB_SPEED_HIGH, uac_info);
-    uac_packets = uac_kind == 2 ? UAC_MAX_PACKETS : 6;
+    /* UAC2 streams a packet every 125 us microframe at high speed only; Rust refuses it at
+     * full speed (UAC2_UNSUPPORTED), where a packet is a 1 ms frame. */
+    uac_packets = uac_kind == 2 && speed == USB_SPEED_HIGH ? UAC_MAX_PACKETS : 6;
     if (!uac_kind) {
         uac_log_reject();
         return;

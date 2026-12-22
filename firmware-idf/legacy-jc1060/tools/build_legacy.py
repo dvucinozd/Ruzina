@@ -78,6 +78,9 @@ def main():
                         help='Board check: the controller streams at 44.1 kHz where it can, through the 48 -> 44.1 kHz conversion')
     parser.add_argument('--no-wifi', action='store_true', help="Leave out the deck screen image's Wi-Fi and Web Remote (ESP32-C6 over ESP-Hosted)")
     parser.add_argument('--usb-stick', action='store_true', help='Media from up to two USB sticks (USB 1 and USB 2) behind a hub on the HS port instead of the SD card')
+    parser.add_argument('--fs-host', action='store_true',
+                        help='The final layout: the controller on the FS port at full speed, both USB ports as hosts; '
+                             'no USB Serial/JTAG (COM3), so the board needs its power on CN2')
     parser.add_argument('--version', default='',
                         help="The image's version in its app description (printable ASCII, no spaces, under 32 "
                              "bytes), e.g. the build's name; the Web Remote shows it and a firmware bundle names it")
@@ -195,6 +198,8 @@ def main():
         defaults += [APP / 'sdkconfig.wifi.defaults']
     if args.usb_stick:
         defaults += [APP / 'sdkconfig.usb-stick.defaults']
+    if args.fs_host:
+        defaults += [APP / 'sdkconfig.fs-host.defaults']
     if args.contention_bench:
         defaults += [APP / 'sdkconfig.contention-bench.defaults']
     if args.usb_debug:
@@ -361,6 +366,7 @@ def main():
                     wifi=args.wifi,
                     version=args.version,
                     usb_stick=args.usb_stick,
+                    fs_host=args.fs_host,
                     usb_debug=args.usb_debug,
                     midi_event_log=args.midi_event_log,
                     # The explicit --config override only; empty does not mean a lower opt-level

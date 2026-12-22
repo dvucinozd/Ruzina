@@ -1,7 +1,7 @@
 # PSRAM must be in the requirement graph before Kconfig expansion, even when
 # disabled: CONFIG-dependent REQUIRES would hide its configuration symbols.
 set(probe_requires esp_system esp_hw_support esp_timer esp_psram heap esp_mm esp_lcd esp_driver_gpio esp_driver_ledc esp_driver_i2c sdmmc esp_driver_sdmmc mbedtls usb
-    spi_flash esp_partition esp_driver_ppa esp_driver_dma esp_driver_i2s)
+    spi_flash esp_partition esp_driver_ppa esp_driver_dma esp_driver_i2s esp_hal_usb)
 set(probe_sources probe.c)
 # An environment variable, not a CONFIG: the components must be in the graph for their
 # Kconfig, and the requirement scan sees the environment but no -D variables.

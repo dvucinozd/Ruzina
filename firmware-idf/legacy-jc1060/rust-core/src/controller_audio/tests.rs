@@ -433,6 +433,33 @@ fn ddj_sb3_takes_16_bit_samples_when_its_profile_asks() {
     assert_eq!(uac1_stream(&selected, true), uac1_stream(&selected, false));
 }
 
+/// The FLX4 on the FS port (`--fs-host`): a full-speed endpoint counts bInterval in 1 ms
+/// frames, so its descriptor says 1 where the high-speed one says 4 (8 microframes).
+/// The same alternate is chosen, with the same 384-byte packets; a high-speed interval
+/// read at full speed is refused.
+fn flx4_streams_at_full_speed() {
+    let high = flx4_config();
+    let mut full = high.clone();
+    let mut at = 0;
+    while at + 7 <= full.len() {
+        let length = usize::from(full[at]);
+        if full[at + 1] == 5 && full[at + 3] & 3 == 1 {
+            full[at + 6] = 1;
+        }
+        at += length.max(1);
+    }
+    let mut info = [0u32; 12];
+    // SAFETY: `full` and `info` outlive the call.
+    let chosen =
+        unsafe { ruzina_legacy_uac_select(full.as_ptr(), full.len() as u32, 0, info.as_mut_ptr()) };
+    assert_eq!(chosen, 1);
+    assert_eq!(&info[..7], &[1, 2, 0x01, 384, 4, 2, 48_000]);
+    assert_eq!(reject(), [0, 0, 0]);
+    assert_eq!(with(|state| stream_rate(state)), 48_000);
+    assert_eq!(select_config(&high, false), 0);
+    assert_eq!(reject()[0], 8, "INTERVAL");
+}
+
 /// Part of the FLX4 test below: both use the one selection state.
 fn a_refused_configuration_names_its_reason() {
     // The donor's captures (firmware-rust/crates/ruzina-uac/tests/fixtures).
@@ -453,6 +480,7 @@ fn a_refused_configuration_names_its_reason() {
     assert_eq!(select_config(s2, false), 0);
     assert_eq!(reject(), [13, 1, 1]);
     ddj_sb3_takes_16_bit_samples_when_its_profile_asks();
+    flx4_streams_at_full_speed();
     // A selection clears the reason; the FLX4 has no feedback to follow.
     assert_eq!(select_config(&flx4_config(), true), 1);
     assert_eq!(reject(), [0, 0, 0]);
