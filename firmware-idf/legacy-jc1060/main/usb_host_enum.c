@@ -7,6 +7,7 @@
 #include "esp_intr_alloc.h"
 #include "esp_log.h"
 #if CONFIG_RUZINA_USB_FS_HOST
+#include "driver/gpio.h"
 #include "hal/usb_wrap_ll.h"
 #endif
 #include "freertos/FreeRTOS.h"
