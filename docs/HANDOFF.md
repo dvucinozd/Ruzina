@@ -657,6 +657,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   On 2026-12-22 the owner wired one and it plays on s316, once XSMT moved from GPIO47 to
   3.3 V: GPIO39 to 48 are powered by the P4's LDO 4, which the USB-stick images left off.
   s317 turns it on in `main_dac.c` (#290), and the DAC plays with XSMT back on GPIO47.
+- **The final USB layout (2026-12-23):** the board's power on CN2, the FLX4 alone on the FS
+  port and the hub with both sticks on HS, behind the build flag `--fs-host` (#284). On s318
+  the FLX4's MIDI worked but no track could be loaded: the FS FIFO split did not fit the FS
+  controller, so its audio never started. s319 fixes it: "sve radi na portu 7"
+  ([status](DEVELOPMENT_STATUS.md#still-to-come)).
 - **Outside review of 2026-12-14:** fixed one PR at a time, each image checked at the
   board before its merge; the [status page](DEVELOPMENT_STATUS.md#the-boards-images) has
   each run. #263 (s299): a device that is neither MIDI nor audio is closed, a touch poll

@@ -5,14 +5,16 @@
 >   [`sdkconfig.defaults`](../../firmware-idf/legacy-jc1060/sdkconfig.defaults). USB
 >   Serial/JTAG on FS keeps an output-only copy. See the
 >   [UART0 service link](JC1060_UART0_SERVICE.md).
-> - **Data today:** the FLX4 and two USB sticks share a hub on the HS port
+> - **Data today (2026-12-23, s319):** the board's power on CN2, the FLX4 alone on the FS
+>   port, the hub with two USB sticks on the HS port. The firmware side is the build flag
+>   `--fs-host`: both controllers as hosts, no USB Serial/JTAG
+>   ([status](../DEVELOPMENT_STATUS.md#still-to-come)). No PC on either USB-C port while
+>   CN2 is powered.
+> - **Without `--fs-host`:** the FLX4 and two USB sticks share a hub on the HS port
 >   ([stick behind a hub](../reviews/2026-11-19-usb-stick-hub.md),
 >   [two sticks](../reviews/2026-12-06-two-sticks.md)); no SD card is needed. On the PC's
 >   USB power the hub needs no supply of its own
 >   ([hub unpowered](../reviews/2026-12-08-hub-unpowered.md)).
-> - **Still to come:** the board's power on CN2 and the FLX4 alone on the FS port
->   ([status](../DEVELOPMENT_STATUS.md#still-to-come)). The firmware side is the build
->   flag `--fs-host`: both controllers as hosts, no USB Serial/JTAG. Not yet on the board.
 >
 > Data roles and power sources are separate questions: the VBUS and power notes below
 > still hold for every layout.

@@ -107,5 +107,6 @@ then press Reset. `--mode boot` needs COM3.
 
 ## Next
 
-- Power from CN2 VIN (5 V, at least 2 A) with the PC off the FS port.
-- Then the USB stick on FS, as an OTG FS host.
+- Done 2026-12-22: power from CN2 VIN (5 V, at least 2 A) with the PC off the FS port.
+- Done 2026-12-23: the FS port as an OTG FS host, for the FLX4 and not the stick as first
+  planned ([status](../DEVELOPMENT_STATUS.md#still-to-come)).

@@ -67,7 +67,8 @@ Both boards have 16 MiB of flash and 32 MiB of PSRAM. See the
 | --- | --- |
 | Guition `JC1060P470C_I_W_Y` | ESP32-P4 board with the 7-inch touchscreen; its ESP32-C6 carries the Wi-Fi |
 | Pioneer DDJ-FLX4 | Control surface, and the USB audio device for MAIN and headphones |
-| USB hub on the HS port | The FLX4 and both sticks; it needs no supply of its own |
+| USB hub on the HS port | Both sticks; it needs no supply of its own |
+| 5 V supply on CN2 (MX1.25, `VIN` and `GND`) | Powers the board and everything on its USB ports, at least 2 A |
 | One or two exFAT USB sticks | Rekordbox exports with the classic Device Library (`export.pdb`) |
 | Epson RX8025T with a CR1220 battery | The clock, on the touch panel's I2C bus; it keeps time switched off |
 | Powered speakers and headphones | On the FLX4's RCA MASTER and headphone jack |
@@ -81,16 +82,18 @@ Both boards have 16 MiB of flash and 32 MiB of PSRAM. See the
 
 ## Connect the system
 
-1. Power the board through its **FS** USB-C port, today from a computer's port.
-2. Plug a USB hub into the **HS** port, then the DDJ-FLX4 and one or two sticks into the
-   hub. The first stick plugged in is **USB 1**.
+1. With the power off, plug the DDJ-FLX4 into the **FS** USB-C port and a USB hub into the
+   **HS** port, then one or two sticks into the hub. The first stick plugged in is **USB 1**.
+2. Power the board on **CN2** with 5 V. Never connect a computer to either USB-C port while
+   CN2 is powered: the two supplies would be shorted together.
 3. Connect the speakers to the FLX4's RCA MASTER output and headphones to its jack, with
    the levels down.
 4. Wait for the boot screen and the library scan. Open **LIBRARY**, select a track and
    press **LOAD** for deck 1.
 
-The final layout puts the board's power on CN2 and the FLX4 alone on the FS port. The
-service console is already on UART0 ([service link](docs/boards/JC1060_UART0_SERVICE.md)).
+This is the layout of an image built with `--fs-host`. An image without it has the FLX4 on
+the hub with the sticks and can take its power from a computer on the FS port. The service
+console is on UART0, on CN2 as well ([service link](docs/boards/JC1060_UART0_SERVICE.md)).
 
 ## Touchscreen and controller workflow
 

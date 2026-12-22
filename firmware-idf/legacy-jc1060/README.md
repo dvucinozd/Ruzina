@@ -24,14 +24,16 @@ The board runs `deck-engine` with the Slint deck screen. Two recipes, from the
 repository root in the pinned IDF environment (below), each into a NEW output directory.
 
 **Play image, music from the USB sticks.** These are the flags in the build manifest of
-s317, the image kept for play (`--version` names the image; see the
+s319, the image kept for play (`--version` names the image; see the
 [status page](../../docs/DEVELOPMENT_STATUS.md#the-boards-images)):
 
 ```sh
-python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --version s317
+python firmware-idf/legacy-jc1060/tools/build_legacy.py --idf "$IDF_PATH" --output /absolute/new/play --variant deck-engine --slint-ui --fill-iram --usb-stick --fs-host --version s319
 ```
 
-Add `--soak-autoplay` for the soak DJ (both decks keep loading and playing).
+Without `--fs-host` the image is for the older layout: the controller on the hub with the
+sticks, the PC on the FS port (COM3). Add `--soak-autoplay` for the soak DJ (both decks
+keep loading and playing).
 
 **Fill profile image.** These are the flags of s163, the
 [fill contention](../../docs/reviews/2026-11-21-fill-contention.md) profile image:
@@ -85,7 +87,7 @@ python ../tools/full_screens.py /absolute/out ../../../docs/manual --webp
 | `--screen-still` | The screen stands still every other 30 s, to compare fills with and without it | `--uac-profile` and `--slint-ui` |
 | `--fill-gap-cycle` | The screen stops waiting for gaps between fills every other 30 s, to compare fills with and without the wait | `--uac-profile` and `--slint-ui`, no `--screen-still` |
 | `--uac-44k1` | A board check: the controller streams at 44.1 kHz where it can, through the 48 → 44.1 kHz conversion (s236d) | No `--producer-profile` |
-| `--fs-host` | The final layout: both USB ports as hosts, the controller on the FS port at full speed, the hub with the sticks on HS. No USB Serial/JTAG (COM3): the board needs its power on CN2, never a PC on the FS port while CN2 is powered; images come by OTA or over UART0 with BOOT | not yet on the board |
+| `--fs-host` | The final layout: both USB ports as hosts, the controller on the FS port at full speed, the hub with the sticks on HS. No USB Serial/JTAG (COM3): the board needs its power on CN2, never a PC on the FS port while CN2 is powered; images come by OTA or over UART0 with BOOT | — |
 | `--usb-debug` | The USB host's hub, port and enumeration logs at debug level | — |
 | `--midi-event-log` | A `midi_event` console line for every controller MIDI event, as `tools/source_budget/audit_capture.py` reads. Never in a play image: on s303p the line held the USB client task up to 33 ms | — |
 | `--contention-bench` | A boot bench: the fill timed while the other core repeats one kind of the screen's memory work. Never in a play image: on s165 it left artefacts at the screen's edges | `--uac-profile` and `--slint-ui` |
