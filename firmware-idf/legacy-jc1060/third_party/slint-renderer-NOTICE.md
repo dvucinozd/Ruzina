@@ -6,8 +6,8 @@ of the registry copy with `[patch.crates-io]`.
 - Copied from the local cargo registry. Nothing was downloaded for it.
 - The package's `.cargo-ok`, `.cargo_vcs_info.json` and `Cargo.lock` are left out.
 - **License:** as upstream: `GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR
-  LicenseRef-Slint-Software-3.0`, the texts in its `LICENSES/`. The vendored copy changes
-  nothing about which of these the firmware uses Slint under.
+  LicenseRef-Slint-Software-3.0`, the texts in its `LICENSES/`. The firmware uses
+  Slint under GPL-3.0-only, like [Ruzina itself](../../../THIRD_PARTY.md).
 - **Per-file SHA-256** of all 17 files as upstream ships them: `upstream-files.json`. The
   changed files' upstream and patched digests are pinned in
   `tools/source_budget/vendor-patch.json`; `tools/source_budget/verify_vendor.py` checks
