@@ -94,6 +94,8 @@ pub struct SettingsInfo<'a> {
     pub uptime_s: u32,
     /// The app slot the firmware runs from (`ota_0` or `ota_1`).
     pub slot: &'a str,
+    /// Why the deck last restarted, and after how long.
+    pub reset: &'a str,
     /// The deck's clock in seconds since 1970 (UTC), or `None` while it is not set.
     pub clock_unix: Option<u32>,
 }

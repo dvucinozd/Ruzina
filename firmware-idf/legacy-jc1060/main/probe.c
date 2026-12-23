@@ -10,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "reset_note.h"
 #if CONFIG_RUZINA_CONTENTION_BENCH
 #include <stdatomic.h>
 #include <string.h>
@@ -197,7 +198,7 @@ static void restart_console(void *unused)
             printf("restart_request=OPERATOR_CONSOLE_R\n");
             fflush(stdout);
             vTaskDelay(pdMS_TO_TICKS(100));
-            esp_restart();
+            ruzina_restart(RUZINA_RESTART_CONSOLE);
         }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
@@ -209,6 +210,7 @@ void app_main(void)
     esp_chip_info(&chip);
     printf("RUZINA_LEGACY_IDF_PROBE_V1\nchip_revision=%u\n", (unsigned)chip.revision);
     printf("reset_reason=%u\n", (unsigned)esp_reset_reason());
+    ruzina_reset_note_start();
     if (chip.model != CHIP_ESP32P4 || chip.revision != 103) {
         printf("result=WRONG_UNIT_REVISION\nreadiness=NOT_QUALIFIED\n");
         return;
@@ -295,6 +297,7 @@ void app_main(void)
     uint32_t heartbeat = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));
+        ruzina_reset_note_alive();
         printf("heartbeat=%" PRIu32 " uptime_us=%" PRId64 "\n",
                ++heartbeat, esp_timer_get_time());
         fflush(stdout);

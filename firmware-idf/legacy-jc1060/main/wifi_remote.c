@@ -39,6 +39,8 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 
+#include "reset_note.h"
+
 #define LOW_PRIORITY 2
 #define REPORT_PERIOD_MS 30000
 #define AP_CHANNEL 6
@@ -331,7 +333,7 @@ static void ota_restart(void)
 {
     printf("ota restart\n");
     vTaskDelay(pdMS_TO_TICKS(1000));
-    esp_restart();
+    ruzina_restart(RUZINA_RESTART_UPDATE);
 }
 
 /* One task serves up to CLIENTS connections at once. It answers each as soon as its

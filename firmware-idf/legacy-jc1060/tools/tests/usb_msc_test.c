@@ -22,7 +22,8 @@ typedef int esp_err_t;
 static const char *esp_err_to_name(esp_err_t err) { return err == ESP_OK ? "ESP_OK" : "ESP_FAIL"; }
 /* Counted, not done: only a slot whose transfer may still be in flight restarts. */
 static int restarts;
-static void esp_restart(void) { restarts++; }
+#include "reset_note.h"
+void ruzina_restart(ruzina_restart_t why) { restarts += why == RUZINA_RESTART_STICK; }
 
 typedef unsigned TickType_t;
 #define pdMS_TO_TICKS(ms) ((TickType_t)(ms))

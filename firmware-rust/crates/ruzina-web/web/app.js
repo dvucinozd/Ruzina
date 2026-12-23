@@ -508,6 +508,7 @@ function renderSettings(data) {
           catalog_error: 'CATALOG ERROR', read_error: 'STICK FAILED' }[stick.media] || '—';
   }
   $('#info-uptime').textContent = uptime(info.uptime_s);
+  $('#info-reset').textContent = info.reset || '—';
   $('#info-clock').textContent = typeof info.clock === 'number'
     ? new Date(info.clock * 1000).toLocaleString() : 'not set';
   renderProfiles(data.profiles || []);

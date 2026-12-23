@@ -364,6 +364,8 @@ pub fn write_settings(
     json.unsigned(info.uptime_s)?;
     json.raw(",\"slot\":")?;
     json.string(info.slot)?;
+    json.raw(",\"reset\":")?;
+    json.string(info.reset)?;
     json.raw(",\"clock\":")?;
     match info.clock_unix {
         Some(seconds) => json.unsigned(seconds)?,
