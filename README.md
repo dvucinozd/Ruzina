@@ -207,7 +207,8 @@ Ruzina is a Rust rewrite of the C firmware
 [Pajoniiir](https://github.com/dvucinozd/Pajoniiir), which started from its M2.2. Its
 **M2.5** release is the functional reference: the
 [M2.5 parity audit and plan](docs/M2_5_PARITY_PLAN.md) records the remaining differences.
-Pajoniiir's DDJ-FLX4 profile and its Censor were carried over.
+Pajoniiir's DDJ-FLX4 profile and its Censor were carried over, under its
+[MIT licence](LICENSES/Pajoniiir-MIT.txt).
 
 ## Build from source
 
@@ -268,8 +269,16 @@ firmware-rust/tools/         the documentation link check
 tools/                       offline source, budget and readiness analyses
 docs/                        product, board and development documentation; docs/manual is the user manual
 .github/workflows/           host and legacy checks
+LICENSES/                    licence texts of third-party parts without a folder here
 ```
 
 For each new board: identify the unit, keep its factory firmware, establish ROM recovery,
 then qualify boot, memory, display and touch, storage, USB and audio for each exact
 image. Host tests and builds do not establish those physical results.
+
+## Licence
+
+Copyright (C) 2026 The Ruzina Contributors. Ruzina is free software under the
+[GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`), and comes with no
+warranty. Third-party code and fonts keep their own licences:
+[third-party list](THIRD_PARTY.md).
