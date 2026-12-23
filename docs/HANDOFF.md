@@ -664,6 +664,12 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   over a power cycle; the FLX4 and a stick came out and back while a deck played, with no
   click on the external DAC. Its fills are not measured: no serial log
   ([status](DEVELOPMENT_STATUS.md#still-to-come)).
+- **Licence and first beta (2026-12-23):** the owner put Ruzina under the GPL-3.0 (#292):
+  Slint's royalty-free licence excludes embedded systems, so a published image needs it.
+  [THIRD_PARTY.md](../THIRD_PARTY.md) lists the other parts' licences. Release
+  [0.1.0-beta.1](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.1) is a build
+  of main `acf94b84` with s319's flags; that build itself has not run on the board
+  ([releases](DEVELOPMENT_STATUS.md#releases)).
 - **Outside review of 2026-12-14:** fixed one PR at a time, each image checked at the
   board before its merge; the [status page](DEVELOPMENT_STATUS.md#the-boards-images) has
   each run. #263 (s299): a device that is neither MIDI nor audio is closed, a touch poll

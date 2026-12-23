@@ -102,6 +102,22 @@ python ../tools/full_screens.py /absolute/out ../../../docs/manual --webp
   build checks of the pushed source. A CI image is not the image the board keeps, which
   the status page names by its app hash.
 
+### Publishing a release
+
+1. Build the play image from a clean checkout of `main`, with the release's name as
+   `--version`. The Web Remote compares only names that start with `s` and a number, so it
+   asks before installing any other name.
+2. Sign it with `ota_bundle.py bundle`, then check the bundle with `ota_bundle.py inspect`.
+3. For a first installation, zip the four binaries that `build/flash_args` names, that file
+   with its folder names removed, [`LICENSE`](../../LICENSE) and the
+   [third-party licences](../../THIRD_PARTY.md).
+4. Put the bundle, the zip and `SHA256SUMS` on a GitHub release marked as a pre-release.
+   Its notes name the board, the wiring, the source commit and what has not been tried.
+5. Look for private keys and personal paths in the files first: the image keeps the paths
+   of the build machine's source files.
+
+### Drawing the pages on a PC
+
 ## Reproducible offline tools
 
 Activate the pinned IDF environment (GCC esp-15.2.0_20251204, esptool 5.6.0,

@@ -50,7 +50,7 @@
     <main id="prirucnik" tabindex="-1">
       <section id="brzi-pocetak">
         <h2><span class="section-icon" aria-hidden="true">▶️</span>Quick start</h2>
-        <p>This guide is for the <strong>JC1060P470C_I_W_Y with ESP32-P4 silicon revision 1.3 (103)</strong> and the matching Ruzina firmware already installed. It covers the build with the Slint touchscreen and one or two USB drives as its music source.</p>
+        <p>This guide is for the <strong>JC1060P470C_I_W_Y with ESP32-P4 silicon revision 1.3 (103)</strong> and the matching Ruzina firmware already installed (<a href="https://github.com/dvucinozd/Ruzina/releases">firmware downloads</a>). It covers the build with the Slint touchscreen and one or two USB drives as its music source.</p>
         <ol class="steps">
           <li><strong>Prepare two tracks.</strong> Analyze them in rekordbox and export them to an exFAT USB drive with the classic Device Library database. <a href="#izvoz">USB export instructions</a></li>
           <li><strong>Connect your equipment.</strong> With the power off, plug the DDJ-FLX4 into the JC1060’s FS USB-C port, and a hub with one or two USB drives into its HS port. Connect your speakers and headphones to the FLX4 with their levels turned down. <a href="#oprema">Connection diagram</a></li>
@@ -383,14 +383,14 @@
         </ol>
         <h3>Updating the firmware from the Web Remote</h3>
         <ol>
-          <li>Get a firmware file ending in <code>.ddjota</code> that is made for your board. Ruzina accepts only files signed with the Ruzina key.</li>
+          <li>Download the firmware file ending in <code>.ddjota</code> for your board from the <a href="https://github.com/dvucinozd/Ruzina/releases">releases page</a>. Ruzina accepts only files signed with the Ruzina key.</li>
           <li>Stop both decks. Open the Web Remote, select <b>SETUP</b>, and under <b>FIRMWARE UPDATE</b> choose the file and press <b>INSTALL</b>. The page shows the upload’s progress, which takes one to two minutes.</li>
           <li>While the file is written, the screen shows <b>UPDATING FIRMWARE</b> and the controller’s audio stops. Do not disconnect power.</li>
           <li>Ruzina then restarts into the new firmware. Your phone may need to join the Wi-Fi network again. The new firmware is kept once the Web Remote answers again and neither deck is playing. If it fails to start, Ruzina returns to the previous firmware at the next restart.</li>
           <li>In SETTINGS or SETUP, check the <b>Firmware</b> version and the slot it runs from.</li>
         </ol>
         <p>If the page reports that both decks must stop first, stop them and try again. A file that is not signed for this board is refused, and Ruzina keeps its current firmware.</p>
-        <p>A file is installed straight away only when it is a newer build than the one running (for example s292 after s291). For the same build, an older one, or a file without a build number, the page first asks whether to install it anyway. Answer yes only to go back to a build you know works.</p>
+        <p>A file is installed straight away only when it is a newer build than the one running (for example s292 after s291). For the same build, an older one, or a file without a build number, the page first asks whether to install it anyway. Beta releases such as <code>0.1.0-beta.1</code> have no build number, so the page always asks, both when you install one and when you move on from it. Answer yes to install a release from the releases page or to go back to a build you know works.</p>
         <figure class="manual-shot device-shot">
           <a href="docs/manual/screen-updating.webp">
             <img src="docs/manual/screen-updating.webp" width="1024" height="600" loading="lazy" decoding="async" alt="The update screen: the RUZINA wordmark with UPDATING FIRMWARE in red and the note to keep the deck switched on.">
@@ -466,7 +466,8 @@
       </section>
 
       <footer class="manual-footer">
-        <p>This manual was checked against the public source at commit <a href="https://github.com/dvucinozd/Ruzina/commit/a529ae56205f01a243e4e1e9c7f0ad460cf744f8"><code>a529ae5</code></a>. The connections, power, and compatibility were updated on December 23, 2026, for firmware s319.</p>
+        <p>This manual was checked against the public source at commit <a href="https://github.com/dvucinozd/Ruzina/commit/a529ae56205f01a243e4e1e9c7f0ad460cf744f8"><code>a529ae5</code></a>. The connections, power, and compatibility were updated on December 23, 2026, for firmware s319 and release 0.1.0-beta.1.</p>
+        <p>Ruzina is free software under the <a href="https://github.com/dvucinozd/Ruzina/blob/main/LICENSE">GNU GPL, version 3</a>, and comes with no warranty. <a href="https://github.com/dvucinozd/Ruzina/blob/main/THIRD_PARTY.md">Third-party code and fonts</a></p>
         <p>Maintainer references. <a href="https://github.com/dvucinozd/Ruzina/blob/a529ae56205f01a243e4e1e9c7f0ad460cf744f8/firmware-idf/legacy-jc1060/rust-core/ui/overview.slint">Device screen</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/a529ae56205f01a243e4e1e9c7f0ad460cf744f8/firmware-rust/crates/ruzina-web/web/index.html">Web Remote</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/7a5ea749fcc7a72b5804d7b2f018e6b047f0f9c5/firmware-rust/crates/ruzina-controller-profile/fixtures/pioneer_ddj_flx4.json">FLX4 profile</a> · <a href="https://www.pioneerdj.com/-/media/pioneerdj/software-info/controller/ddj-flx4/ddj-flx4_midi_message_list_e1.pdf">FLX4 MIDI reference</a></p>
         <a href="#vrh">Back to top ↑</a>
       </footer>

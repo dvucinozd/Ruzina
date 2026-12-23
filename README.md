@@ -5,6 +5,8 @@
 # Ruzina
 
 [![User manual](https://img.shields.io/badge/manual-docs.ruzina.top-E64C0C)](https://docs.ruzina.top/)
+[![Release](https://img.shields.io/github/v/release/dvucinozd/Ruzina?include_prereleases&label=release&color=E64C0C)](https://github.com/dvucinozd/Ruzina/releases)
+[![Licence](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-ESP32--P4-E7352C?logo=espressif&logoColor=white)](https://www.espressif.com/en/products/socs/esp32-p4)
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.1.1-B7410E)](firmware-idf/legacy-jc1060/README.md)
 [![Rust](https://img.shields.io/badge/Rust-1.95.0-B7410E?logo=rust&logoColor=white)](firmware-rust/README.md)
@@ -23,19 +25,35 @@ It runs on the Guition **JC1060P470C_I_W_Y**, a 7-inch 1024×600 touchscreen boa
 the **Pioneer DDJ-FLX4**. ESP-IDF 6.1.1 hosts the shared `no_std` Rust core
 ([`firmware-idf/legacy-jc1060`](firmware-idf/legacy-jc1060)).
 
-Read the **[online user manual](https://docs.ruzina.top/)** for setup, controls and
-firmware updates.
+**[User manual](https://docs.ruzina.top/)** ·
+**[Download the firmware](https://github.com/dvucinozd/Ruzina/releases)** (beta) ·
+**[Development status](docs/DEVELOPMENT_STATUS.md)**
+
+## What it does
 
 - No PC is needed during a performance.
 - MP3, FLAC, WAV and AIFF/AIFC play, up to 96 kHz.
 - Each deck has 3-band waveforms, tempo, SYNC, Master Tempo, Hot Cues A–H, memory
   cues, loops, Beat Jump, Quantize, scratch and Censor.
-- Beat FX and Pad FX, and a soft takeover when a fader moved on the Web Remote is
-  picked up on the controller.
+- Beat FX and Pad FX.
+- Soft takeover: a fader moved on the Web Remote does not jump when you touch the same
+  fader on the controller.
 - Two exFAT sticks, USB 1 and USB 2. Each deck plays from its own track's stick, and a
   stick can be pulled out and put back while the other plays.
 - The deck's own Wi-Fi and Web Remote, upright or sideways on a phone.
 - Signed firmware updates over Wi-Fi into two app slots, with rollback.
+
+## Get the firmware
+
+The [releases page](https://github.com/dvucinozd/Ruzina/releases) has the signed beta
+firmware. It is only for the **JC1060P470C_I_W_Y with ESP32-P4 silicon revision 1.3 (103)**,
+wired as [below](#connect-the-system).
+
+- **The deck already runs Ruzina:** install the `.ddjota` file from the Web Remote
+  ([updates](#web-remote-and-updates)).
+- **A board with its factory firmware:** the zip has the files for esptool. This first
+  installation from the zip has not been tried yet. Back up the whole flash first and read
+  the [recovery guide](docs/boards/JC1060_LEGACY_RECOVERY.md).
 
 ## Supported DJ controllers
 
@@ -87,16 +105,16 @@ Both boards have 16 MiB of flash and 32 MiB of PSRAM. See the
 
 1. With the power off, plug the DDJ-FLX4 into the **FS** USB-C port and a USB hub into the
    **HS** port, then one or two sticks into the hub. The first stick plugged in is **USB 1**.
-2. Power the board on **CN2** with 5 V: `VIN` is pin 1 and `GND` pin 4. Check the polarity
-   with a multimeter first. Never connect a computer to either USB-C port while CN2 is
-   powered: the two supplies would be shorted together.
-3. Connect the speakers to the FLX4's RCA MASTER output and headphones to its jack, with
+2. Connect the speakers to the FLX4's RCA MASTER output and headphones to its jack, with
    the levels down. With a PCM5102A wired, MAIN can go to it instead (**SETTINGS**, MAIN
    OUT: EXT DAC).
+3. Power the board on **CN2** with 5 V: `VIN` is pin 1 and `GND` pin 4. Check the polarity
+   with a multimeter first. Never connect a computer to either USB-C port while CN2 is
+   powered: the two supplies would be shorted together.
 4. Wait for the boot screen and the library scan. Open **LIBRARY**, select a track and
    press **LOAD** for deck 1.
 
-This is the layout of an image built with `--fs-host`. An image without it has the FLX4 on
+This is the layout of the released firmware, built with `--fs-host`. An image without it has the FLX4 on
 the hub with the sticks and can take its power from a computer on the FS port. The service
 console is on UART0, on CN2 as well ([service link](docs/boards/JC1060_UART0_SERVICE.md)).
 
@@ -166,8 +184,9 @@ first touch, press or jog wakes the screen and does nothing else.
 
 A firmware update is a `.ddjota` bundle signed with the Ruzina key. It is written into the
 app slot the deck is not running and kept once its Web Remote answers and no deck plays.
-Otherwise the bootloader goes back to the previous image. Only a newer build installs
-straight away; for an older one the page asks first
+Otherwise the bootloader goes back to the previous image. The page asks before it installs
+anything but a higher build number (s320 over s319). A beta such as `0.1.0-beta.1` has no
+build number, so it always asks: answer yes
 ([OTA](docs/reviews/2026-11-25-web-remote-ota.md)).
 
 <p align="center">
@@ -177,22 +196,25 @@ straight away; for an older one the page asks first
 
 ## Current state
 
-The owner's JC1060 runs the ESP-IDF path. Which image it keeps, and the last one measured,
-is on the [status page](docs/DEVELOPMENT_STATUS.md#the-boards-images). Every point has a
-dated review with its device evidence: a log with counters, the owner's observation on
+Ruzina is in **beta**. The owner's JC1060 runs the ESP-IDF path; which image it keeps, and
+the last one measured, is on the
+[status page](docs/DEVELOPMENT_STATUS.md#the-boards-images). Every point has a dated review with its device evidence: a log with counters, the owner's observation on
 the board, or both. The long soaks (35 to 42 minutes, 0/0 underruns) were scripted, with
 counters only; the owner's listening checks are separate, shorter runs.
 
 **Open:**
-- USB audio fills sometimes go over the 3 ms target, with no underruns; each figure,
-  with its image and workload, is on the [status page](docs/DEVELOPMENT_STATUS.md#open).
-- A whole page still takes about 40 ms to draw (a Library page turn 39.4 ms on s305).
+- With the FLX4 on the FS port, audio plays without audible faults, but its timing and
+  underruns are not yet measured.
+- The S2 MK3's headphones at full level, and the S2 on the hub in this layout, are not yet
+  checked. The other controllers have not been on this board.
+- A badly seated stick can stop the hub until the deck is restarted.
 - USB audio stops while a firmware update is written (both decks are stopped).
-- With the FLX4 on the FS port, fills and underruns are not yet measured.
-- The S2 MK3's headphones at full level are not yet checked.
 - A headphone DAC (TLV320DAC3100) is planned
   ([plan](docs/boards/JC1060_EXTERNAL_AUDIO_PLAN.md)). MAIN already plays on a PCM5102A
   ([wiring](docs/boards/JC1060_PCM5102A_WIRING.md)).
+
+The [status page](docs/DEVELOPMENT_STATUS.md#open) has the full list, with the audio and
+screen timings.
 
 **Evidence layers:** each claim names its layer.
 - **Physical:** this JC1060 on the ESP-IDF path.
@@ -248,6 +270,7 @@ variants of October and November 2026 are in the tag `bringup-archive`.
 ## Project status and documentation
 
 - [Online user manual](https://docs.ruzina.top/)
+- [Releases](https://github.com/dvucinozd/Ruzina/releases)
 - [Development status](docs/DEVELOPMENT_STATUS.md): each feature with its evidence, and
   the board's images
 - [Handoff](docs/HANDOFF.md): the full log, newest last
@@ -268,8 +291,9 @@ firmware-rust/crates/        product, media, audio, controller and web modules, 
 firmware-rust/tools/         the documentation link check
 tools/                       offline source, budget and readiness analyses
 docs/                        product, board and development documentation; docs/manual is the user manual
+index.html                   the user manual, published at docs.ruzina.top
 .github/workflows/           host and legacy checks
-LICENSES/                    licence texts of third-party parts without a folder here
+THIRD_PARTY.md, LICENSES/    third-party code and fonts, and their licences
 ```
 
 For each new board: identify the unit, keep its factory firmware, establish ROM recovery,

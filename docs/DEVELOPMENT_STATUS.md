@@ -3,6 +3,18 @@
 Updated 2026-12-23. This page is the one place that names the board's images; the other
 documents link here.
 
+## Releases
+
+| Release | Built from | Same firmware source as | On a board |
+|---|---|---|---|
+| [0.1.0-beta.1](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.1), 2026-12-23 | main `acf94b84`, the flags of s319 | s319 | This build has not run on one; s319 has |
+
+- **Files:** a signed `.ddjota` for the Web Remote, a zip for a first installation with
+  esptool (not tried yet), and checksums.
+- **Version:** the deck compares build numbers (`s319`), and `0.1.0-beta.1` has none. So
+  the page asks before it installs the beta, and again before anything after it.
+- **How one is made:** [publishing a release](../firmware-idf/legacy-jc1060/README.md#publishing-a-release).
+
 ## The board's images
 
 - **On the board:** s319 (app `6f93e56f…`, version `s319`), in slot ota_1: built with
