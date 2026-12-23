@@ -23,8 +23,9 @@ endif()
 set(probe_includes ".")
 idf_component_register(SRCS ${probe_sources} INCLUDE_DIRS ${probe_includes} REQUIRES ${probe_requires})
 
-# reset_note.c keeps where a crash was, then runs IDF's own panic handler.
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
+# reset_note.c keeps where a crash was, then runs IDF's own panic handler; and reads where
+# the cores had stopped before core 1 starts.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler" "-Wl,--wrap=esp_cpu_unstall")
 
 if(CONFIG_RUZINA_UAC_PROFILE)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=_global_interrupt_handler")

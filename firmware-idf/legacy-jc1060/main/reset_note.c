@@ -3,22 +3,36 @@
  * With the FLX4 on the FS port and the power on CN2 there is no serial log, so a restart
  * nobody asked for left no trace. IDF knows the kind of reset. A note in LP RAM, which
  * keeps its contents over every reset but a loss of power, adds what IDF does not keep: how
- * long the deck had run, which of its own restarts it was, and where a crash happened. */
+ * long the deck had run, which of its own restarts it was, and where a crash happened.
+ *
+ * A core stuck so hard that not even the watchdog's interrupt runs leaves no crash. For that
+ * the chip itself keeps the address each core was at when the reset came, and each core's tick
+ * notes its count and its task: the core with fewer ticks stopped first. */
 #include <inttypes.h>
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "esp_attr.h"
+#include "esp_cpu.h"
+#include "esp_freertos_hooks.h"
 #include "esp_private/panic_internal.h"
+#include "esp_rom_sys.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "soc/assist_debug_reg.h"
+#include "soc/soc.h"
 #include "riscv/rvruntime-frames.h"
 
 #include "reset_note.h"
 
-#define NOTE_MAGIC 0x525a4e31u
+#define NOTE_MAGIC 0x525a4e32u
 #define DETAIL_BYTES 48
+#define TASK_WORDS 3
 
 typedef struct {
     uint32_t magic;
@@ -28,10 +42,12 @@ typedef struct {
     uint32_t crashed;   /* 1 once the panic handler wrote the fields below */
     uint32_t core, pc, ra, cause;
     char detail[DETAIL_BYTES];
+    uint32_t ticks[2];              /* each core's ticks since start */
+    uint32_t task[2][TASK_WORDS];   /* the name of the task its last tick interrupted */
 } reset_note_t;
 
 static RTC_NOINIT_ATTR reset_note_t note;
-static char text[160] = "?";
+static char text[256] = "?";
 
 static const char *kind_name(esp_reset_reason_t reason)
 {
@@ -60,6 +76,44 @@ static const char *planned_name(uint32_t planned)
     }
 }
 
+/* Each core's tick, also with the flash cache off: internal RAM only, so the name is read
+ * straight from the task's control block. */
+extern void *volatile pxCurrentTCBs[];
+static void IRAM_ATTR note_tick(void)
+{
+    const int core = esp_cpu_get_core_id();
+    const uint8_t *tcb = pxCurrentTCBs[core];
+    note.ticks[core]++;
+    if (!tcb) return;
+    const uint32_t *name = (const uint32_t *)(tcb + offsetof(StaticTask_t, ucDummy7));
+    for (int i = 0; i < TASK_WORDS; i++) note.task[core][i] = name[i];
+}
+_Static_assert(offsetof(StaticTask_t, ucDummy7) % 4 == 0, "the task's name is read by words");
+_Static_assert(configMAX_TASK_NAME_LEN >= TASK_WORDS * 4, "the task's name is shorter than its copy");
+
+static void printable(char *s, size_t bytes)
+{
+    s[bytes - 1] = '\0';
+    for (; *s; s++)
+        if (*s < 0x20 || *s > 0x7e) *s = '?';
+}
+
+/* The addresses the cores were at when the reset came. IDF resets core 1 again as it starts
+ * it, which may record a new address, so they are read just before: esp_cpu_unstall(1) is the
+ * first thing it does there. */
+static uint32_t stopped_pc[2];
+static bool stopped_read;
+void __real_esp_cpu_unstall(int core_id);
+void IRAM_ATTR __wrap_esp_cpu_unstall(int core_id)
+{
+    if (!stopped_read) {
+        stopped_pc[0] = REG_READ(ASSIST_DEBUG_CORE_0_RCD_PDEBUGPC_REG);
+        stopped_pc[1] = REG_READ(ASSIST_DEBUG_CORE_1_RCD_PDEBUGPC_REG);
+        stopped_read = true;
+    }
+    __real_esp_cpu_unstall(core_id);
+}
+
 /* First thing at start: turns the note of the run before into the text, and starts a new one. */
 void ruzina_reset_note_start(void)
 {
@@ -67,13 +121,18 @@ void ruzina_reset_note_start(void)
     const bool kept = note.magic == NOTE_MAGIC && reason != ESP_RST_POWERON;
     int n = snprintf(text, sizeof(text), "%s", kind_name(reason));
     if (kept) {
-        note.detail[DETAIL_BYTES - 1] = '\0';
-        for (char *c = note.detail; *c; c++)
-            if (*c < 0x20 || *c > 0x7e) *c = '?';
-        if (reason == ESP_RST_SW)
-            n += snprintf(text + n, sizeof(text) - n, "%s", planned_name(note.planned));
+        printable(note.detail, sizeof(note.detail));
+        n += snprintf(text + n, sizeof(text) - n, "%s", planned_name(note.planned));
         n += snprintf(text + n, sizeof(text) - n, " after %" PRIu32 " s, no. %" PRIu32, note.uptime_s,
                       note.resets + 1);
+        n += snprintf(text + n, sizeof(text) - n, ", rst %02x %02x", (unsigned)esp_rom_get_reset_reason(0),
+                      (unsigned)esp_rom_get_reset_reason(1));
+        for (int core = 0; core < 2; core++) {
+            char *task = (char *)note.task[core];
+            printable(task, sizeof(note.task[core]));
+            n += snprintf(text + n, sizeof(text) - n, ", c%d %08" PRIx32 " %s %" PRIu32, core, stopped_pc[core], task,
+                          note.ticks[core]);
+        }
         if (note.crashed == 1)
             snprintf(text + n, sizeof(text) - n, ", core %" PRIu32 " pc %08" PRIx32 " ra %08" PRIx32 " cause %" PRIx32 " %s",
                      note.core, note.pc, note.ra, note.cause, note.detail);
@@ -83,6 +142,11 @@ void ruzina_reset_note_start(void)
     note.resets = resets;
     note.magic = NOTE_MAGIC;
     printf("reset_note=%s\n", text);
+    /* The ROM turns the recording on; make sure of it. */
+    REG_SET_BIT(ASSIST_DEBUG_CORE_0_RCD_EN_REG, ASSIST_DEBUG_CORE_0_RCD_RECORDEN | ASSIST_DEBUG_CORE_0_RCD_PDEBUGEN);
+    REG_SET_BIT(ASSIST_DEBUG_CORE_1_RCD_EN_REG, ASSIST_DEBUG_CORE_1_RCD_RECORDEN | ASSIST_DEBUG_CORE_1_RCD_PDEBUGEN);
+    for (int core = 0; core < 2; core++)
+        if (esp_register_freertos_tick_hook_for_cpu(note_tick, core) != ESP_OK) printf("reset_note tick=NOT_REGISTERED\n");
 }
 
 /* Once a second, from the heartbeat. */
