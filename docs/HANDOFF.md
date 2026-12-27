@@ -664,6 +664,12 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   over a power cycle; the FLX4 and a stick came out and back while a deck played, with no
   click on the external DAC. Its fills are not measured: no serial log
   ([status](DEVELOPMENT_STATUS.md#still-to-come)).
+- **Restarts by itself (2026-12-23):** on CN2's power the deck restarted several times. The
+  cause was the CN2 power cable: moving it reset the deck. It has no serial log, so the Web
+  Remote's SETUP now has a **LAST RESTART** row (`main/reset_note.c`): the reason, how long
+  the deck had run, and where a crash or a frozen core was. A bad cable read as `POWER ON`
+  and as `WATCHDOG`, so neither alone means a firmware fault
+  ([status](DEVELOPMENT_STATUS.md#the-boards-images)).
 - **Licence and first beta (2026-12-23):** the owner put Ruzina under the GPL-3.0 (#292):
   Slint's royalty-free licence excludes embedded systems, so a published image needs it.
   [THIRD_PARTY.md](../THIRD_PARTY.md) lists the other parts' licences. Release

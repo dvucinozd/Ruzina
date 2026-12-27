@@ -179,8 +179,8 @@ first touch, press or jog wakes the screen and does nothing else.
 1. Join the deck's own network shown in **SETTINGS** (an ESP32-C6 via ESP-Hosted).
 2. Open [`http://192.168.4.1`](http://192.168.4.1). The page shows the overviews,
    meters, Hot Cues 1–8, the EQ and mixer, and the library of USB 1 or USB 2.
-3. **SETUP** holds the deck's settings, each stick's state, the clock, the network's
-   password, the controller profiles and **FIRMWARE UPDATE**.
+3. **SETUP** holds the deck's settings, each stick's state, the clock, why the deck last
+   restarted, the network's password, the controller profiles and **FIRMWARE UPDATE**.
 
 A firmware update is a `.ddjota` bundle signed with the Ruzina key. It is written into the
 app slot the deck is not running and kept once its Web Remote answers and no deck plays.
