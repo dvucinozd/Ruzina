@@ -16,10 +16,17 @@
 //!   external DAC chosen, MAIN streams to its pins either way. Only a DAC that the I2S
 //!   driver could not start counts as failed: MAIN is then silent, not sent back to the
 //!   controller, until the choice changes.
+//! - **From the DAC back to the controller,** the DAC still plays what its buffer holds
+//!   while the controller fades in, so both may sound for a moment. Accepted by the owner
+//!   (2026-12-27): both are faded, and waiting would leave a gap in MAIN.
+//! - **Controllers the DAC does not suit:** one that sets MAIN's level in its own hardware
+//!   (the S2 MK3) would leave the DAC at full level with no knob for it, and one that mixes
+//!   its own headphones (the Inpulse 500) needs MAIN on its USB channels. MAIN stays on
+//!   these whatever the setting ([`dac_suits`]), which is kept for the next controller.
 //! - **No controller:** nothing paces the mix, so the DAC plays silence, as the
 //!   controller's own MAIN would.
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use ruzina_audio_dsp::PcmFrame;
 use ruzina_settings::MainOutput;
 
@@ -68,6 +75,20 @@ pub(crate) fn state() -> MainState {
     }
 }
 
+/// Whether the attached controller leaves MAIN to the external DAC; so without one.
+static DAC_SUITS: AtomicBool = AtomicBool::new(true);
+
+/// The controller that attaches, before its audio starts: whether the external DAC suits it.
+#[cfg_attr(not(feature = "idf-controller-midi"), allow(dead_code))]
+pub(crate) fn set_dac_suits(suits: bool) {
+    DAC_SUITS.store(suits, Ordering::Release);
+}
+
+/// Whether MAIN may play on the external DAC with the attached controller.
+pub(crate) fn dac_suits() -> bool {
+    DAC_SUITS.load(Ordering::Acquire)
+}
+
 pub(crate) struct MainOut {
     active: MainOutput,
     /// How far in MAIN is faded, 0 (silent) to [`FADE_FRAMES`].
@@ -83,6 +104,26 @@ impl MainOut {
             gain: FADE_FRAMES,
             asked: 0,
         }
+    }
+
+    /// [`Self::route`] to the output the settings choose, or to the controller when the DAC
+    /// does not suit it. Then nothing more plays on the DAC, not even a fade: MAIN may be
+    /// at full level.
+    pub(crate) fn route_chosen(
+        &mut self,
+        main: &mut [PcmFrame],
+        chosen: MainOutput,
+        suits: bool,
+        rate: u32,
+        dac: &mut impl Dac,
+    ) {
+        if suits {
+            return self.route(main, chosen, rate, dac);
+        }
+        if self.active == MainOutput::ExternalDac {
+            self.gain = 0;
+        }
+        self.route(main, MainOutput::Controller, rate, dac);
     }
 
     /// Routes one packet of MAIN, `main`, at `rate`: fades it toward `wanted`, hands it to
@@ -176,9 +217,9 @@ static OUT: Shared = Shared(core::cell::UnsafeCell::new(MainOut::new()));
 /// Routes one packet of MAIN on the board, as the settings choose. USB client task only.
 #[cfg(all(feature = "idf-controller-audio", not(test)))]
 pub(crate) fn route_board(main: &mut [PcmFrame], rate: u32) {
-    let wanted = crate::deck_settings::current().main_output;
+    let chosen = crate::deck_settings::current().main_output;
     // SAFETY: single caller task (see `Shared`); no reference escapes this call.
-    unsafe { &mut *OUT.0.get() }.route(main, wanted, rate, &mut BoardDac);
+    unsafe { &mut *OUT.0.get() }.route_chosen(main, chosen, dac_suits(), rate, &mut BoardDac);
 }
 
 #[cfg(all(feature = "idf-controller-audio", not(test)))]

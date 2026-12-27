@@ -574,6 +574,9 @@ component SettingsPage inherits Rectangle {
     // (MAIN is silent then).
     in property <bool> main-dac;
     in property <bool> main-dac-failed;
+    // The attached controller needs MAIN itself (main_out.rs): MAIN plays on it whatever
+    // was chosen.
+    in property <bool> main-dac-unsuited;
     // Whether the deck has its own network, whose password DEFAULT puts back.
     in property <bool> wifi;
     // What changed (0 LOAD LOCK, 1 deck 1's jog, 2 deck 2's jog, 3 the brightness one
@@ -639,8 +642,8 @@ component SettingsPage inherits Rectangle {
     SettingRow {
         y: 428px;
         label: "MAIN OUT";
-        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "CONTROLLER"; selected: !root.main-dac; clicked => { root.change(8, 0); } }
-        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: root.main-dac-failed ? "DAC FAILED" : "EXT DAC"; selected: root.main-dac; clicked => { root.change(8, 1); } }
+        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "CONTROLLER"; selected: !root.main-dac || root.main-dac-unsuited; clicked => { root.change(8, 0); } }
+        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: root.main-dac-unsuited ? "UNAVAILABLE" : root.main-dac-failed ? "DAC FAILED" : "EXT DAC"; selected: root.main-dac && !root.main-dac-unsuited; clicked => { if (!root.main-dac-unsuited) { root.change(8, 1); } } }
     }
     // Under the lines of the right column.
     SettingRow {
@@ -1289,6 +1292,7 @@ export component Overview inherits Window {
     in property <int> setting-screensaver: 1;
     in property <bool> setting-main-dac;
     in property <bool> setting-main-dac-failed;
+    in property <bool> setting-main-dac-unsuited;
     in property <bool> setting-wifi: false;
     // Over everything: 0 nothing, 1 the boot screen, 2 the screensaver, 3 a firmware
     // update being written (`screen_idle.rs`).
@@ -1468,6 +1472,7 @@ export component Overview inherits Window {
         screensaver: root.setting-screensaver;
         main-dac: root.setting-main-dac;
         main-dac-failed: root.setting-main-dac-failed;
+        main-dac-unsuited: root.setting-main-dac-unsuited;
         wifi: root.setting-wifi;
         change(kind, value) => { root.setting(kind, value); }
     }

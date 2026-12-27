@@ -210,7 +210,13 @@ struct WebState {
     name: alloc::string::String,
     /// Each stick's catalog: USB 1, USB 2.
     libraries: [Option<Box<WebLibrary>>; deck_view::STICKS],
+    /// Each deck's track as the page shows it: the engine's own.
     tracks: [Option<Box<WebTrack>>; 2],
+    /// A track the media client has read and the engine has not taken yet.
+    coming: [Option<Box<WebTrack>>; 2],
+    /// The decks as this request sees them, read before the tracks: the engine's track is
+    /// published before the engine takes it, so it is always among them.
+    live: [deck_view::DeckSnapshot; 2],
 }
 
 impl WebState {
@@ -243,10 +249,26 @@ impl WebState {
                 *slot = None;
             }
         }
-        for (deck, track) in self.tracks.iter_mut().enumerate() {
+        self.live = deck_view::LIVE.each_ref().map(|live| live.load());
+        for deck in 0..self.tracks.len() {
+            // First the one that waited: the engine may have taken it, with the next one
+            // published since.
+            self.promote(deck);
             if let Some(new) = deck_view::take_web_track(deck) {
-                *track = Some(new);
+                self.coming[deck] = Some(new);
+                self.promote(deck);
             }
+        }
+    }
+
+    /// Shows deck `deck`'s waiting track once the engine has taken it.
+    fn promote(&mut self, deck: usize) {
+        let serial = self.live[deck].serial;
+        if self.coming[deck]
+            .as_deref()
+            .is_some_and(|track| track.serial == serial)
+        {
+            self.tracks[deck] = self.coming[deck].take();
         }
     }
 
@@ -258,10 +280,10 @@ impl WebState {
 
     /// Deck `deck`'s track, while the engine has it loaded.
     fn track(&self, deck: usize) -> Option<&WebTrack> {
-        let loaded = deck_view::LIVE[deck].load().has(deck_view::LOADED);
-        self.tracks[deck]
-            .as_deref()
-            .filter(|track| loaded && track.index != u32::MAX)
+        let live = self.live[deck];
+        self.tracks[deck].as_deref().filter(|track| {
+            live.has(deck_view::LOADED) && track.serial == live.serial && track.index != u32::MAX
+        })
     }
 }
 
@@ -458,6 +480,7 @@ impl WebBackend for Backend<'_> {
             },
             main_dac: settings.main_output == ruzina_settings::MainOutput::ExternalDac,
             main_dac_failed: crate::main_out::state() == crate::main_out::MainState::DacFailed,
+            main_dac_suits: crate::main_out::dac_suits(),
             info: SettingsInfo {
                 network: self.state.name.as_str(),
                 firmware,
@@ -540,7 +563,7 @@ impl WebBackend for Backend<'_> {
     fn status(&mut self) -> StatusParts<'_> {
         let state = self.state;
         let deck = |i: usize| {
-            let live = deck_view::LIVE[i].load();
+            let live = state.live[i];
             if !live.has(deck_view::LOADED) {
                 return DeckStatus::EMPTY;
             }

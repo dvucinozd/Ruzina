@@ -2893,6 +2893,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
                 ui.set_setting_main_dac_failed(
                     crate::main_out::state() == crate::main_out::MainState::DacFailed,
                 );
+                ui.set_setting_main_dac_unsuited(!crate::main_out::dac_suits());
                 settings_at = ms + 500;
             }
         } else {

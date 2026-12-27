@@ -47,6 +47,12 @@ async function mutate(url) {
   }
 }
 
+// The boot the page last showed: the deck refuses a Hot Cue, seek or load meant for the
+// track or listing it had before a restart.
+function stampBoot(params, boot = applied?.boot) {
+  if (boot !== undefined) params.set('boot', boot);
+}
+
 function control(deck, action, value) {
   const params = new URLSearchParams({ action });
   if (deck) params.set('deck', deck);
@@ -54,6 +60,7 @@ function control(deck, action, value) {
   if (action === 'hot_cue') {
     const generation = waveOf(deck).dataset.generation;
     if (generation) params.set('generation', generation);
+    stampBoot(params);
   }
   return mutate(`/api/control?${params}`);
 }
@@ -427,6 +434,7 @@ function renderLibrary() {
         const params = new URLSearchParams({
           track_key: track.track_key, generation: snapshot.identity.revision, deck, source: snapshot.identity.stick,
         });
+        stampBoot(params, snapshot.identity.boot);
         mutate(`/api/load?${params}`).then((ok) => { if (ok) message(''); });
       });
       row.append(button);
@@ -487,9 +495,12 @@ function renderSettings(data) {
   mark('[data-setting="trim"]', data.trim_db);
   mark('[data-setting="cue"]', data.cue);
   mark('[data-setting="screensaver"]', data.screensaver_min);
-  mark('[data-setting="main"]', data.main);
+  // The S2 MK3 and the Inpulse 500 need MAIN themselves: it plays on them whatever was chosen.
+  const unsuited = data.main_dac_suits === false;
+  mark('[data-setting="main"]', unsuited ? 'controller' : data.main);
+  $('#main-dac').disabled = unsuited;
   // The PCM5102A chosen but its I2S driver would not start: MAIN is silent.
-  $('#main-dac').textContent = data.main_failed ? 'DAC FAILED' : 'EXT DAC';
+  $('#main-dac').textContent = unsuited ? 'UNAVAILABLE' : data.main_failed ? 'DAC FAILED' : 'EXT DAC';
   $('#brightness').textContent = `${data.brightness.percent} %`;
   const info = data.info || {};
   $('#info-network').textContent = info.network || '—';
@@ -716,6 +727,7 @@ function bindControls() {
       if (!duration) return;
       const params = new URLSearchParams({ action: 'seek', deck, value: Math.round(fraction * duration) });
       if (wave.dataset.generation) params.set('generation', wave.dataset.generation);
+      stampBoot(params);
       mutate(`/api/control?${params}`);
     });
   }

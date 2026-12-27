@@ -360,6 +360,31 @@ fn each_controller_binds_its_own_profile_and_initial_sysex() {
         take_out(4096);
     }
 
+    // MAIN may play on the external DAC only with a controller whose Master Volume goes
+    // through the deck and whose headphones the deck mixes.
+    #[cfg(feature = "deck-engine")]
+    {
+        for (index, controller) in CONTROLLERS.iter().enumerate() {
+            let profile = Profile::parse(controller.profile).unwrap();
+            assert_eq!(ruzina_legacy_midi_bind(profile.vid(), profile.pid()), 1);
+            let refused = matches!(
+                (profile.vid(), profile.pid()),
+                (0x17cc, 0x1710) | (0x06f8, 0xb12b)
+            );
+            assert_eq!(
+                crate::main_out::dac_suits(),
+                !refused,
+                "{index} {}",
+                controller.name
+            );
+        }
+        assert_eq!(ruzina_legacy_midi_bind(0x17cc, 0x1710), 1);
+        assert!(!crate::main_out::dac_suits());
+        ruzina_legacy_midi_unbind();
+        assert!(crate::main_out::dac_suits(), "no controller");
+        take_out(4096);
+    }
+
     // A controller without a profile is shown by its VID:PID.
     assert_eq!(ruzina_legacy_midi_bind(0x1234, 0x5678), 0);
     assert_eq!(attached(), Some((0x1234, 0x5678, None)));

@@ -87,6 +87,13 @@ EXT DAC turns to **DAC FAILED** only when the I2S driver would not start; MAIN i
 silent then. The deck cannot tell whether a module is wired: with nothing on the pins,
 EXT DAC simply plays to nobody.
 
+With a Traktor Kontrol S2 MK3 or a DJControl Inpulse 500 attached, EXT DAC reads
+**UNAVAILABLE** and MAIN plays on the controller, whatever was chosen. The S2 sets MAIN's
+level in its own hardware, so the DAC would play at full level with no knob for it; the
+Inpulse mixes its own headphones from MAIN. The choice is kept and counts again with the
+next controller. Not in s323 or earlier: there, choose CONTROLLER before one of them
+attaches.
+
 ### No sound
 
 The counters below only show what leaves the P4. If they look right and the module is

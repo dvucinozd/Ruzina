@@ -338,6 +338,8 @@ pub fn write_settings(
     json.string(if view.main_dac { "dac" } else { "controller" })?;
     json.raw(",\"main_failed\":")?;
     json.boolean(view.main_dac_failed)?;
+    json.raw(",\"main_dac_suits\":")?;
+    json.boolean(view.main_dac_suits)?;
     let info = &view.info;
     json.raw(",\"info\":{\"network\":")?;
     json.string(info.network)?;

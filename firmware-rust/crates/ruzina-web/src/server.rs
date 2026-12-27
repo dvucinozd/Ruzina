@@ -393,7 +393,11 @@ impl WebServer {
                 text(status, body, out)
             }
             Route::Load => {
-                let (status, body) = load(&request, backend);
+                let (status, body) = if self.same_boot(&request) {
+                    load(&request, backend)
+                } else {
+                    RESTARTED
+                };
                 text(status, body, out)
             }
             Route::Settings => settings(backend, out),
@@ -515,6 +519,19 @@ impl WebServer {
                 );
             }
         };
+        // A Hot Cue, a seek and a load name a track or a listing as the page saw it.
+        if matches!(
+            command,
+            RemoteCommand::Seek { .. }
+                | RemoteCommand::Load { .. }
+                | RemoteCommand::Controls {
+                    generation: Some(_),
+                    ..
+                }
+        ) && !self.same_boot(request)
+        {
+            return RESTARTED;
+        }
         match command {
             RemoteCommand::Controls {
                 events,
@@ -570,7 +587,18 @@ impl WebServer {
             } => load_outcome(backend.load_from(deck, stick, track, revision)),
         }
     }
+
+    /// Whether the page saw this boot (`boot=`, the stamp's). Counts start over with the
+    /// deck, so a page left open over a restart could name another track by the same
+    /// numbers. An older page sends none and is taken as before; one that is no number is
+    /// no boot of this deck.
+    fn same_boot(&self, request: &Request<'_>) -> bool {
+        parse::query_value(request.query, "boot")
+            .is_none_or(|boot| parse::parse_u32(boot) == Some(self.sequencer.boot()))
+    }
 }
+
+const RESTARTED: (HttpStatus, &str) = (HttpStatus::Conflict, "Deck restarted: try again");
 
 /// A generated JSON body, written after room for its head and moved up.
 /// The SETUP page's settings, or 501 where the deck has none.

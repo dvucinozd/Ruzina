@@ -150,6 +150,7 @@ impl WebBackend for Fake {
             screensaver_min: 2,
             main_dac: true,
             main_dac_failed: false,
+            main_dac_suits: true,
             info: SettingsInfo {
                 network: "Ruzina-AB2D",
                 firmware: "v1 \"test\"",
@@ -260,7 +261,7 @@ fn the_setup_page_reads_and_changes_the_decks_settings() {
         body(&read),
         "{\"load_lock\":false,\"jog\":[\"vinyl\",\"cdj\"],\
 \"brightness\":{\"percent\":25,\"min\":10,\"max\":50,\"step\":5},\"trim_db\":3,\
-\"cue\":\"split\",\"screensaver_min\":2,\"main\":\"dac\",\"main_failed\":false,\"info\":{\"network\":\"Ruzina-AB2D\",\"firmware\":\"v1 \\\"test\\\"\",\
+\"cue\":\"split\",\"screensaver_min\":2,\"main\":\"dac\",\"main_failed\":false,\"main_dac_suits\":true,\"info\":{\"network\":\"Ruzina-AB2D\",\"firmware\":\"v1 \\\"test\\\"\",\
 \"built\":\"Nov 25 2026 12:00:00\",\"controller\":\"DDJ-FLX4\",\
 \"sticks\":[{\"tracks\":25,\"media\":\"ready\"},{\"tracks\":0,\"media\":\"removed\"}],\
 \"uptime_s\":61,\"slot\":\"ota_1\",\"reset\":\"POWER ON\",\"clock\":null},\"profiles\":[\
@@ -883,4 +884,42 @@ fn review_busy_value_must_remain_retryable() {
     exchange(&mut server, &mut fake, &newer);
     exchange(&mut server, &mut fake, &middle);
     assert_eq!(fake.controls.len(), 3, "accepted 14 excludes late 13");
+}
+
+#[test]
+fn a_page_from_before_a_restart_cannot_seek_load_or_set_a_hot_cue() {
+    let mut server = WebServer::new(7, AP);
+    let mut fake = Fake::default();
+    let commands = [
+        "/api/control?action=hot_cue&deck=1&value=1&generation=1",
+        "/api/control?action=seek&deck=1&value=100&generation=1",
+        "/api/control?action=load&deck=1&track=42&revision=3",
+        "/api/load?track_key=42&generation=3&deck=1",
+    ];
+    for command in commands {
+        for boot in ["6", "x"] {
+            let refused = exchange(
+                &mut server,
+                &mut fake,
+                &post(&format!("{command}&boot={boot}")),
+            );
+            assert_eq!(status_line(&refused), "HTTP/1.1 409 Conflict", "{command}");
+            assert_eq!(body(&refused), "Deck restarted: try again");
+        }
+    }
+    assert!(fake.seeks.is_empty() && fake.loads.is_empty() && fake.controls.is_empty());
+    // This boot's page, and an older page that sends none.
+    for command in commands {
+        for query in [format!("{command}&boot=7"), command.to_string()] {
+            let taken = exchange(&mut server, &mut fake, &post(&query));
+            assert_eq!(status_line(&taken), "HTTP/1.1 200 OK", "{query}");
+        }
+    }
+    // PLAY and the faders name no track: a page open over a restart keeps working.
+    let play = exchange(
+        &mut server,
+        &mut fake,
+        &post("/api/control?action=play_pause&deck=1&boot=6"),
+    );
+    assert_eq!(status_line(&play), "HTTP/1.1 200 OK");
 }

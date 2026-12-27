@@ -182,9 +182,10 @@ fn a_seek_needs_a_loaded_track_and_answers_as_the_engine_did() {
     let mut track = deck_view::LoadedTrack::none();
     track.index = 0;
     track.duration_ms = 60_000;
-    deck_view::publish_track(0, Box::new(track));
+    let serial = deck_view::publish_track(0, Box::new(track));
     deck_view::LIVE[0].store(deck_view::DeckSnapshot {
         flags: deck_view::LOADED,
+        serial,
         ..deck_view::DeckSnapshot::default()
     });
     let seek = post("action=seek&deck=1&value=90000");
@@ -456,9 +457,10 @@ fn each_stick_has_its_own_list_revision_and_loads() {
     let mut track = deck_view::LoadedTrack::none();
     track.index = 2;
     track.stick = 1;
-    deck_view::publish_track(1, Box::new(track));
+    let serial = deck_view::publish_track(1, Box::new(track));
     deck_view::LIVE[1].store(deck_view::DeckSnapshot {
         flags: deck_view::LOADED,
+        serial,
         ..deck_view::DeckSnapshot::default()
     });
     let status = get("/api/status");
@@ -486,19 +488,49 @@ fn the_status_shows_the_loaded_tracks_title_and_duration() {
     track.title = "Gamma".into();
     track.artist = "Artist".into();
     track.duration_ms = 200_000;
-    deck_view::publish_track(0, Box::new(track));
+    let serial = deck_view::publish_track(0, Box::new(track));
     deck_view::LIVE[0].store(deck_view::DeckSnapshot {
         flags: deck_view::LOADED,
         position_ms: 1_000,
+        serial,
         ..deck_view::DeckSnapshot::default()
     });
     let status = get("/api/status");
     assert!(status.contains("\"title\":\"Gamma\""), "{status}");
     assert!(status.contains("\"duration_ms\":200000"), "{status}");
+    // The next track is read, but the engine still plays the one before: the title stays
+    // with its position until the engine takes the load, and then both change at once.
+    let mut next = deck_view::LoadedTrack::none();
+    next.index = 0;
+    next.stick = 1;
+    next.title = "Delta".into();
+    next.duration_ms = 100_000;
+    let taken = deck_view::publish_track(0, Box::new(next));
+    for _ in 0..2 {
+        let status = get("/api/status");
+        assert!(status.contains("\"title\":\"Gamma\""), "{status}");
+        assert!(status.contains("\"position_ms\":1000"), "{status}");
+        assert!(!status.contains("Delta"), "{status}");
+    }
+    // The engine takes it, and yet another is read before the page asks again.
+    let mut third = deck_view::LoadedTrack::none();
+    third.index = 1;
+    third.title = "Epsilon".into();
+    deck_view::publish_track(0, Box::new(third));
+    deck_view::LIVE[0].store(deck_view::DeckSnapshot {
+        flags: deck_view::LOADED,
+        serial: taken,
+        ..deck_view::DeckSnapshot::default()
+    });
+    let status = get("/api/status");
+    assert!(status.contains("\"title\":\"Delta\""), "{status}");
+    assert!(status.contains("\"position_ms\":0"), "{status}");
+    assert!(!status.contains("Gamma"), "{status}");
     // Unloaded, the deck shows nothing again.
     deck_view::LIVE[0].store(deck_view::DeckSnapshot::default());
     let status = get("/api/status");
-    assert!(!status.contains("Gamma"), "{status}");
+    assert!(!status.contains("Delta"), "{status}");
+    assert!(!status.contains("Epsilon"), "{status}");
     while deck_view::take_track(0).is_some() {}
     while deck_view::take_grid(0).is_some() {}
 }

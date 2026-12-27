@@ -138,6 +138,21 @@ test('a seek carries the load generation of the track it was meant for',async()=
   assert.equal(seek.get('action'),'seek'); assert.equal(seek.get('deck'),'2');
   assert.equal(seek.get('value'),'250'); assert.equal(seek.get('generation'),'9');
 });
+test('a Hot Cue, a seek and a load carry the boot the page showed',async()=>{
+  const h=harness(); const status=h.status(3,6); status.stamp.load_generations=[1,1];
+  status.deck1={state_text:'READY',pitch_percent:0,duration_ms:1000,position_ms:0};
+  h.reply(h.calls[0],status); await h.flush();
+  h.reply(h.calls[1],{generation:3,tracks:[track()],next:null}); await h.flush();
+  const last=()=>new URL(h.calls.at(-1).url,'http://deck').searchParams;
+  h.context.testApi.control(1,'hot_cue',4); assert.equal(last().get('boot'),'6');
+  const bar=h.document.querySelector('.wave[data-deck="1"]').querySelector('[data-field="bar"]');
+  bar.getBoundingClientRect=()=>({left:0,width:100});
+  bar.listeners.click({clientX:25});
+  assert.equal(last().get('action'),'seek'); assert.equal(last().get('boot'),'6');
+  h.document.querySelector('#tracks').children[0].children[2].click();
+  assert.match(h.calls.at(-1).url,/api\/load\?/); assert.equal(last().get('boot'),'6');
+  h.context.testApi.control(1,'play_pause'); assert.equal(last().get('boot'),null);
+});
 test('the page names the deck it drives',async()=>{
   const h=harness(); h.reply(h.calls[0],{...h.status(10),name:'Ruzina-AB2D'}); await h.flush();
   assert.equal(h.document.querySelector('#deck-name').textContent,'Ruzina-AB2D');
@@ -199,6 +214,11 @@ test('the setup page shows the deck\'s settings and information',()=>{
   assert.equal(h.document.querySelector('#main-dac').textContent,'EXT DAC');
   h.context.testApi.renderSettings({...deckSettings(),main:'dac',main_failed:true});
   assert.equal(h.document.querySelector('#main-dac').textContent,'DAC FAILED');
+  h.context.testApi.renderSettings({...deckSettings(),main:'dac',main_dac_suits:false});
+  assert.equal(h.document.querySelector('#main-dac').textContent,'UNAVAILABLE');
+  assert.equal(h.document.querySelector('#main-dac').disabled,true);
+  h.context.testApi.renderSettings({...deckSettings(),main:'dac',main_dac_suits:true});
+  assert.equal(h.document.querySelector('#main-dac').disabled,false);
 });
 test('each stick reports its own import or read failure',()=>{
   const h=harness();
