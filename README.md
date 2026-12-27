@@ -185,7 +185,7 @@ first touch, press or jog wakes the screen and does nothing else.
 A firmware update is a `.ddjota` bundle signed with the Ruzina key. It is written into the
 app slot the deck is not running and kept once its Web Remote answers and no deck plays.
 Otherwise the bootloader goes back to the previous image. The page asks before it installs
-anything but a higher build number (s320 over s319). A beta such as `0.1.0-beta.1` has no
+anything but a higher build number (s320 over s319). A beta such as `0.1.0-beta.2` has no
 build number, so it always asks: answer yes
 ([OTA](docs/reviews/2026-11-25-web-remote-ota.md)).
 
