@@ -703,8 +703,11 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   taken for an old one, and AIFC refuses a size or rate that contradicts itself. The
   library search now waits for typing to pause. On s312 (all of main `a14ee54b`) the
   owner checked touch, a saved setting, the Web Remote and AIFC tracks: 0/0 underruns.
-  Left to the owner: 05 (the web title and position during a load), 07 (a design
-  choice) and 08 (the external DAC with the Inpulse or the S2).
+  On 2026-12-27 the owner decided the other three. 05: the Web Remote shows a new track's
+  title only once the engine plays it, and a page left open over a restart can no longer
+  seek, load or play a Hot Cue by the old numbers (`boot` in the request). 08: the external
+  DAC is unavailable with the S2 MK3 and the Inpulse 500, and MAIN stays on them. 07, both
+  outputs sounding for a moment on the way back from the DAC, is accepted as it is.
 - **S2 MK3 headphones and smooth lanes (2026-12-19/20):** the owner played the S2 MK3 on
   s312, and its headphones were very quiet at the top of its knob. The deck's −12 dB
   headphone ceiling now holds only while the deck sets the level (#285); the FLX4 is

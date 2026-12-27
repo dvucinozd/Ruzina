@@ -136,6 +136,9 @@ pub struct SettingsView<'a> {
     pub main_dac: bool,
     /// The external DAC is chosen but its driver failed to start: MAIN is silent.
     pub main_dac_failed: bool,
+    /// Whether the attached controller leaves MAIN to the external DAC; MAIN plays on the
+    /// controller otherwise, whatever `main_dac` says.
+    pub main_dac_suits: bool,
     pub info: SettingsInfo<'a>,
     /// The controller profiles the deck carries, chosen by VID:PID when one attaches.
     pub profiles: &'a [ControllerProfile<'a>],

@@ -35,6 +35,10 @@ pub(crate) struct DeckSnapshot {
     pub(crate) pitch_centipercent: i32,
     /// The track's own tempo, before pitch.
     pub(crate) bpm_x100: u32,
+    /// The serial [`publish_track`] gave the engine's track: the media client publishes a
+    /// title before the engine takes the load, and this position still belongs to the
+    /// track before it.
+    pub(crate) serial: u32,
 }
 
 impl DeckSnapshot {
@@ -52,6 +56,7 @@ pub(crate) struct Live {
     flags: AtomicU32,
     pitch_centipercent: AtomicI32,
     bpm_x100: AtomicU32,
+    serial: AtomicU32,
     /// When the snapshot was stored, in microseconds since boot (low 32 bits).
     at_us: AtomicU32,
 }
@@ -64,6 +69,7 @@ impl Live {
             flags: AtomicU32::new(0),
             pitch_centipercent: AtomicI32::new(0),
             bpm_x100: AtomicU32::new(0),
+            serial: AtomicU32::new(0),
             at_us: AtomicU32::new(0),
         }
     }
@@ -76,6 +82,7 @@ impl Live {
         self.pitch_centipercent
             .store(deck.pitch_centipercent, Ordering::Relaxed);
         self.bpm_x100.store(deck.bpm_x100, Ordering::Relaxed);
+        self.serial.store(deck.serial, Ordering::Relaxed);
         self.at_us.store(clock_us(), Ordering::Relaxed);
         self.revision.fetch_add(1, Ordering::Release);
     }
@@ -89,6 +96,7 @@ impl Live {
                 flags: self.flags.load(Ordering::Relaxed),
                 pitch_centipercent: self.pitch_centipercent.load(Ordering::Relaxed),
                 bpm_x100: self.bpm_x100.load(Ordering::Relaxed),
+                serial: self.serial.load(Ordering::Relaxed),
             };
             let at_us = self.at_us.load(Ordering::Relaxed);
             core::sync::atomic::fence(Ordering::Acquire);
@@ -1287,6 +1295,9 @@ pub(crate) fn take_web_library(stick: usize) -> Option<Box<WebLibrary>> {
 /// A deck's loaded track as the Web Remote shows it.
 #[cfg(feature = "web-remote")]
 pub(crate) struct WebTrack {
+    /// [`publish_track`]'s serial, which the engine's [`DeckSnapshot`] names once it holds
+    /// the track.
+    pub(crate) serial: u32,
     /// Catalog index; `u32::MAX` for no track.
     pub(crate) index: u32,
     /// The stick it was read from: 0 USB 1, 1 USB 2.
@@ -1860,6 +1871,7 @@ pub(crate) fn publish_track(deck: usize, mut track: Box<LoadedTrack>) -> u32 {
     }));
     #[cfg(feature = "web-remote")]
     WEB_TRACKS[deck].put(Box::new(WebTrack {
+        serial,
         index: track.index,
         stick: track.stick,
         title: track.title.clone(),

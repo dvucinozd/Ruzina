@@ -183,3 +183,39 @@ fn the_dac_follows_a_new_stream_rate_in_silence() {
     assert_eq!(*dac.written.last().unwrap(), LOUD);
     assert!(silent(&main));
 }
+
+#[test]
+fn a_controller_the_dac_does_not_suit_keeps_main_and_the_dac_hears_nothing_of_it() {
+    let _serial = serial();
+    let mut out = MainOut::new();
+    let mut dac = FakeDac::default();
+    for _ in 0..40 {
+        packet(&mut out, MainOutput::ExternalDac, 48_000, &mut dac);
+    }
+    assert_eq!(state(), MainState::ExternalDac);
+    let before = dac.written.len();
+    // The S2 MK3 takes the FLX4's place, with the external DAC still chosen.
+    let mut first = std::vec![LOUD; 48];
+    out.route_chosen(&mut first, MainOutput::ExternalDac, false, 48_000, &mut dac);
+    dac.settle();
+    assert!(silent(&first));
+    assert!(silent(&dac.written[before..]), "not even a fade");
+    assert_eq!(dac.requests, [48_000, 0]);
+    let written = dac.written.len();
+    let mut last = Vec::new();
+    for _ in 0..20 {
+        last = std::vec![LOUD; 48];
+        out.route_chosen(&mut last, MainOutput::ExternalDac, false, 48_000, &mut dac);
+        dac.settle();
+    }
+    assert!(last.iter().all(|frame| *frame == LOUD));
+    assert_eq!(dac.written.len(), written);
+    assert_eq!(state(), MainState::Controller);
+    // The FLX4 is back: MAIN goes to the DAC again, as chosen.
+    for _ in 0..40 {
+        let mut main = std::vec![LOUD; 48];
+        out.route_chosen(&mut main, MainOutput::ExternalDac, true, 48_000, &mut dac);
+        dac.settle();
+    }
+    assert_eq!(state(), MainState::ExternalDac);
+}

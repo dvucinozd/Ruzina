@@ -19,7 +19,9 @@ documents link here.
 
 - **On the board:** s322 (version `s322`), in slot ota_1: built from `4f60aad9` (#295), with
   **Last restart** on the deck's SETTINGS page. Sent from the Web Remote on 2026-12-27; it
-  started with the FLX4 and a stick ready and MAIN on the PCM5102A.
+  started with the FLX4 and a stick ready and MAIN on the PCM5102A. The owner then read the
+  row on the screen, switched the deck off and on (still s322), moved the new power cable
+  while a deck played, with no reset, and used the second stick: "sve je uredno".
 
   Its first text was `RESTART into new firmware after 988 s, no. 1, rst 0c 0c, c0 4ff019d8
   IDLE0 98886, c1 4fc058e0 IDLE1 98885`: the reason, the time, the tasks and the ticks are
@@ -606,10 +608,8 @@ them. The owner's listening checks are separate, shorter runs. The
   warm restart.
 - **Boot:** on the hub, the FLX4 drops and enumerates again once at every boot
   (`Enqueue URB error: ESP_ERR_INVALID_STATE`); it then works. Not known on the FS port.
-- **Left to the owner, from the outside reviews:** 05 (the web title and position during a
-  load), 07 (a design choice) and 08 (the external DAC with the Inpulse or the S2) of the
-  [review of `8807b2cf`](HANDOFF.md), and V-06 of 2026-12-14, which needs a Hercules or an
-  S2 on the board.
+- **Left from the outside reviews:** V-06 of 2026-12-14, which needs a Hercules or an S2 on
+  the board.
 - **SD (SD build only):** an SD clock failure at the first boot after a flash.
   - Since s132 the card is tried three times ([retry](reviews/2026-11-18-sd-retry.md)).
     This has not yet been seen working on a failing boot.

@@ -286,7 +286,8 @@ product deck engine, `ruzina-deck`'s `DeckProductState`, is in charge of transpo
   to 3/4. With MAIN OUT on EXT DAC (the Settings page or the Web Remote's SETUP), MAIN
   goes to a PCM5102A on JP1 instead (`main_dac.c`,
   [wiring](../../docs/boards/JC1060_PCM5102A_WIRING.md)); the headphones stay on the
-  controller. Master Volume and Headphone Level start at a quarter until each knob moves.
+  controller. With the S2 MK3 or the Inpulse 500, MAIN stays on the controller whatever
+  was chosen. Master Volume and Headphone Level start at a quarter until each knob moves.
   A level the controller's profile has no knob for stays full, since the controller's
   own audio hardware sets it (the S2 MK3's MAIN and headphones). The headphones keep a
   −12 dB ceiling. HEADPHONES SPLIT on the Settings page (or

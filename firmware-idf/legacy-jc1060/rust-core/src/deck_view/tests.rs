@@ -718,6 +718,7 @@ fn a_playing_deck_is_drawn_where_it_will_be_when_the_frame_shows() {
         flags: LOADED | PLAYING,
         pitch_centipercent: 0,
         bpm_x100: 12_800,
+        serial: 1,
     };
     assert_eq!(ahead(playing, 25_000).position_ms, 10_025);
     // At +8 % pitch the deck moves 8 % faster.
@@ -754,6 +755,7 @@ fn a_playing_deck_is_drawn_from_a_steady_clock_that_follows_the_engine() {
         flags: LOADED | PLAYING,
         pitch_centipercent: 0,
         bpm_x100: 12_800,
+        serial: 1,
     };
     // A first frame is drawn where it is read.
     let (drawn, state, _) = steady(None, at(10_000), 1_000_000);

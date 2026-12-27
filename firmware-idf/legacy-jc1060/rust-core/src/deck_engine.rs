@@ -1933,6 +1933,7 @@ impl Engine {
                 | flag(self.censor_ms[i].is_some(), CENSOR),
             pitch_centipercent: i32::from(state.pitch_centipercent),
             bpm_x100: state.base_bpm_x100,
+            serial: self.serial[i],
         });
     }
 

@@ -41,6 +41,11 @@ impl StatusSequencer {
         Self { boot, sequence: 0 }
     }
 
+    /// This boot, which every stamp carries.
+    pub const fn boot(&self) -> u32 {
+        self.boot
+    }
+
     pub fn stamp(
         &mut self,
         catalog: Option<CatalogPublicationId>,

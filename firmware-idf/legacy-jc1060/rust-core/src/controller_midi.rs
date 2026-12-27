@@ -839,6 +839,13 @@ pub extern "C" fn ruzina_legacy_midi_bind(vid: u16, pid: u16) -> i32 {
             mix.set_native_headphones(state.profile.is_some_and(|p| p.native_headphones()));
             mix.set_level_knobs(state.profile.map_or([true; 2], |p| level_knobs(&p)));
         });
+        // Before the controller's audio starts: whether MAIN may play on the external DAC.
+        #[cfg(all(feature = "deck-engine", any(test, feature = "slint-ui")))]
+        crate::main_out::set_dac_suits(
+            state
+                .profile
+                .is_none_or(|p| !p.native_headphones() && level_knobs(&p)[0]),
+        );
         drain(state);
         i32::from(state.profile.is_some())
     })
@@ -897,6 +904,8 @@ pub extern "C" fn ruzina_legacy_midi_unbind() {
             mix.set_native_headphones(false);
             mix.set_level_knobs([true; 2]);
         });
+        #[cfg(all(feature = "deck-engine", any(test, feature = "slint-ui")))]
+        crate::main_out::set_dac_suits(true);
     });
 }
 
