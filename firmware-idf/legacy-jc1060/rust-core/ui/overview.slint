@@ -642,7 +642,7 @@ component SettingsPage inherits Rectangle {
         Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "CONTROLLER"; selected: !root.main-dac; clicked => { root.change(8, 0); } }
         Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: root.main-dac-failed ? "DAC FAILED" : "EXT DAC"; selected: root.main-dac; clicked => { root.change(8, 1); } }
     }
-    // Under the ten lines of the right column.
+    // Under the lines of the right column.
     SettingRow {
         x: 480px;
         y: 382px;
@@ -668,7 +668,7 @@ component SettingsPage inherits Rectangle {
         Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "DEFAULT"; clicked => { root.change(6, 0); } }
     }
     // The figures, 27 pixels a line: the left column's four end above SETTINGS (y 150),
-    // the right column's eleven (a Web Remote build) above SCREENSAVER (y 382).
+    // the right column's twelve (a Web Remote build) above SCREENSAVER (y 382).
     for line[i] in root.left: Rectangle {
         x: 12px;
         y: 40px + i * 27px;

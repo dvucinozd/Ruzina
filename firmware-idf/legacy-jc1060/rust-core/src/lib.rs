@@ -105,6 +105,9 @@ mod deck_network;
 #[cfg(feature = "web-remote")]
 mod deck_ota;
 
+#[cfg(any(all(feature = "idf-slint-ui", not(test)), feature = "web-remote"))]
+mod reset_text;
+
 // This probe reuses the existing HAL-independent product crate. The native
 // firmware entry point, esp-hal and esp-rtos are deliberately not linked.
 #[unsafe(no_mangle)]

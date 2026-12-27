@@ -169,6 +169,7 @@ fn demo(ui: &Overview) {
         line("Built", "Dec 14 2026 00:56:01"),
         line("ELF", "368e8cf7"),
         line("Soak DJ", "off"),
+        line("Last restart", "WATCHDOG after 796 s, no. 1"),
         line("Wi-Fi", "Ruzina-AB2D"),
         line("Password", "12345678"),
     ]));

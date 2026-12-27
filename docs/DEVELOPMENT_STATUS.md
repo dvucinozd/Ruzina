@@ -7,7 +7,7 @@ documents link here.
 
 | Release | Built from | Same firmware source as | On a board |
 |---|---|---|---|
-| [0.1.0-beta.1](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.1), 2026-12-23 | main `acf94b84`, the flags of s319 | s319 | On the owner's board since 2026-12-27 |
+| [0.1.0-beta.1](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.1), 2026-12-23 | main `acf94b84`, the flags of s319 | s319 | Ran on the owner's board on 2026-12-27 |
 
 - **Files:** a signed `.ddjota` for the Web Remote, a zip for a first installation with
   esptool (not tried yet), and checksums.
@@ -17,11 +17,21 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** the public `0.1.0-beta.1`, in slot ota_1, sent from the Web Remote on
-  2026-12-27. It started with the FLX4 and a stick ready and MAIN on the PCM5102A, and both
-  decks were seen playing on it. A power cycle is not reported yet.
+- **On the board:** s322 (version `s322`), in slot ota_1: built from `4f60aad9` (#295), with
+  **Last restart** on the deck's SETTINGS page. Sent from the Web Remote on 2026-12-27; it
+  started with the FLX4 and a stick ready and MAIN on the PCM5102A.
+
+  Its first text was `RESTART into new firmware after 988 s, no. 1, rst 0c 0c, c0 4ff019d8
+  IDLE0 98886, c1 4fc058e0 IDLE1 98885`: the reason, the time, the tasks and the ticks are
+  right. The two addresses are not where the cores stopped. The bootloader starts the chip's
+  recording again, so the app only reads its own address; they are taken out after s322.
 - **Before it:**
-  - s320 (app `71526afb…`, version `s320`), in slot ota_0: s319 with **LAST RESTART** in
+  - s321 (version `s321`), in slot ota_0: s320 with the reset codes and each core's address,
+    last task and ticks, built from `34a852f4` (#294). 988 s with no reset, the decks not
+    seen playing.
+  - The public `0.1.0-beta.1`, no longer in a slot: sent on 2026-12-27, it ran 407 s with no
+    reset, and both decks were seen playing on it.
+  - s320 (app `71526afb…`, version `s320`), no longer in a slot: s319 with **LAST RESTART** in
     the Web Remote's SETUP, built from `f83e925a`. The deck had restarted by itself several
     times on 2026-12-23. s320 read `WATCHDOG after 796 s` once and `POWER ON` once, both
     while the decks played, and then the owner moved the CN2 power cable: it reset at once,

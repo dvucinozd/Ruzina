@@ -6,8 +6,9 @@
  * long the deck had run, which of its own restarts it was, and where a crash happened.
  *
  * A core stuck so hard that not even the watchdog's interrupt runs leaves no crash. For that
- * the chip itself keeps the address each core was at when the reset came, and each core's tick
- * notes its count and its task: the core with fewer ticks stopped first. */
+ * each core's tick notes its count and the task it interrupted: the core with fewer ticks
+ * stopped first. The chip records the cores' addresses too, but the bootloader starts that
+ * recording again before the app can read them. */
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -24,8 +25,6 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "soc/assist_debug_reg.h"
-#include "soc/soc.h"
 #include "riscv/rvruntime-frames.h"
 
 #include "reset_note.h"
@@ -98,22 +97,6 @@ static void printable(char *s, size_t bytes)
         if (*s < 0x20 || *s > 0x7e) *s = '?';
 }
 
-/* The addresses the cores were at when the reset came. IDF resets core 1 again as it starts
- * it, which may record a new address, so they are read just before: esp_cpu_unstall(1) is the
- * first thing it does there. */
-static uint32_t stopped_pc[2];
-static bool stopped_read;
-void __real_esp_cpu_unstall(int core_id);
-void IRAM_ATTR __wrap_esp_cpu_unstall(int core_id)
-{
-    if (!stopped_read) {
-        stopped_pc[0] = REG_READ(ASSIST_DEBUG_CORE_0_RCD_PDEBUGPC_REG);
-        stopped_pc[1] = REG_READ(ASSIST_DEBUG_CORE_1_RCD_PDEBUGPC_REG);
-        stopped_read = true;
-    }
-    __real_esp_cpu_unstall(core_id);
-}
-
 /* First thing at start: turns the note of the run before into the text, and starts a new one. */
 void ruzina_reset_note_start(void)
 {
@@ -130,7 +113,7 @@ void ruzina_reset_note_start(void)
         for (int core = 0; core < 2; core++) {
             char *task = (char *)note.task[core];
             printable(task, sizeof(note.task[core]));
-            n += snprintf(text + n, sizeof(text) - n, ", c%d %08" PRIx32 " %s %" PRIu32, core, stopped_pc[core], task,
+            n += snprintf(text + n, sizeof(text) - n, ", c%d %s %" PRIu32, core, task,
                           note.ticks[core]);
         }
         if (note.crashed == 1)
@@ -142,9 +125,6 @@ void ruzina_reset_note_start(void)
     note.resets = resets;
     note.magic = NOTE_MAGIC;
     printf("reset_note=%s\n", text);
-    /* The ROM turns the recording on; make sure of it. */
-    REG_SET_BIT(ASSIST_DEBUG_CORE_0_RCD_EN_REG, ASSIST_DEBUG_CORE_0_RCD_RECORDEN | ASSIST_DEBUG_CORE_0_RCD_PDEBUGEN);
-    REG_SET_BIT(ASSIST_DEBUG_CORE_1_RCD_EN_REG, ASSIST_DEBUG_CORE_1_RCD_RECORDEN | ASSIST_DEBUG_CORE_1_RCD_PDEBUGEN);
     for (int core = 0; core < 2; core++)
         if (esp_register_freertos_tick_hook_for_cpu(note_tick, core) != ESP_OK) printf("reset_note tick=NOT_REGISTERED\n");
 }
