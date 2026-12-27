@@ -17,18 +17,24 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s322 (version `s322`), in slot ota_1: built from `4f60aad9` (#295), with
-  **Last restart** on the deck's SETTINGS page. Sent from the Web Remote on 2026-12-27; it
-  started with the FLX4 and a stick ready and MAIN on the PCM5102A. The owner then read the
-  row on the screen, switched the deck off and on (still s322), moved the new power cable
-  while a deck played, with no reset, and used the second stick: "sve je uredno".
+- **On the board:** s324 (version `s324`), in slot ota_0: built with `--fs-host` from
+  `ce3c9f42` (#296). MAIN stays on a controller the external DAC does not suit, and the Web
+  Remote's titles and commands match what the engine holds. Sent from the Web Remote on
+  2026-12-27; it started with the FLX4 and both sticks ready and MAIN on the PCM5102A.
 
-  Its first text was `RESTART into new firmware after 988 s, no. 1, rst 0c 0c, c0 4ff019d8
-  IDLE0 98886, c1 4fc058e0 IDLE1 98885`: the reason, the time, the tasks and the ticks are
-  right. The two addresses are not where the cores stopped. The bootloader starts the chip's
-  recording again, so the app only reads its own address; they are taken out after s322.
+  A seek with the number of the start before was refused ("Deck restarted: try again"), both
+  decks were seen playing, and the owner: "sve radi na ploči". **UNAVAILABLE** has not been
+  seen on the board: it needs the S2 MK3 or the Inpulse 500.
 - **Before it:**
-  - s321 (version `s321`), in slot ota_0: s320 with the reset codes and each core's address,
+  - s322 (version `s322`), in slot ota_1: built from `4f60aad9` (#295), with
+    **Last restart** on the deck's SETTINGS page. The owner read the row on the screen,
+    switched the deck off and on (still s322), moved the new power cable while a deck played,
+    with no reset, and used the second stick: "sve je uredno".
+
+    The reason, the time, the tasks and the ticks in its text are right. The two addresses
+    are not where the cores stopped: the bootloader starts the chip's recording again, so the
+    app only reads its own address. They are gone since s323, which was never sent.
+  - s321 (version `s321`), no longer in a slot: s320 with the reset codes and each core's address,
     last task and ticks, built from `34a852f4` (#294). 988 s with no reset, the decks not
     seen playing.
   - The public `0.1.0-beta.1`, no longer in a slot: sent on 2026-12-27, it ran 407 s with no
