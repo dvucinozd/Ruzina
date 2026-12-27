@@ -466,7 +466,7 @@ impl WebBackend for Backend<'_> {
                 sticks,
                 uptime_s: uptime_s as u32,
                 slot: crate::deck_ota::running_slot(),
-                reset: crate::deck_ota::reset_text(),
+                reset: crate::reset_text::full(),
                 clock_unix: rtc_clock(),
             },
             profiles: &self.profiles,

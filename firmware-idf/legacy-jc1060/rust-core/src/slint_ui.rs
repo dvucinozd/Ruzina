@@ -531,6 +531,10 @@ fn show_settings(models: &SettingsModels, uptime_ms: u64) {
             }
             .into(),
         ),
+        line(
+            "Last restart",
+            crate::reset_text::short(crate::reset_text::full()).into(),
+        ),
     ];
     #[cfg(feature = "idf-web-remote")]
     let right = {

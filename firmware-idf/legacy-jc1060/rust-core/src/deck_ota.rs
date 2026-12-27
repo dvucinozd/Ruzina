@@ -122,7 +122,6 @@ mod slot {
         pub(super) fn ruzina_ota_descriptor(project: *mut u8, version: *mut u8) -> i32;
         pub(super) fn ruzina_ota_set_boot() -> i32;
         pub(super) fn ruzina_ota_running_slot() -> *const core::ffi::c_char;
-        pub(super) fn ruzina_reset_text() -> *const core::ffi::c_char;
     }
 }
 
@@ -151,9 +150,6 @@ mod slot {
     }
     pub(super) unsafe fn ruzina_ota_running_slot() -> *const core::ffi::c_char {
         c"test".as_ptr()
-    }
-    pub(super) unsafe fn ruzina_reset_text() -> *const core::ffi::c_char {
-        c"POWER ON".as_ptr()
     }
 }
 
@@ -228,13 +224,6 @@ pub(crate) fn running_slot() -> &'static str {
     // SAFETY: IDF's partition label, static and NUL-terminated for the program's life.
     let label = unsafe { core::ffi::CStr::from_ptr(slot::ruzina_ota_running_slot()) };
     label.to_str().unwrap_or("?")
-}
-
-/// Why the deck last restarted (`main/reset_note.c`).
-pub(crate) fn reset_text() -> &'static str {
-    // SAFETY: a static, NUL-terminated ASCII buffer, written once before the Web Remote starts.
-    let text = unsafe { core::ffi::CStr::from_ptr(slot::ruzina_reset_text()) };
-    text.to_str().unwrap_or("?")
 }
 
 #[cfg(test)]
