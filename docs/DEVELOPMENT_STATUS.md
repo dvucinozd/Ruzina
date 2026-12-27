@@ -1,32 +1,36 @@
 # Current development status
 
-Updated 2026-12-23. This page is the one place that names the board's images; the other
+Updated 2026-12-27. This page is the one place that names the board's images; the other
 documents link here.
 
 ## Releases
 
 | Release | Built from | Same firmware source as | On a board |
 |---|---|---|---|
+| [0.1.0-beta.2](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.2), 2026-12-27 | main `88b126b1`, the flags of s324 | s324 | Played on the owner's board on 2026-12-27 |
 | [0.1.0-beta.1](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.1), 2026-12-23 | main `acf94b84`, the flags of s319 | s319 | Ran on the owner's board on 2026-12-27 |
 
 - **Files:** a signed `.ddjota` for the Web Remote, a zip for a first installation with
   esptool (not tried yet), and checksums.
-- **Version:** the deck compares build numbers (`s319`), and `0.1.0-beta.1` has none. So
-  the page asks before it installs the beta, and again before anything after it.
+- **Version:** the deck compares build numbers (`s324`), and a beta has none. So the
+  page asks before it installs a beta, and again before anything after it.
 - **How one is made:** [publishing a release](../firmware-idf/legacy-jc1060/README.md#publishing-a-release).
 
 ## The board's images
 
-- **On the board:** s324 (version `s324`), in slot ota_0: built with `--fs-host` from
-  `ce3c9f42` (#296). MAIN stays on a controller the external DAC does not suit, and the Web
-  Remote's titles and commands match what the engine holds. Sent from the Web Remote on
-  2026-12-27; it started with the FLX4 and both sticks ready and MAIN on the PCM5102A.
-
-  A seek with the number of the start before was refused ("Deck restarted: try again"), both
-  decks were seen playing, and the owner: "sve radi na ploči". **UNAVAILABLE** has not been
-  seen on the board: it needs the S2 MK3 or the Inpulse 500.
+- **On the board:** the public `0.1.0-beta.2`, in slot ota_1: main `88b126b1` with the flags
+  of s324. Sent from the Web Remote on 2026-12-27; it started with the FLX4 and both sticks
+  ready and MAIN on the PCM5102A. The owner switched the deck off and on (still the beta)
+  and played both decks: "radi".
 - **Before it:**
-  - s322 (version `s322`), in slot ota_1: built from `4f60aad9` (#295), with
+  - s324 (version `s324`), in slot ota_0: built with `--fs-host` from `ce3c9f42` (#296). MAIN
+    stays on a controller the external DAC does not suit, and the Web Remote's titles and
+    commands match what the engine holds.
+
+    A seek with the number of the start before was refused ("Deck restarted: try again"),
+    both decks were seen playing, and the owner: "sve radi na ploči". **UNAVAILABLE** has not
+    been seen on the board: it needs the S2 MK3 or the Inpulse 500.
+  - s322 (version `s322`), no longer in a slot: built from `4f60aad9` (#295), with
     **Last restart** on the deck's SETTINGS page. The owner read the row on the screen,
     switched the deck off and on (still s322), moved the new power cable while a deck played,
     with no reset, and used the second stick: "sve je uredno".

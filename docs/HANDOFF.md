@@ -671,6 +671,10 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   SETTINGS page has its first part (#295). A bad cable read as `POWER ON` and as `WATCHDOG`,
   so neither alone means a firmware fault
   ([status](DEVELOPMENT_STATUS.md#the-boards-images)).
+- **Second beta (2026-12-27):** [0.1.0-beta.2](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.2)
+  is main `88b126b1` with s324's flags: Last restart, the external DAC's guard and the Web
+  Remote fixes since the first one. Unlike the first, this build itself was played on the
+  board before it was published ([releases](DEVELOPMENT_STATUS.md#releases)).
 - **Licence and first beta (2026-12-23):** the owner put Ruzina under the GPL-3.0 (#292):
   Slint's royalty-free licence excludes embedded systems, so a published image needs it.
   [THIRD_PARTY.md](../THIRD_PARTY.md) lists the other parts' licences. Release

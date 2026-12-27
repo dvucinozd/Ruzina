@@ -315,7 +315,7 @@
           </table>
         </div>
         <p>Changes take effect during use. The device saves them to flash after both decks are paused and the settings have been idle for a few seconds. Pause both decks and give the device time to save before powering it off.</p>
-        <p>For troubleshooting, see <b>Controller</b>, <b>Firmware</b>, <b>Built</b>, and <b>ELF</b>. SETTINGS also shows audio buffer and underrun counters. In firmware newer than 0.1.0-beta.1, <b>Last restart</b> says why the device last started: <b>POWER ON</b> is normal after switching it on, <b>RESTART into new firmware</b> after an update. If the device restarts by itself, check its power cable and connector first; the Web Remote’s SETUP page shows the full text to include in a report.</p>
+        <p>For troubleshooting, see <b>Controller</b>, <b>Firmware</b>, <b>Built</b>, and <b>ELF</b>. SETTINGS also shows audio buffer and underrun counters. From release 0.1.0-beta.2, <b>Last restart</b> says why the device last started: <b>POWER ON</b> is normal after switching it on, <b>RESTART into new firmware</b> after an update. If the device restarts by itself, check its power cable and connector first; the Web Remote’s SETUP page shows the full text to include in a report.</p>
         <figure class="manual-shot device-shot">
           <a href="docs/manual/screen-settings.webp">
             <img src="docs/manual/screen-settings.webp" width="1024" height="600" loading="lazy" decoding="async" alt="The SETTINGS page: both drives, each deck’s buffer and underruns, LOAD LOCK, jog mode for each deck, brightness, MAIN TRIM, headphones STEREO or SPLIT, MAIN OUT, screensaver, the controller, firmware and build, the last restart, the Wi-Fi network and its password.">
@@ -390,7 +390,7 @@
           <li>In SETTINGS or SETUP, check the <b>Firmware</b> version and the slot it runs from.</li>
         </ol>
         <p>If the page reports that both decks must stop first, stop them and try again. A file that is not signed for this board is refused, and Ruzina keeps its current firmware.</p>
-        <p>A file is installed straight away only when it is a newer build than the one running (for example s292 after s291). For the same build, an older one, or a file without a build number, the page first asks whether to install it anyway. Beta releases such as <code>0.1.0-beta.1</code> have no build number, so the page always asks, both when you install one and when you move on from it. Answer yes to install a release from the releases page or to go back to a build you know works.</p>
+        <p>A file is installed straight away only when it is a newer build than the one running (for example s292 after s291). For the same build, an older one, or a file without a build number, the page first asks whether to install it anyway. Beta releases such as <code>0.1.0-beta.2</code> have no build number, so the page always asks, both when you install one and when you move on from it. Answer yes to install a release from the releases page or to go back to a build you know works.</p>
         <figure class="manual-shot device-shot">
           <a href="docs/manual/screen-updating.webp">
             <img src="docs/manual/screen-updating.webp" width="1024" height="600" loading="lazy" decoding="async" alt="The update screen: the RUZINA wordmark with UPDATING FIRMWARE in red and the note to keep the deck switched on.">
@@ -466,7 +466,7 @@
       </section>
 
       <footer class="manual-footer">
-        <p>This manual was checked against the public source at commit <a href="https://github.com/dvucinozd/Ruzina/commit/a529ae56205f01a243e4e1e9c7f0ad460cf744f8"><code>a529ae5</code></a>. The connections, power, and compatibility were updated on December 23, 2026, for firmware s319 and release 0.1.0-beta.1.</p>
+        <p>This manual was checked against the public source at commit <a href="https://github.com/dvucinozd/Ruzina/commit/a529ae56205f01a243e4e1e9c7f0ad460cf744f8"><code>a529ae5</code></a>. The connections, power, and compatibility were updated on December 23, 2026, for firmware s319 and release 0.1.0-beta.1; MAIN OUT and Last restart on December 27, 2026, for release 0.1.0-beta.2.</p>
         <p>Ruzina is free software under the <a href="https://github.com/dvucinozd/Ruzina/blob/main/LICENSE">GNU GPL, version 3</a>, and comes with no warranty. <a href="https://github.com/dvucinozd/Ruzina/blob/main/THIRD_PARTY.md">Third-party code and fonts</a></p>
         <p>Maintainer references. <a href="https://github.com/dvucinozd/Ruzina/blob/a529ae56205f01a243e4e1e9c7f0ad460cf744f8/firmware-idf/legacy-jc1060/rust-core/ui/overview.slint">Device screen</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/a529ae56205f01a243e4e1e9c7f0ad460cf744f8/firmware-rust/crates/ruzina-web/web/index.html">Web Remote</a> · <a href="https://github.com/dvucinozd/Ruzina/blob/7a5ea749fcc7a72b5804d7b2f018e6b047f0f9c5/firmware-rust/crates/ruzina-controller-profile/fixtures/pioneer_ddj_flx4.json">FLX4 profile</a> · <a href="https://www.pioneerdj.com/-/media/pioneerdj/software-info/controller/ddj-flx4/ddj-flx4_midi_message_list_e1.pdf">FLX4 MIDI reference</a></p>
         <a href="#vrh">Back to top ↑</a>
