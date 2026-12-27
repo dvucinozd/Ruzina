@@ -707,7 +707,9 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   title only once the engine plays it, and a page left open over a restart can no longer
   seek, load or play a Hot Cue by the old numbers (`boot` in the request). 08: the external
   DAC is unavailable with the S2 MK3 and the Inpulse 500, and MAIN stays on them. 07, both
-  outputs sounding for a moment on the way back from the DAC, is accepted as it is.
+  outputs sounding for a moment on the way back from the DAC, is accepted as it is. Both
+  fixes are #296, on the board as s324: "sve radi na ploči". The S2 and the Inpulse were not
+  there to try.
 - **S2 MK3 headphones and smooth lanes (2026-12-19/20):** the owner played the S2 MK3 on
   s312, and its headphones were very quiet at the top of its knob. The deck's −12 dB
   headphone ceiling now holds only while the deck sets the level (#285); the FLX4 is
