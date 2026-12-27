@@ -41,6 +41,7 @@
  * slot. */
 #include <string.h>
 #include "esp_system.h"
+#include "reset_note.h"
 #include "freertos/semphr.h"
 
 #define MSC_CLASS 0x08
@@ -238,7 +239,7 @@ static bool msc_bind(usb_device_handle_t dev, const usb_config_desc_t *config)
         printf("usb_msc reinserted slot=%d restart=YES\n", (int)(s - msc));
         fflush(stdout);
         vTaskDelay(pdMS_TO_TICKS(100));
-        esp_restart();
+        ruzina_restart(RUZINA_RESTART_STICK);
     }
     if (!s->transfer && usb_host_transfer_alloc(MSC_MAX_DATA_BYTES, 0, &s->transfer) != ESP_OK) return false;
     if (!s->control_transfer &&

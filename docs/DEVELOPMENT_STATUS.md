@@ -7,7 +7,7 @@ documents link here.
 
 | Release | Built from | Same firmware source as | On a board |
 |---|---|---|---|
-| [0.1.0-beta.1](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.1), 2026-12-23 | main `acf94b84`, the flags of s319 | s319 | This build has not run on one; s319 has |
+| [0.1.0-beta.1](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.1), 2026-12-23 | main `acf94b84`, the flags of s319 | s319 | On the owner's board since 2026-12-27 |
 
 - **Files:** a signed `.ddjota` for the Web Remote, a zip for a first installation with
   esptool (not tried yet), and checksums.
@@ -17,19 +17,29 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s319 (app `6f93e56f…`, version `s319`), in slot ota_1: built with
-  `--fs-host` from `f3aa5501` (#284). It is the final USB layout: the power on CN2, the
-  FLX4 alone on the FS port, the hub with both sticks on HS. Sent from the Web Remote on
-  2026-12-23 and kept: after a power cycle the deck still ran it.
-
-  The owner: "sve radi na portu 7". Watched over Wi-Fi for 15 minutes at 100 % brightness:
-  both decks played, each from its own stick, MAIN on the PCM5102A, with no reset and no
-  Wi-Fi drop. The FLX4 and then each stick came out while a deck played, and MAIN OUT went
-  to the controller and back; the FLX4 and USB 2 were seen to come back. The owner heard no
-  click on the external DAC. There is no serial log (COM3 is gone, and CN2 carries the
-  power), so its fills and underruns are not measured.
+- **On the board:** the public `0.1.0-beta.1`, in slot ota_1, sent from the Web Remote on
+  2026-12-27. It started with the FLX4 and a stick ready and MAIN on the PCM5102A, and both
+  decks were seen playing on it. A power cycle is not reported yet.
 - **Before it:**
-  - s318 (app `b988ca57…`, version `s318`), in slot ota_0: built with `--fs-host` from
+  - s320 (app `71526afb…`, version `s320`), in slot ota_0: s319 with **LAST RESTART** in
+    the Web Remote's SETUP, built from `f83e925a`. The deck had restarted by itself several
+    times on 2026-12-23. s320 read `WATCHDOG after 796 s` once and `POWER ON` once, both
+    while the decks played, and then the owner moved the CN2 power cable: it reset at once,
+    and the next reading was `WATCHDOG after 2 s`. So a bad 5 V contact can also freeze a
+    core. On 2026-12-27, with a new cable and a power switch in its 5 V wire, s320 ran for
+    952 s with no reset, 12 minutes of it at 100 % brightness.
+  - s319 (app `6f93e56f…`, version `s319`), no longer in a slot: built with
+    `--fs-host` from `f3aa5501` (#284). It is the final USB layout: the power on CN2, the
+    FLX4 alone on the FS port, the hub with both sticks on HS. Sent from the Web Remote on
+    2026-12-23 and kept: after a power cycle the deck still ran it.
+
+    The owner: "sve radi na portu 7". Watched over Wi-Fi for 15 minutes at 100 % brightness:
+    both decks played, each from its own stick, MAIN on the PCM5102A, with no reset and no
+    Wi-Fi drop. The FLX4 and then each stick came out while a deck played, and MAIN OUT went
+    to the controller and back; the FLX4 and USB 2 were seen to come back. The owner heard no
+    click on the external DAC. There is no serial log (COM3 is gone, and CN2 carries the
+    power), so its fills and underruns are not measured.
+  - s318 (app `b988ca57…`, version `s318`), no longer in a slot: built with `--fs-host` from
     `31b8206a` (#284). The FLX4 is recognised on the FS port and its MIDI works, but no
     track can be loaded there: the FS FIFO split was too big, so its audio never started
     ([final layout](#still-to-come), step 2). Of use only with the FLX4 back on the hub.

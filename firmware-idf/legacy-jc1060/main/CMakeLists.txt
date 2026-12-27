@@ -2,7 +2,7 @@
 # disabled: CONFIG-dependent REQUIRES would hide its configuration symbols.
 set(probe_requires esp_system esp_hw_support esp_timer esp_psram heap esp_mm esp_lcd esp_driver_gpio esp_driver_ledc esp_driver_i2c sdmmc esp_driver_sdmmc mbedtls usb
     spi_flash esp_partition esp_driver_ppa esp_driver_dma esp_driver_i2s esp_hal_usb)
-set(probe_sources probe.c)
+set(probe_sources probe.c reset_note.c)
 # An environment variable, not a CONFIG: the components must be in the graph for their
 # Kconfig, and the requirement scan sees the environment but no -D variables.
 if("$ENV{RUZINA_WIFI}" STREQUAL "1")
@@ -22,6 +22,10 @@ if(CONFIG_RUZINA_SLINT_UI)
 endif()
 set(probe_includes ".")
 idf_component_register(SRCS ${probe_sources} INCLUDE_DIRS ${probe_includes} REQUIRES ${probe_requires})
+
+# reset_note.c keeps where a crash was, then runs IDF's own panic handler; and reads where
+# the cores had stopped before core 1 starts.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler" "-Wl,--wrap=esp_cpu_unstall")
 
 if(CONFIG_RUZINA_UAC_PROFILE)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=_global_interrupt_handler")
