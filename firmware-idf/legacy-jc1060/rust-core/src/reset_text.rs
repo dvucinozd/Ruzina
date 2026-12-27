@@ -16,7 +16,7 @@ mod note {
     }
 }
 
-/// The whole text: the reason, how long the deck had run, and where its cores were.
+/// The whole text: the reason, how long the deck had run, and what its cores ran last.
 pub(crate) fn full() -> &'static str {
     // SAFETY: a static, NUL-terminated ASCII buffer, written once before the screen and the
     // Web Remote start.
@@ -38,9 +38,7 @@ mod tests {
     #[test]
     fn the_settings_page_leaves_out_the_cores() {
         assert_eq!(
-            short(
-                "WATCHDOG after 796 s, no. 1, rst 07 07, c0 4ff0171a IDLE0 79600, c1 40012345 fill 79598"
-            ),
+            short("WATCHDOG after 796 s, no. 1, rst 07 07, c0 IDLE0 79600, c1 fill 79598"),
             "WATCHDOG after 796 s, no. 1"
         );
         assert_eq!(short(full()), "POWER ON");

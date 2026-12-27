@@ -667,8 +667,9 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
 - **Restarts by itself (2026-12-23):** on CN2's power the deck restarted several times. The
   cause was the CN2 power cable: moving it reset the deck. It has no serial log, so the Web
   Remote's SETUP now has a **LAST RESTART** row (`main/reset_note.c`): the reason, how long
-  the deck had run, and where a crash or a frozen core was. A bad cable read as `POWER ON`
-  and as `WATCHDOG`, so neither alone means a firmware fault
+  the deck had run, which task each core ran last, and where a crash was. The deck's own
+  SETTINGS page has its first part (#295). A bad cable read as `POWER ON` and as `WATCHDOG`,
+  so neither alone means a firmware fault
   ([status](DEVELOPMENT_STATUS.md#the-boards-images)).
 - **Licence and first beta (2026-12-23):** the owner put Ruzina under the GPL-3.0 (#292):
   Slint's royalty-free licence excludes embedded systems, so a published image needs it.
