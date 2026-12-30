@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>if(location.protocol==="http:"&&/(^|\.)ruzina\.top$/.test(location.hostname))location.replace("https://ruzina.top"+location.pathname+location.hash)</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Ruzina from your browser</title>
+<meta name="description" content="Install Ruzina on a Guition JC1060P470C_I_W_Y board from Chrome or Edge, over USB. The page checks the chip, saves a backup and verifies every file.">
+<link rel="canonical" href="https://ruzina.top/install.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ruzina">
+<meta property="og:url" content="https://ruzina.top/install.html">
+<meta property="og:title" content="Install Ruzina from your browser">
+<meta property="og:description" content="Install Ruzina on a Guition JC1060P470C_I_W_Y board from Chrome or Edge, over USB. The page checks the chip, saves a backup and verifies every file.">
+<meta property="og:image" content="https://ruzina.top/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ff6a00">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Krona+One&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#installer">Skip to the installer</a>
+<header class="band ihead">
+  <nav aria-label="Main"><a href="./">Ruzina</a><a class="gap" href="https://docs.ruzina.top/">Manual</a><a href="https://github.com/dvucinozd/Ruzina">GitHub</a></nav>
+  <h1>Install Ruzina from your browser</h1>
+  <p class="lead">For the Guition JC1060P470C_I_W_Y with ESP32-P4 revision 1.3. You need a computer with Chrome or Edge, and a USB-C data cable.</p>
+  <p class="lead">Release: <b id="version">loading…</b></p>
+</header>
+<main>
+<section class="band screens">
+  <p class="warn"><b>New, and not yet tried on a factory board.</b> The same firmware plays on the project’s own deck, but that one was set up another way. Save the backup, and expect that you may need it.</p>
+  <h2 class="gapup">Before you plug it in</h2>
+  <ol class="prep">
+    <li><b>Take everything off the board.</b> No 5 V supply on CN2, no controller and no USB hub. The computer powers the board, and two supplies at once would be shorted together.</li>
+    <li><b>Use the FS port.</b> Connect the computer to the USB-C port marked Full Speed.</li>
+    <li><b>If the board is not found, use BOOT.</b> Unplug the cable, hold the BOOT button, plug the cable in, then let go. A board that already runs Ruzina always needs this.</li>
+  </ol>
+</section>
+<section class="band play-band" id="installer">
+  <p class="nope" id="nope" hidden>This browser cannot reach USB devices. Open this page in Chrome or Edge on a computer. Safari, Firefox and phones will not work.</p>
+  <ol class="steps">
+    <li><h2>Connect</h2><p>Choose “USB JTAG/serial debug unit” in the browser’s list. The page checks the chip and changes nothing yet.</p>
+      <button class="act" id="connect" type="button" disabled>Connect the board</button><p class="msg" id="m1" role="status"></p></li>
+    <li><h2>Save a backup</h2><p>This copies all 16 MB of the board’s flash to a file. Keep this tab in view while it runs: browsers slow hidden tabs down. The backup is the only way back to the factory firmware.</p>
+      <button class="act" id="backup" type="button" disabled>Save a backup</button><progress id="p2" hidden aria-label="Backup"></progress><p class="msg" id="m2" role="status"></p></li>
+    <li><h2>Install</h2><p>This replaces the firmware on the board. It writes the release and checks every file on the board afterwards. Leave the cable in and this tab in view.</p>
+      <label class="ck" for="isboard"><input id="isboard" type="checkbox"> My board is a JC1060P470C_I_W_Y. The page can check the chip, but not the board around it.</label>
+      <label class="ck" for="hasbackup"><input id="hasbackup" type="checkbox"> I already have a backup, or I don’t need one.</label>
+      <button class="act" id="go" type="button" disabled>Install Ruzina</button><progress id="p3" hidden aria-label="Installation"></progress><p class="msg" id="m3" role="status"></p></li>
+  </ol>
+  <div class="next" id="next" tabindex="-1" hidden><h2>Now wire it up</h2>
+    <p><b>Unplug the USB cable first.</b> Ruzina uses that port for the controller. Then connect the DDJ-FLX4, the hub and the 5 V supply <a href="./#hookup">as shown here</a>, and switch it on. The Wi-Fi password is 12345678 until you change it in Setup.</p></div>
+  <details><summary>Technical log</summary><button class="act" id="copylog" type="button">Copy the log</button><pre id="log" tabindex="0"></pre></details>
+</section>
+<section class="band screens">
+  <div class="open">
+    <div><h3>Wi-Fi on a factory board</h3><p>The board has a second chip for Wi-Fi, with firmware of its own that this page does not update. Factory boards came with an older version, so the Web Remote may not work on them.</p></div>
+    <div><h3>Going back</h3><p>Hold BOOT as above, then write your backup with <a href="https://docs.espressif.com/projects/esptool/en/latest/esp32p4/">esptool</a>:</p><pre class="cmd">esptool --chip esp32p4 write-flash 0 backup.bin</pre></div>
+    <div><h3>Already running Ruzina?</h3><p>The <a href="https://docs.ruzina.top/#odrzavanje">Web Remote update</a> is easier and needs no cable. Use this page if the deck no longer starts.</p></div>
+  </div>
+  <p class="small">Ruzina is free software under <a href="firmware/licenses/LICENSE.txt">GPL-3.0</a>, with no warranty. <a id="source" href="https://github.com/dvucinozd/Ruzina">Source of this release</a> and <a href="firmware/licenses/THIRD_PARTY.md">third-party licences</a>. Your board is written by <a href="https://github.com/espressif/esptool-js">esptool-js</a> from Espressif (<a href="vendor/esptool-js-LICENSE.txt">Apache-2.0</a>). Nothing from the board leaves your computer.</p>
+</section>
+</main>
+<script type="module" src="install.js"></script>
+</body>
+</html>
