@@ -29,9 +29,10 @@ code { font-size: .91em; color: var(--warm); overflow-wrap: anywhere; }
 .skip:focus { top: 1rem; outline-color: var(--page); }
 
 .site-header { border-bottom: 1px solid var(--line); }
-.header-inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 1rem; }
-.brand { text-decoration: none; color: var(--ink); font-weight: 720; letter-spacing: -.02em; }
+.header-inner { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding-block: 1rem; }
+.brand { white-space: nowrap; text-decoration: none; color: var(--ink); font-weight: 720; letter-spacing: -.02em; }
 .brand span { color: var(--muted); font-weight: 450; margin-inline-start: .4rem; }
+.header-links { display: flex; gap: .35rem; }
 .repo-link { color: var(--ink); text-decoration: none; border: 1px solid var(--line); padding: .25rem .75rem; border-radius: .5rem; white-space: nowrap; }
 .repo-link:hover { border-color: var(--lime); }
 
