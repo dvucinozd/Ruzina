@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruzina: standalone two-deck DJ player, no laptop needed</title>
+<meta name="description" content="Open-source standalone DJ deck on an ESP32-P4. Mix from a rekordbox USB stick with a DDJ-FLX4, no laptop needed. Try two decks in your browser.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://ruzina.top/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ruzina">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://ruzina.top/">
+<meta property="og:title" content="Ruzina: standalone two-deck DJ player, no laptop needed">
+<meta property="og:description" content="Mix from a rekordbox USB stick with a DDJ-FLX4 and no laptop. Open source, on one ESP32-P4. Try two decks in your browser.">
+<meta property="og:image" content="https://ruzina.top/img/share.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Ruzina deck, a touchscreen with two waveforms in a black case with orange sides, in front of a large RUZINA wordmark">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ruzina: standalone two-deck DJ player, no laptop needed">
+<meta name="twitter:description" content="Mix from a rekordbox USB stick with a DDJ-FLX4 and no laptop. Open source, on one ESP32-P4. Try two decks in your browser.">
+<meta name="twitter:image" content="https://ruzina.top/img/share.jpg">
+<meta name="twitter:image:alt" content="The Ruzina deck, a touchscreen with two waveforms in a black case with orange sides, in front of a large RUZINA wordmark">
+<meta name="theme-color" content="#ff6a00">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://ruzina.top/#project",
+   "name": "Ruzina",
+   "url": "https://ruzina.top/",
+   "logo": "https://ruzina.top/icon-512.png",
+   "sameAs": [
+    "https://github.com/dvucinozd/Ruzina"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://ruzina.top/#website",
+   "url": "https://ruzina.top/",
+   "name": "Ruzina",
+   "inLanguage": "en",
+   "publisher": {
+    "@id": "https://ruzina.top/#project"
+   }
+  },
+  {
+   "@type": "WebPage",
+   "@id": "https://ruzina.top/#page",
+   "url": "https://ruzina.top/",
+   "name": "Ruzina: standalone two-deck DJ player, no laptop needed",
+   "description": "Open-source standalone DJ deck on an ESP32-P4. Mix from a rekordbox USB stick with a DDJ-FLX4, no laptop needed. Try two decks in your browser.",
+   "inLanguage": "en",
+   "isPartOf": {
+    "@id": "https://ruzina.top/#website"
+   },
+   "about": {
+    "@id": "https://ruzina.top/#firmware"
+   },
+   "primaryImageOfPage": "https://ruzina.top/img/share.jpg",
+   "dateModified": "2026-12-30"
+  },
+  {
+   "@type": "SoftwareApplication",
+   "@id": "https://ruzina.top/#firmware",
+   "name": "Ruzina",
+   "description": "Firmware that turns a Guition JC1060P470C_I_W_Y touchscreen board into a standalone two-deck DJ player.",
+   "url": "https://ruzina.top/",
+   "image": "https://ruzina.top/img/share.jpg",
+   "applicationCategory": "MultimediaApplication",
+   "operatingSystem": "ESP32-P4 (Guition JC1060P470C_I_W_Y, silicon revision 1.3)",
+   "softwareVersion": "0.1.0-beta.2",
+   "datePublished": "2026-12-27",
+   "downloadUrl": "https://github.com/dvucinozd/Ruzina/releases",
+   "softwareHelp": "https://docs.ruzina.top/",
+   "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+   "isAccessibleForFree": true,
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "EUR"
+   },
+   "publisher": {
+    "@id": "https://ruzina.top/#project"
+   },
+   "featureList": [
+    "Two decks with 3-band waveforms",
+    "Plays MP3, FLAC, WAV and AIFF up to 96 kHz",
+    "Reads rekordbox USB exports from two sticks",
+    "Hot Cues A to H, loops, SYNC and Master Tempo",
+    "Filter, Echo, Flanger and Delay",
+    "Web Remote over its own Wi-Fi"
+   ]
+  }
+ ]
+}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Krona+One&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#play">Skip to the decks</a>
+
+<header class="hero band" id="top">
+  <nav aria-label="Main">
+    <a href="#play">Play it</a><a href="#screen">The screen</a><a href="#remote">Web Remote</a><a href="#hookup">Hook-up</a><a href="#firmware">Firmware</a>
+    <a class="gap" href="https://docs.ruzina.top/">Manual</a><a href="https://github.com/dvucinozd/Ruzina">GitHub</a>
+  </nav>
+  <svg class="mark" viewBox="25 37 791 120" role="img" aria-label="Ruzina" fill="#0e0c0b" fill-rule="evenodd"><path d="M25 37H128Q156 37 156 65V82Q156 112 124 112L168 157H128L51 85V157H25ZM51 63H121Q129 63 129 71V78Q129 86 121 86H51Z"/><path d="M186 37H212V117Q212 131 226 131H262Q276 131 276 117V37H302V125Q302 157 270 157H218Q186 157 186 125Z"/><path d="M328 37H449V61L372 131H449V157H326V133L403 63H328Z"/><path d="M476 37H503V157H476Z"/><path d="M530 157V37H556L632 109V37H658V157H632L556 85V157Z"/><path d="M670 157L730 37H757L816 157H787L743.5 68L699 157Z"/></svg>
+  <div class="stage">
+    <div class="say">
+      <h1>A standalone <span style="white-space:nowrap">two-deck</span> DJ player</h1>
+      <p>Plug in a USB stick from rekordbox and a DDJ-FLX4, and mix. The laptop stays at home. Ruzina is open source and runs on one ESP32-P4.</p>
+      <div class="acts"><a class="btn fill" href="#play">Try two decks</a><a class="btn" href="#firmware">Get the firmware</a></div>
+    </div>
+    <div class="deck"><img src="img/deck.webp" width="928" height="636" fetchpriority="high" alt="Render of the Ruzina deck: a touchscreen showing two waveforms, in a black wrap-around case with orange sides"></div>
+  </div>
+</header>
+
+<main>
+<section class="band play-band" id="play">
+  <div class="head">
+    <div><h2>Two decks, right here</h2><p class="lead">Press play, bring in the second track, move the crossfader. Drag a waveform to scratch it.</p></div>
+    <button id="both" type="button">Start both in sync</button>
+  </div>
+  <div id="player">
+    <canvas id="lanes" role="img" aria-label="Waveforms of both decks. Drag one to scratch it."></canvas>
+    <div class="decks">
+      <section class="dk" id="d1" style="--dc:#ff5a14" aria-label="Deck 1">
+        <header><span class="tag">D1</span><h3>First Light</h3><span class="key">8A</span></header>
+        <div class="nums"><span class="time">0:00.0</span><span><span class="bpm">124.00</span><small>BPM</small></span><span class="pitch">+0.0%</span></div>
+        <canvas class="over" role="img" aria-label="Deck 1 overview. Tap to jump there."></canvas>
+        <div class="tr"><button class="cue" type="button">Cue</button><button class="play" type="button" aria-pressed="false">Play</button><button class="sync" type="button" aria-pressed="false">Sync</button></div>
+        <div class="pads"></div>
+        <label class="fld" for="t1"><span>Tempo</span><input class="tempo" id="t1" type="range" min="-8" max="8" step="0.1" value="0"><span>±8%</span></label>
+      </section>
+      <section class="dk" id="d2" style="--dc:#00e5ff" aria-label="Deck 2">
+        <header><span class="tag">D2</span><h3>Night Signal</h3><span class="key">9A</span></header>
+        <div class="nums"><span class="time">0:00.0</span><span><span class="bpm">126.00</span><small>BPM</small></span><span class="pitch">+0.0%</span></div>
+        <canvas class="over" role="img" aria-label="Deck 2 overview. Tap to jump there."></canvas>
+        <div class="tr"><button class="cue" type="button">Cue</button><button class="play" type="button" aria-pressed="false">Play</button><button class="sync" type="button" aria-pressed="false">Sync</button></div>
+        <div class="pads"></div>
+        <label class="fld" for="t2"><span>Tempo</span><input class="tempo" id="t2" type="range" min="-8" max="8" step="0.1" value="0"><span>±8%</span></label>
+      </section>
+    </div>
+    <div class="mix">
+      <div><label class="fld cf" for="xf"><b>D1</b><input id="xf" type="range" min="0" max="100" value="50"><b>D2</b></label><span class="cap">Crossfader</span></div>
+      <div>
+        <div id="fx" role="group" aria-label="Beat FX"><button type="button" value="filter" aria-pressed="false" style="--c:#4a9fe6">Filter</button><button type="button" value="echo" aria-pressed="false" style="--c:#eb870f">Echo</button><button type="button" value="flanger" aria-pressed="false" style="--c:#c86bf0">Flanger</button><button type="button" value="delay" aria-pressed="false" style="--c:#27c7c7">Delay</button></div>
+        <label class="fld" for="depth"><span>Depth</span><input id="depth" type="range" min="0" max="100" value="60"><span id="depthv">60%</span></label>
+      </div>
+    </div>
+  </div>
+  <div class="tips">
+    <p><b>Read the colours.</b> Blue is bass, amber is mids and white is highs, as on the deck’s own screen.</p>
+    <p><b>Watch the middle strip.</b> When the red and blue ticks line up, the two beats are in time.</p>
+    <p><b>Jump with the pads.</b> Hot Cues A to H are set eight beats apart, and stay on the beat while a deck plays.</p>
+  </div>
+  <p id="pnote">This is a sketch of the deck for your browser, not its firmware. Both tracks are made up on the spot by this page.</p>
+</section>
+
+<section class="band screens" id="screen">
+  <h2>Seven inches, both decks in view</h2>
+  <p class="lead">The 1024×600 touchscreen has five pages, one tap apart. The controller’s knobs, jogs and pads do the rest.</p>
+  <div class="tour">
+    <div id="rail" role="tablist" aria-label="Pages of the deck screen">
+      <button type="button" role="tab" id="r1" aria-controls="s1" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg>Overview</button>
+      <button type="button" role="tab" id="r2" aria-controls="s2" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h12"/></svg>Library</button>
+      <button type="button" role="tab" id="r3" aria-controls="s3" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Hot Cues</button>
+      <button type="button" role="tab" id="r4" aria-controls="s4" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v18M12 3v18M19 3v18M2 15h6M9 8h6M16 13h6"/></svg>Beat FX</button>
+      <button type="button" role="tab" id="r5" aria-controls="s5" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h11m6 0h3M2 16h3m6 0h11"/><circle cx="16" cy="8" r="3"/><circle cx="8" cy="16" r="3"/></svg>Settings</button>
+    </div>
+    <div>
+      <div class="pane" id="s1" role="tabpanel" aria-labelledby="r1"><img src="img/screen-overview.webp" width="1024" height="600" loading="lazy" alt="Overview page with two waveforms, the phase strip, both deck cards and the FX column"><div><h3>See the mix coming</h3><p>Both waveforms, with a phase strip between them. Time left, BPM, pitch and key sit below. Tap a track’s overview to jump there.</p></div></div>
+      <div class="pane" id="s2" role="tabpanel" aria-labelledby="r2" hidden><img src="img/screen-library.webp" width="1024" height="600" loading="lazy" alt="Library page with a list of tracks sorted by BPM and load buttons for both decks"><div><h3>Find what fits</h3><p>Your rekordbox playlists and folders, from either stick. Sort by BPM, or show only tracks within 4% of the tempo. Load one deck while the other plays.</p></div></div>
+      <div class="pane" id="s3" role="tabpanel" aria-labelledby="r3" hidden><img src="img/screen-hot-cues.webp" width="1024" height="600" loading="lazy" alt="Hot Cues page with eight coloured pads for each deck"><div><h3>Sixteen pads to hit</h3><p>Hot Cues A to H on both decks, in their own colours. Memory cues have a list of their own. Cues you set here are kept on the deck.</p></div></div>
+      <div class="pane" id="s4" role="tabpanel" aria-labelledby="r4" hidden><img src="img/screen-beat-fx.webp" width="1024" height="600" loading="lazy" alt="Beat FX page with Filter, Echo, Flanger and Delay, beat lengths and a depth bar"><div><h3>Effects in time</h3><p>Filter, Echo, Flanger and Delay, from a quarter beat to four beats, on one deck or both.</p></div></div>
+      <div class="pane" id="s5" role="tabpanel" aria-labelledby="r5" hidden><img src="img/screen-settings.webp" width="1024" height="600" loading="lazy" alt="Settings page with sticks, jog mode, brightness, output and Wi-Fi"><div><h3>Set it once</h3><p>Vinyl or CDJ jogs for each deck, load lock, stereo or split headphones, and which output plays the main mix. It is all still there after a restart.</p></div></div>
+    </div>
+  </div>
+  <dl class="facts">
+    <div><dt>4 formats</dt><dd>MP3, FLAC, WAV and AIFF, up to 96&nbsp;kHz.</dd></div>
+    <div><dt>2 sticks</dt><dd>Each deck plays from its own track’s stick. Pull one out while the other plays.</dd></div>
+    <div><dt>1 chip</dt><dd>An ESP32-P4 runs both decks, the mixer, the screen and the controller.</dd></div>
+    <div><dt>No PC</dt><dd>You need a computer only to prepare the stick in rekordbox.</dd></div>
+  </dl>
+</section>
+
+<section class="band remote" id="remote">
+  <div class="rgrid">
+    <div>
+      <h2>The whole deck, on your phone</h2>
+      <p class="lead">Ruzina makes its own Wi-Fi network. Join it, open one address, and the console is in your hand. There is no app to install.</p>
+      <ul>
+        <li><b>Faders that don’t jump</b>Move a fader on the phone, then touch the real one. It takes over only when the two meet.</li>
+        <li><b>Search the sticks</b>Find a track by title or artist and load it onto either deck.</li>
+        <li><b>Update over Wi-Fi</b>Updates are signed. If a new one does not start properly, the deck goes back to the last.</li>
+      </ul>
+    </div>
+    <div class="shots"><img src="img/web-remote-console.webp" width="1280" height="1060" loading="lazy" alt="Web Remote on a wide screen: two decks with the mixer between them"><img class="ph" src="img/web-remote-phone.webp" width="780" height="1688" loading="lazy" alt="Web Remote on an upright phone"></div>
+  </div>
+</section>
+
+<section class="band hook" id="hookup">
+  <h2>Three cables and it plays</h2>
+  <p class="lead">The brain is a Guition JC1060P470C_I_W_Y, a 7-inch touchscreen board you can buy. This is the layout for the current release.</p>
+  <div class="wires">
+    <div class="w hub" style="--cc:#2f6bff;--pc:#fff"><div class="n"><b>USB sticks</b><span>One or two, exFAT, exported from rekordbox</span></div><i class="c"></i><div class="n"><b>USB hub</b><span>Without its own adapter</span></div><i class="c"></i><span class="port">HS</span></div>
+    <div class="w" style="--cc:#ff6a00"><div class="n"><b>Pioneer DDJ-FLX4</b><span>Speakers go to its RCA outputs and headphones to its jack</span></div><i class="c"></i><span class="port">FS</span></div>
+    <div class="w" style="--cc:#0e0c0b;--pc:#fff"><div class="n"><b>5 V supply, at least 2 A</b><span>Powers the deck and everything plugged into it</span></div><i class="c"></i><span class="port">CN2</span></div>
+    <div class="body"><h3>Ruzina</h3><span>HS and FS are the board’s two USB-C ports. CN2 is a small 4-pin connector.</span></div>
+  </div>
+  <p class="warn"><b>One power source only.</b> While CN2 has power, never connect a computer or charger to either USB-C port: the two supplies would be shorted together. Read <a href="https://docs.ruzina.top/#oprema">the wiring guide</a> before you switch it on.</p>
+  <div class="two">
+    <div><h3>Which controllers work</h3><p style="margin-top:12px">The FLX4 is the one Ruzina is built and played with. The others have profiles, and need someone with the hardware to try them.</p></div>
+    <table>
+      <tr class="ok"><td>Pioneer DDJ-FLX4</td><td>Plays, with its audio and lights</td></tr>
+      <tr><td>Traktor Kontrol S2 MK3</td><td>Has played once; headphones need another check</td></tr>
+      <tr><td>Pioneer DDJ-SB3</td><td>Profile and audio, not tried yet</td></tr>
+      <tr><td>Hercules Inpulse 500</td><td>Profile and audio, not tried yet</td></tr>
+      <tr><td>Pioneer DDJ-400</td><td>Profile, not tried yet</td></tr>
+      <tr><td>Numark DJ2GO2 Touch</td><td>Profile, not tried yet</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="band get" id="firmware">
+  <h2>Put it on your board</h2>
+  <p class="lead">The current release is 0.1.0-beta.2, from 27 December 2026. It is only for the JC1060P470C_I_W_Y with ESP32-P4 silicon revision 1.3.</p>
+  <div class="ways">
+    <div><h3>The deck already runs Ruzina</h3><p>Download the <code>.ddjota</code> file, join the deck’s Wi-Fi and install it from the Web Remote, under Setup.</p><a class="btn f" href="https://github.com/dvucinozd/Ruzina/releases">Download the update</a></div>
+    <div><h3>The board has its factory firmware</h3><p>The first-install zip has the files for esptool. Nobody has tried this route yet, so back up the whole flash first.</p><a class="btn" href="https://github.com/dvucinozd/Ruzina/blob/main/docs/boards/JC1060_LEGACY_RECOVERY.md">Read the recovery guide</a></div>
+  </div>
+  <div class="open">
+    <div><h3>It is a beta</h3><p>A badly seated stick can stop the USB hub until you restart the deck. The <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/DEVELOPMENT_STATUS.md#open">status page</a> lists everything still open.</p></div>
+    <div><h3>It is yours to change</h3><p>The core is written in Rust and the code is under GPL-3.0. <a href="https://github.com/dvucinozd/Ruzina#build-from-source">Build it from source</a>.</p></div>
+    <div><h3>It has a manual</h3><p>From preparing a stick to your first mix, step by step, at <a href="https://docs.ruzina.top/">docs.ruzina.top</a>.</p></div>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <div class="end">
+    <img class="wm" src="img/wordmark-rust.webp" width="793" height="124" loading="lazy" alt="Ruzina wordmark in rusted metal">
+    <blockquote>“Without music, life would be a mistake.”<cite>Friedrich Nietzsche, on the deck’s screensaver</cite></blockquote>
+  </div>
+  <div class="foot">
+    <p>© 2026 The Ruzina Contributors. Free software under GPL-3.0, with no warranty. Ruzina began as a Rust rewrite of <a href="https://github.com/dvucinozd/Pajoniiir">Pajoniiir</a>. Product names belong to their owners.</p>
+    <nav aria-label="Footer"><a href="https://docs.ruzina.top/">Manual</a><a href="https://github.com/dvucinozd/Ruzina">GitHub</a><a href="https://github.com/dvucinozd/Ruzina/releases">Releases</a><a href="#top">Back to top</a></nav>
+  </div>
+</footer>
+
+<div id="mini" hidden><span>The decks are playing</span><button id="ministop" type="button">Stop</button></div>
+<script src="player.js"></script>
+</body>
+</html>

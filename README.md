@@ -4,6 +4,7 @@
 
 # Ruzina
 
+[![Website](https://img.shields.io/badge/website-ruzina.top-E64C0C)](https://ruzina.top/)
 [![User manual](https://img.shields.io/badge/manual-docs.ruzina.top-E64C0C)](https://docs.ruzina.top/)
 [![Release](https://img.shields.io/github/v/release/dvucinozd/Ruzina?include_prereleases&label=release&color=E64C0C)](https://github.com/dvucinozd/Ruzina/releases)
 [![Licence](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
@@ -25,6 +26,7 @@ It runs on the Guition **JC1060P470C_I_W_Y**, a 7-inch 1024×600 touchscreen boa
 the **Pioneer DDJ-FLX4**. ESP-IDF 6.1.1 hosts the shared `no_std` Rust core
 ([`firmware-idf/legacy-jc1060`](firmware-idf/legacy-jc1060)).
 
+**[Website](https://ruzina.top/)** (try two decks in the browser) ·
 **[User manual](https://docs.ruzina.top/)** ·
 **[Download the firmware](https://github.com/dvucinozd/Ruzina/releases)** (beta) ·
 **[Development status](docs/DEVELOPMENT_STATUS.md)**
@@ -269,6 +271,7 @@ variants of October and November 2026 are in the tag `bringup-archive`.
 
 ## Project status and documentation
 
+- [Website](https://ruzina.top/)
 - [Online user manual](https://docs.ruzina.top/)
 - [Releases](https://github.com/dvucinozd/Ruzina/releases)
 - [Development status](docs/DEVELOPMENT_STATUS.md): each feature with its evidence, and
@@ -292,6 +295,7 @@ firmware-rust/tools/         the documentation link check
 tools/                       offline source, budget and readiness analyses
 docs/                        product, board and development documentation; docs/manual is the user manual
 index.html                   the user manual, published at docs.ruzina.top
+site/                        the website, uploaded by hand to ruzina.top
 .github/workflows/           host and legacy checks
 THIRD_PARTY.md, LICENSES/    third-party code and fonts, and their licences
 ```
