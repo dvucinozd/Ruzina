@@ -8,3 +8,7 @@
 # Rust build output
 /firmware-rust/target/
 **/*.rs.bk
+
+# The website upload: made by tools/pack_site.py
+/site/firmware/
+/ruzina.top.zip

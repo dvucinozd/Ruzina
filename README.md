@@ -53,8 +53,8 @@ wired as [below](#connect-the-system).
 
 - **The deck already runs Ruzina:** install the `.ddjota` file from the Web Remote
   ([updates](#web-remote-and-updates)).
-- **A board with its factory firmware:** the zip has the files for esptool. This first
-  installation from the zip has not been tried yet. Back up the whole flash first and read
+- **A board with its factory firmware:** [install it from the browser](https://ruzina.top/install.html)
+  (Chrome or Edge), or use the zip with esptool. Neither has been tried on a factory board yet. Back up the whole flash first and read
   the [recovery guide](docs/boards/JC1060_LEGACY_RECOVERY.md).
 
 ## Supported DJ controllers
@@ -295,7 +295,7 @@ firmware-rust/tools/         the documentation link check
 tools/                       offline source, budget and readiness analyses
 docs/                        product, board and development documentation; docs/manual is the user manual
 index.html                   the user manual, published at docs.ruzina.top
-site/                        the website, uploaded by hand to ruzina.top
+site/                        the website, packed by tools/pack_site.py and uploaded by hand to ruzina.top
 .github/workflows/           host and legacy checks
 THIRD_PARTY.md, LICENSES/    third-party code and fonts, and their licences
 ```

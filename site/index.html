@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>if(location.protocol==="http:"&&/(^|\.)ruzina\.top$/.test(location.hostname))location.replace("https://ruzina.top"+location.pathname+location.hash)</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ruzina: standalone two-deck DJ player, no laptop needed</title>
 <meta name="description" content="Open-source standalone DJ deck on an ESP32-P4. Mix from a rekordbox USB stick with a DDJ-FLX4, no laptop needed. Try two decks in your browser.">
@@ -238,10 +239,10 @@
   <p class="lead">The current release is 0.1.0-beta.2, from 27 December 2026. It is only for the JC1060P470C_I_W_Y with ESP32-P4 silicon revision 1.3.</p>
   <div class="ways">
     <div><h3>The deck already runs Ruzina</h3><p>Download the <code>.ddjota</code> file, join the deck’s Wi-Fi and install it from the Web Remote, under Setup.</p><a class="btn f" href="https://github.com/dvucinozd/Ruzina/releases">Download the update</a></div>
-    <div><h3>The board has its factory firmware</h3><p>The first-install zip has the files for esptool. Nobody has tried this route yet, so back up the whole flash first.</p><a class="btn" href="https://github.com/dvucinozd/Ruzina/blob/main/docs/boards/JC1060_LEGACY_RECOVERY.md">Read the recovery guide</a></div>
+    <div><h3>The board has its factory firmware</h3><p>Plug the board into a computer and install from this site, in Chrome or Edge. It checks the chip and can save a backup first. This is new, and has not been tried on a factory board yet.</p><a class="btn f" href="install.html">Install from the browser</a></div>
   </div>
   <div class="open">
-    <div><h3>It is a beta</h3><p>A badly seated stick can stop the USB hub until you restart the deck. The <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/DEVELOPMENT_STATUS.md#open">status page</a> lists everything still open.</p></div>
+    <div><h3>It is a beta</h3><p>A badly seated stick can stop the USB hub until you restart the deck. The <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/DEVELOPMENT_STATUS.md#open">status page</a> lists everything still open. If you flash by hand, read the <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/boards/JC1060_LEGACY_RECOVERY.md">recovery guide</a>.</p></div>
     <div><h3>It is yours to change</h3><p>The core is written in Rust and the code is under GPL-3.0. <a href="https://github.com/dvucinozd/Ruzina#build-from-source">Build it from source</a>.</p></div>
     <div><h3>It has a manual</h3><p>From preparing a stick to your first mix, step by step, at <a href="https://docs.ruzina.top/">docs.ruzina.top</a>.</p></div>
   </div>
