@@ -31,6 +31,15 @@ pub(crate) fn short(text: &str) -> &str {
     text.split(", rst ").next().unwrap_or(text)
 }
 
+/// Whether the deck was switched on, reset by hand or restarted by its own firmware: any
+/// other reason is worth a look.
+#[cfg_attr(not(feature = "idf-slint-ui"), allow(dead_code))]
+pub(crate) fn expected(text: &str) -> bool {
+    ["POWER ON", "RESTART", "RESET PIN"]
+        .iter()
+        .any(|reason| text.starts_with(reason))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -42,5 +51,14 @@ mod tests {
             "WATCHDOG after 796 s, no. 1"
         );
         assert_eq!(short(full()), "POWER ON");
+    }
+
+    #[test]
+    fn watchdogs_and_power_dips_stand_out() {
+        assert!(expected(full()));
+        assert!(expected("RESTART into new firmware after 40 s, no. 2"));
+        assert!(!expected("WATCHDOG after 796 s, no. 1"));
+        assert!(!expected("POWER DIP (brownout)"));
+        assert!(!expected("CRASH after 12 s, no. 1"));
     }
 }

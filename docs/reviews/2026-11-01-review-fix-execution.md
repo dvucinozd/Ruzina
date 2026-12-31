@@ -238,7 +238,7 @@ separate PR based on `ogranak/jc1060-deck-engine` (#72). The dependency chain is
 #71 -> #72 -> the repair PR. No merge or device operation is part of this
 publication step.
 
-The [remote repair branch](https://github.com/dvucinozd/Ruzina/tree/ogranak/jc1060-review-fixes)
+The remote repair branch `ogranak/jc1060-review-fixes` (since deleted)
 and [repository Actions](https://github.com/dvucinozd/Ruzina/actions) identify the
 published revision and current CI results. The PR description and final
 publication handoff record its exact SHA/run outcomes. Historical offline

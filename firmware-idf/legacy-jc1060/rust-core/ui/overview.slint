@@ -12,97 +12,176 @@
 // centred Text takes its parent's height, which draws it in the same place; one placed
 // with `y` gets a height above its line's, as it is drawn from the top.
 
+// The palette, "Midnight Club Precision": dark neutral surfaces, white and grey type, and
+// four pigments. What is on, or in use, takes its pigment as a dark tint with a 2 px
+// border, never as a full fill. `slint_ui.rs` has the same colours for what Rust draws.
+global Tone {
+    out property <color> canvas: #0b0d11;
+    out property <color> panel: #14171f;
+    out property <color> raised: #1e232e;
+    // Under what Rust draws, and empty places.
+    out property <color> well: #080a0d;
+    out property <color> line: #262c3a;
+    out property <color> line-hi: #384154;
+    out property <color> ink: #f6f8fa;
+    out property <color> soft: #a0a8b8;
+    out property <color> muted: #848c9c;
+    out property <color> dim: #4e5666;
+    // Deck 1, the rail, loops, DELETE and warnings.
+    out property <color> coral: #f26430;
+    out property <color> coral-tint: #2a1714;
+    // Deck 2, SYNC.
+    out property <color> cobalt: #4c8dff;
+    out property <color> cobalt-tint: #142136;
+    // PLAY, MT, FX ON, a key that fits.
+    out property <color> mint: #34d399;
+    out property <color> mint-tint: #112822;
+    // CUE, pitch, Q, sorting.
+    out property <color> amber: #f0b429;
+    out property <color> amber-tint: #2a2212;
+}
+
 // A page on the rail at the left: its icon only, lit while the page is open.
 component RailButton inherits Rectangle {
     in property <image> icon;
     in property <bool> active;
     callback clicked();
-    width: 48px;
+    width: 47px;
     height: 120px;
-    background: root.active ? #2a1b14 : transparent;
+    background: root.active ? Tone.raised : Tone.panel;
     if root.active: Rectangle {
         x: 0px;
-        y: 18px;
         width: 3px;
-        height: parent.height - 36px;
-        background: #e64c0c;
+        background: Tone.coral;
     }
     Image {
-        x: (parent.width - 26px) / 2;
+        x: 11px;
         y: (parent.height - 26px) / 2;
         width: 26px;
         height: 26px;
         source: root.icon;
-        colorize: root.active ? #e64c0c : #a3958e;
+        colorize: root.active ? Tone.coral : #9aa3b5;
     }
     TouchArea {
         clicked => { root.clicked(); }
     }
 }
 
-// A button that reports going down and up, as the controller's buttons do. Lit, it is
-// filled with its tint; otherwise only its outline and text are, and it fills while it
-// is held down.
-component SideButton inherits Rectangle {
+// A button: raised with a hairline, or, while it is on or held, its tint and a 2 px border
+// in its pigment. `edged` keeps the border while it is neither.
+component PadButton inherits Rectangle {
     in property <string> text;
-    in property <color> tint;
-    in property <bool> lit;
-    callback down(bool);
-    property <bool> filled: root.lit || touch.pressed;
-    width: 58px;
-    height: 50px;
+    in property <color> tone: Tone.line-hi;
+    in property <color> tint: Tone.raised;
+    in property <bool> on;
+    in property <bool> edged;
+    in property <bool> enabled: true;
+    in property <length> size: 14px;
+    in property <color> ink: Tone.ink;
+    callback clicked();
     border-radius: 4px;
-    border-width: 2px;
-    border-color: root.tint;
-    background: root.filled ? root.tint : #000000;
-    touch := TouchArea {
-        changed pressed => { root.down(self.pressed); }
-    }
+    border-width: root.enabled && (root.on || root.edged) ? 2px : 1px;
+    border-color: !root.enabled ? Tone.line : root.on || root.edged || touch.pressed ? root.tone : Tone.line;
+    background: !root.enabled ? Tone.panel : touch.pressed ? Tone.line-hi : root.on ? root.tint : Tone.raised;
     Text {
         height: parent.height;
         text: root.text;
-        color: root.filled ? #100c08 : root.tint;
-        font-size: 15px;
+        color: !root.enabled ? Tone.dim : root.on ? Tone.ink : root.ink;
+        font-size: root.size;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// PLAY or CUE: a button that reports going down and up, as the controller's do. Lit, or
+// while held, it takes its tint; its border is always in its pigment.
+component SideButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tone;
+    in property <color> tint;
+    in property <bool> lit;
+    // PLAY has a status light over its name.
+    in property <bool> light;
+    callback down(bool);
+    width: 60px;
+    height: 48px;
+    border-radius: 4px;
+    border-width: 2px;
+    border-color: root.tone;
+    background: root.lit || touch.pressed ? root.tint : Tone.raised;
+    touch := TouchArea {
+        changed pressed => { root.down(self.pressed); }
+    }
+    if root.light: Rectangle {
+        x: 26px;
+        y: 8px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.lit ? root.tone : Tone.dim;
+    }
+    Text {
+        y: root.light ? 16px : 0px;
+        width: parent.width;
+        height: root.light ? 28px : parent.height;
+        text: root.text;
+        color: Tone.ink;
+        font-size: 14px;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
 }
 
-// Deck badge, play and cue, left of a waveform. Rust draws the level meter beside them.
+// Deck badge, play and cue, left of a waveform, on a card that also holds the level meter
+// Rust draws at its right edge (`slint_ui::METERS`).
 component DeckSide inherits Rectangle {
     in property <int> number;
     in property <color> accent;
+    in property <color> tint;
     in property <bool> playing;
     // The loaded track's cover, under CUE; nothing without one.
     in property <image> cover;
     in property <bool> has-cover;
     callback play();
     callback cue(bool);
-    width: 66px;
+    width: 77px;
     height: 200px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Tone.line;
+    background: Tone.panel;
     Rectangle {
-        x: 4px;
+        x: 3px;
         y: 4px;
-        width: 58px;
+        width: 60px;
         height: 26px;
-        border-radius: 3px;
-        background: root.accent;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.accent;
+        background: root.tint;
         Text {
             height: parent.height;
             text: "D" + root.number;
-            color: #100c08;
+            color: root.accent;
             font-size: 16px;
+            font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
     }
-    // Green: filled while the deck plays, an outline while it stands.
     SideButton {
-        x: 4px;
-        y: 34px;
-        tint: #00ff66;
+        x: 3px;
+        y: 35px;
+        tone: root.playing ? Tone.mint : #1f7a5a;
+        tint: Tone.mint-tint;
         lit: root.playing;
+        light: true;
         text: root.playing ? "PLAY" : "PAUSE";
         down(pressed) => {
             if (pressed) {
@@ -110,26 +189,49 @@ component DeckSide inherits Rectangle {
             }
         }
     }
-    // Yellow: an outline, filled while it is held.
     SideButton {
-        x: 4px;
-        y: 88px;
-        tint: #ffd600;
+        x: 3px;
+        y: 87px;
+        tone: Tone.amber;
+        tint: Tone.amber-tint;
         text: "CUE";
         down(pressed) => { root.cue(pressed); }
     }
-    // As wide as the buttons above it.
     if root.has-cover: Image {
         x: 4px;
-        y: 142px;
+        y: 139px;
         width: 58px;
         height: 58px;
         source: root.cover;
     }
 }
 
+// MT and Q: large enough to read and to hit (the owner asked, 2026-11-26).
+component Mark inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <color> tone;
+    in property <color> tint;
+    y: 0px;
+    width: 44px;
+    height: 32px;
+    border-width: root.on ? 2px : 1px;
+    border-radius: 4px;
+    border-color: root.on ? root.tone : Tone.line;
+    background: root.on ? root.tint : Tone.raised;
+    Text {
+        height: parent.height;
+        text: root.text;
+        color: root.on ? root.tone : Tone.muted;
+        font-size: 16px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 // Times, tempo, pitch and Master Tempo of one deck, above its overview. The time left
-// and the tempo are the large ones; in a track's last 30 s the time left blinks red.
+// and the tempo are the large ones; in a track's last 30 s the time left blinks.
 component DeckInfo inherits Rectangle {
     in property <string> elapsed;
     in property <string> remaining;
@@ -143,55 +245,45 @@ component DeckInfo inherits Rectangle {
     callback mt-tapped();
     width: 466px;
     height: 34px;
-    Text { x: 0px; height: 34px; text: root.elapsed; color: #f5f0ed; font-size: 18px; vertical-alignment: center; }
+    Text { x: 0px; height: 34px; text: root.elapsed; color: Tone.ink; font-size: 16px; font-weight: 700; vertical-alignment: center; }
     Text {
-        x: 66px;
+        x: 64px;
         height: 34px;
         text: root.remaining;
-        color: !root.ending ? #a3958e : root.blink ? #ff0033 : #5c1020;
-        font-size: 26px;
+        color: !root.ending ? #b8c0ce : root.blink ? Tone.coral : #5c1020;
+        font-size: 24px;
+        font-weight: 700;
         vertical-alignment: center;
     }
     // The tempo ends where its label starts, 4 px before it, whatever its width (the
     // owner asked, 2026-12-06).
-    Text { x: 150px; width: 110px; height: 34px; text: root.bpm; color: #00e0ff; font-size: 26px; horizontal-alignment: right; vertical-alignment: center; }
-    Text { height: 15px; x: 264px; y: 17px; text: "BPM"; color: #a3958e; font-size: 10px; }
+    Text { x: 154px; width: 106px; height: 34px; text: root.bpm; color: Tone.ink; font-size: 24px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; }
+    Text { height: 16px; x: 264px; y: 15px; text: "BPM"; color: Tone.muted; font-size: 11px; }
     Rectangle {
-        x: 300px;
-        y: 3px;
-        width: 66px;
+        x: 296px;
+        y: 2px;
+        width: 72px;
         height: 28px;
-        border-width: 2px;
-        border-color: #ffd600;
-        border-radius: 2px;
+        border-width: 1px;
+        border-color: Tone.amber;
+        border-radius: 4px;
+        background: Tone.amber-tint;
         Text {
             height: parent.height;
             text: root.pitch;
-            color: #ffd600;
+            color: Tone.amber;
             font-size: 14px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-    // MT and Q: large enough to read and to hit (the owner asked, 2026-11-26).
-    Rectangle {
-        x: 374px;
-        y: 0px;
-        width: 44px;
-        height: 34px;
-        border-width: root.master-tempo ? 2px : 1px;
-        border-radius: 4px;
-        border-color: root.master-tempo ? #00ff66 : #574b45;
-        background: root.master-tempo ? #0b2614 : #000000;
-        Text {
-            height: parent.height;
-            text: "MT";
-            color: root.master-tempo ? #00ff66 : #a3958e;
-            font-size: 16px;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
+    }
+    Mark {
+        x: 374px;
+        text: "MT";
+        on: root.master-tempo;
+        tone: Tone.mint;
+        tint: Tone.mint-tint;
         // A finger is wider than the box: the tap counts a few pixels around it.
         TouchArea {
             x: -6px;
@@ -202,40 +294,29 @@ component DeckInfo inherits Rectangle {
         }
     }
     // Quantize: loops and cues land on the beat grid.
-    Rectangle {
+    Mark {
         x: 422px;
-        y: 0px;
-        width: 44px;
-        height: 34px;
-        border-width: root.quantize ? 2px : 1px;
-        border-radius: 4px;
-        border-color: root.quantize ? #ffd600 : #574b45;
-        background: root.quantize ? #2a2300 : #000000;
-        Text {
-            height: parent.height;
-            text: "Q";
-            color: root.quantize ? #ffd600 : #a3958e;
-            font-size: 16px;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
+        text: "Q";
+        on: root.quantize;
+        tone: Tone.amber;
+        tint: Tone.amber-tint;
     }
 }
 
 // A small label beside a deck's title: its key, or its state (SYNC, LOOP, EMPTY).
 component Tag inherits Rectangle {
     in property <string> text;
+    in property <color> tone;
     in property <color> tint;
     height: 22px;
     border-width: 1px;
     border-radius: 4px;
-    border-color: root.tint;
-    background: #000000;
+    border-color: root.tone;
+    background: root.tint;
     Text {
         height: parent.height;
         text: root.text;
-        color: root.tint;
+        color: root.tone;
         font-size: 13px;
         font-weight: 700;
         horizontal-alignment: center;
@@ -267,6 +348,7 @@ export struct MemoryLine {
 component CueDeck inherits Rectangle {
     in property <int> number;
     in property <color> accent;
+    in property <color> accent-tint;
     in property <string> title;
     in property <bool> loaded;
     in property <[CueTile]> tiles;
@@ -283,181 +365,133 @@ component CueDeck inherits Rectangle {
     callback reset();
     property <bool> deleting: false;
     property <bool> listing: false;
-    width: 476px;
-    height: 474px;
-    Rectangle {
+    y: 8px;
+    width: 474px;
+    height: 460px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Tone.line;
+    background: Tone.panel;
+    Tag {
         x: 10px;
-        y: 6px;
-        width: 58px;
-        height: 34px;
-        border-radius: 3px;
-        background: root.accent;
-        Text {
-            height: parent.height;
-            text: "D" + root.number;
-            color: #100c08;
-            font-size: 18px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
+        y: 13px;
+        width: 36px;
+        height: 26px;
+        text: "D" + root.number;
+        tone: root.accent;
+        tint: root.accent-tint;
     }
     if !root.listing: Text {
-        x: 76px;
+        x: 56px;
         y: 6px;
-        width: 166px;
-        height: 34px;
+        width: 204px;
+        height: 40px;
         text: root.loaded ? root.title : "NO TRACK";
-        color: root.loaded ? #f5f0ed : #a3958e;
-        font-size: 15px;
+        color: root.loaded ? Tone.ink : Tone.muted;
+        font-size: 16px;
+        font-weight: 700;
         overflow: elide;
         vertical-alignment: center;
     }
-    Rectangle {
-        x: 250px;
+    if root.listing: PadButton {
+        x: 56px;
         y: 6px;
-        width: 104px;
-        height: 34px;
-        border-radius: 3px;
-        border-width: 1px;
-        border-color: #f5f0ed;
-        background: root.listing ? #f5f0ed : #000000;
-        Text {
-            height: parent.height;
-            text: "MEMORY";
-            color: root.listing ? #100c08 : #f5f0ed;
-            font-size: 14px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        TouchArea {
-            clicked => {
-                root.listing = !root.listing;
-                root.deleting = false;
-            }
+        width: 96px;
+        height: 40px;
+        text: "STORE";
+        enabled: root.loaded && root.memory.length < 16;
+        clicked => {
+            root.deleting = false;
+            root.store();
         }
     }
-    if root.listing: Rectangle {
-        x: 76px;
+    if root.listing: PadButton {
+        x: 160px;
         y: 6px;
-        width: 80px;
-        height: 34px;
-        border-radius: 3px;
-        border-width: 1px;
-        border-color: #f5f0ed;
-        background: #000000;
-        opacity: !store-touch.enabled ? 0.4 : store-touch.pressed ? 0.6 : 1.0;
-        Text {
-            height: parent.height;
-            text: "STORE";
-            color: #f5f0ed;
-            font-size: 14px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        store-touch := TouchArea {
-            enabled: root.loaded && root.memory.length < 16;
-            clicked => {
-                root.deleting = false;
-                root.store();
-            }
+        width: 96px;
+        height: 40px;
+        text: "RESET";
+        enabled: root.loaded && root.own;
+        clicked => {
+            root.deleting = false;
+            root.reset();
         }
     }
-    if root.listing: Rectangle {
-        x: 164px;
+    PadButton {
+        x: 268px;
         y: 6px;
-        width: 80px;
-        height: 34px;
-        border-radius: 3px;
-        border-width: 1px;
-        border-color: #f5f0ed;
-        background: #000000;
-        opacity: !reset-touch.enabled ? 0.4 : reset-touch.pressed ? 0.6 : 1.0;
-        Text {
-            height: parent.height;
-            text: "RESET";
-            color: #f5f0ed;
-            font-size: 14px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        reset-touch := TouchArea {
-            enabled: root.loaded && root.own;
-            clicked => {
-                root.deleting = false;
-                root.reset();
-            }
+        width: 94px;
+        height: 40px;
+        text: "MEMORY";
+        on: root.listing;
+        tone: Tone.ink;
+        clicked => {
+            root.listing = !root.listing;
+            root.deleting = false;
         }
     }
-    Rectangle {
-        x: 362px;
+    PadButton {
+        x: 370px;
         y: 6px;
-        width: 104px;
-        height: 34px;
-        border-radius: 3px;
-        border-width: 1px;
-        border-color: #ff2e63;
-        background: root.deleting ? #ff2e63 : #000000;
-        Text {
-            height: parent.height;
-            text: "DELETE";
-            color: root.deleting ? #100c08 : #ff2e63;
-            font-size: 14px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        TouchArea {
-            enabled: root.loaded;
-            clicked => { root.deleting = !root.deleting; }
-        }
+        width: 94px;
+        height: 40px;
+        text: "DELETE";
+        ink: Tone.coral;
+        on: root.deleting;
+        edged: true;
+        tone: Tone.coral;
+        tint: Tone.coral-tint;
+        enabled: root.loaded;
+        clicked => { root.deleting = !root.deleting; }
     }
     if root.listing && root.memory.length == 0: Text {
         x: 10px;
-        y: 52px;
-        width: 456px;
-        height: 410px;
+        y: 56px;
+        width: 454px;
+        height: 390px;
         text: root.loaded ? "NO MEMORY CUES" : "NO TRACK";
-        color: #a3958e;
+        color: Tone.muted;
         font-size: 18px;
+        font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
     for line[i] in root.memory: Rectangle {
         visible: root.listing;
-        x: 10px + Math.floor(i / 8) * 232px;
-        y: 52px + Math.mod(i, 8) * 50px;
-        width: 224px;
-        height: 40px;
+        x: 10px + Math.floor(i / 8) * 231px;
+        y: 56px + Math.mod(i, 8) * 49px;
+        width: 223px;
+        height: 43px;
         border-radius: 4px;
-        border-width: root.deleting ? 3px : 1px;
-        border-color: root.deleting ? #ff2e63 : #f5f0ed;
-        background: #000000;
-        opacity: memory-touch.pressed ? 0.6 : 1.0;
+        border-width: root.deleting ? 2px : 1px;
+        border-color: root.deleting ? Tone.coral : Tone.line;
+        background: memory-touch.pressed ? Tone.line-hi : root.deleting ? Tone.coral-tint : Tone.raised;
         Text {
             height: parent.height;
-            x: 10px;
-            width: 40px;
+            x: 12px;
+            width: 34px;
             text: line.number;
-            color: #f5f0ed;
-            font-size: 18px;
+            color: Tone.muted;
+            font-size: 16px;
             vertical-alignment: center;
         }
         Text {
             height: parent.height;
-            x: 54px;
-            width: 110px;
+            x: 50px;
+            width: 100px;
             text: line.time;
-            color: #f5f0ed;
+            color: Tone.ink;
             font-size: 18px;
+            font-weight: 700;
             vertical-alignment: center;
         }
-        if line.looped: Text {
-            height: parent.height;
-            x: 170px;
-            width: 60px;
+        if line.looped: Tag {
+            x: 158px;
+            y: 10px;
+            width: 54px;
             text: "LOOP";
-            color: #ff7700;
-            font-size: 14px;
-            vertical-alignment: center;
+            tone: Tone.coral;
+            tint: Tone.coral-tint;
         }
         memory-touch := TouchArea {
             clicked => {
@@ -470,34 +504,47 @@ component CueDeck inherits Rectangle {
             }
         }
     }
+    // A pad: its time at the top left, its letter large at the bottom right (the owner
+    // asked). A set one is raised, with its pigment across the top.
     for tile[i] in root.tiles: Rectangle {
         visible: !root.listing;
-        x: 10px + Math.mod(i, 4) * 116px;
-        y: 52px + Math.floor(i / 4) * 210px;
-        width: 108px;
-        height: 200px;
+        x: 10px + Math.mod(i, 4) * 115px;
+        y: 54px + Math.floor(i / 4) * 200px;
+        width: 109px;
+        height: 192px;
         border-radius: 4px;
-        border-width: root.deleting && tile.set ? 4px : 2px;
-        border-color: root.deleting && tile.set ? #ff2e63 : tile.tint;
-        background: tile.set ? tile.tint : #000000;
-        opacity: !root.loaded ? 0.4 : touch.pressed ? 0.6 : 1.0;
-        Text {
-            height: 66px;
-            y: 30px;
+        border-width: root.deleting && tile.set ? 2px : 1px;
+        border-color: root.deleting && tile.set ? Tone.coral : tile.set ? Tone.line-hi : Tone.line;
+        background: touch.pressed ? Tone.line-hi : !tile.set ? Tone.well : root.deleting ? Tone.coral-tint : Tone.raised;
+        if tile.set: Rectangle {
+            x: 0px;
+            y: 0px;
             width: parent.width;
-            text: tile.letter;
-            color: tile.set ? #100c08 : tile.tint;
-            font-size: 44px;
-            horizontal-alignment: center;
+            height: 4px;
+            background: tile.tint;
         }
         Text {
-            height: 21px;
-            y: 136px;
-            width: parent.width;
+            x: 11px;
+            y: 12px;
+            width: 92px;
+            height: 22px;
             text: tile.time;
-            color: tile.set ? #100c08 : #a3958e;
-            font-size: tile.set ? 20px : 13px;
-            horizontal-alignment: center;
+            color: tile.set ? #c8d0de : Tone.dim;
+            font-size: 16px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 11px;
+            y: 142px;
+            width: 86px;
+            height: 44px;
+            text: tile.letter;
+            color: tile.set ? Tone.ink : Tone.dim;
+            font-size: 36px;
+            font-weight: 700;
+            horizontal-alignment: right;
+            vertical-alignment: center;
         }
         touch := TouchArea {
             enabled: root.loaded;
@@ -521,40 +568,62 @@ component CueDeck inherits Rectangle {
 export struct SettingLine {
     label: string,
     value: string,
+    // 0 a plain figure, 1 good (mint), 2 one to look at (amber).
+    tone: int,
 }
 
-// A choice on the FX and Settings pages, lit while it is the one in use.
+// A choice on the Settings page, 40 px high for a finger, lit while it is the one in use.
 component Choice inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
+    in property <bool> raised;
+    in property <bool> enabled: true;
     callback clicked();
-    height: 56px;
+    y: 3px;
+    height: 40px;
     border-radius: 4px;
-    border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? #e64c0c : #38251e;
-    background: root.selected ? #b7410e : #1e1511;
-    opacity: touch.pressed ? 0.6 : 1.0;
+    border-width: root.selected ? 2px : root.raised ? 1px : 0px;
+    border-color: root.selected ? Tone.coral : Tone.line-hi;
+    background: root.selected ? Tone.coral-tint : touch.pressed ? Tone.line-hi : root.raised ? Tone.raised : Tone.well;
     Text {
         height: parent.height;
         text: root.text;
-        color: root.selected ? #f5f0ed : #f5f0ed;
-        font-size: 18px;
+        color: root.selected || root.raised ? Tone.ink : root.enabled ? Tone.soft : Tone.dim;
+        font-size: 14px;
+        font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
     touch := TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
     }
+}
+
+// The dark channel a setting's choices sit in.
+component Channel inherits Rectangle {
+    height: 46px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Tone.line;
+    background: Tone.well;
 }
 
 // One setting: its name, and its choices to the right.
 component SettingRow inherits Rectangle {
     in property <string> label;
-    x: 12px;
-    width: 460px;
-    height: 42px;
-    background: #000000;
-    Text { height: parent.height; x: 8px; width: 140px; text: root.label; color: #a3958e; font-size: 15px; vertical-alignment: center; }
+    in property <int> place;
+    x: 10px;
+    y: 58px + self.place * 58px;
+    width: 546px;
+    height: 58px;
+    Text { height: parent.height; x: 12px; width: 220px; text: root.label; color: #e2e7f0; font-size: 16px; vertical-alignment: center; }
+    Channel {
+        x: 274px;
+        y: 6px;
+        width: 262px;
+        @children
+    }
 }
 
 // What the deck reports about itself (the decks' audio, the mix and the firmware), and
@@ -585,110 +654,181 @@ component SettingsPage inherits Rectangle {
     // or the external DAC, else 0; the trim 0 to 2; the screensaver 0 OFF, then 1 to 3 for
     // 2, 5 and 10 minutes.
     callback change(int, int);
-    width: 952px;
+    width: 976px;
     height: 474px;
-    background: #000000;
+    background: Tone.canvas;
     // Takes the taps that miss the buttons, away from the page below.
     TouchArea { }
-    Text { height: 24px; x: 20px; y: 10px; text: "DECKS"; color: #e64c0c; font-size: 16px; }
-    Text { height: 24px; x: 492px; y: 10px; text: "MIX AND SYSTEM"; color: #e64c0c; font-size: 16px; }
-    Text { height: 24px; x: 20px; y: 150px; text: "SETTINGS"; color: #e64c0c; font-size: 16px; }
+    // The sticks and the decks in one strip: USB 1, USB 2, deck 1, deck 2.
+    Rectangle {
+        x: 10px;
+        y: 8px;
+        width: 546px;
+        height: 42px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Tone.line;
+        background: Tone.panel;
+        for line[i] in root.left: Rectangle {
+            x: i < 2 ? 12px + i * 88px : 188px + (i - 2) * 178px;
+            width: i < 2 ? 86px : 176px;
+            Text {
+                height: parent.height;
+                x: 0px;
+                width: 46px;
+                text: line.label;
+                color: i == 2 ? Tone.coral : i == 3 ? Tone.cobalt : Tone.soft;
+                font-size: 13px;
+                font-weight: i < 2 ? 400 : 700;
+                vertical-alignment: center;
+            }
+            Text {
+                height: parent.height;
+                x: i < 2 ? 46px : 24px;
+                width: parent.width - self.x;
+                text: line.value;
+                color: line.tone == 1 ? Tone.mint : line.tone == 2 ? Tone.amber : Tone.ink;
+                font-size: 13px;
+                font-weight: i < 2 ? 700 : 400;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Rectangle {
+        x: 10px;
+        y: 56px;
+        width: 546px;
+        height: 410px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Tone.line;
+        background: Tone.panel;
+    }
     SettingRow {
-        y: 176px;
+        place: 0;
         label: "LOAD LOCK";
-        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "ON"; selected: root.load-lock; clicked => { root.change(0, 1); } }
-        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "OFF"; selected: !root.load-lock; clicked => { root.change(0, 0); } }
+        Choice { x: 3px; width: 127px; text: "ON"; selected: root.load-lock; clicked => { root.change(0, 1); } }
+        Choice { x: 132px; width: 127px; text: "OFF"; selected: !root.load-lock; clicked => { root.change(0, 0); } }
     }
     SettingRow {
-        y: 218px;
-        label: "JOG DECK 1";
-        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "VINYL"; selected: !root.jog-cdj-1; clicked => { root.change(1, 0); } }
-        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "CDJ"; selected: root.jog-cdj-1; clicked => { root.change(1, 1); } }
+        place: 1;
+        label: "JOG D1";
+        Choice { x: 3px; width: 127px; text: "VINYL"; selected: !root.jog-cdj-1; clicked => { root.change(1, 0); } }
+        Choice { x: 132px; width: 127px; text: "CDJ"; selected: root.jog-cdj-1; clicked => { root.change(1, 1); } }
     }
     SettingRow {
-        y: 260px;
-        label: "JOG DECK 2";
-        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "VINYL"; selected: !root.jog-cdj-2; clicked => { root.change(2, 0); } }
-        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "CDJ"; selected: root.jog-cdj-2; clicked => { root.change(2, 1); } }
+        place: 2;
+        label: "JOG D2";
+        Choice { x: 3px; width: 127px; text: "VINYL"; selected: !root.jog-cdj-2; clicked => { root.change(2, 0); } }
+        Choice { x: 132px; width: 127px; text: "CDJ"; selected: root.jog-cdj-2; clicked => { root.change(2, 1); } }
     }
     SettingRow {
-        y: 302px;
+        place: 3;
         label: "BRIGHTNESS";
-        Choice { x: 150px; y: 3px; width: 90px; height: 36px; text: "-"; clicked => { root.change(3, 0); } }
-        Text { x: 240px; width: 126px; height: 42px; text: root.backlight + " %"; color: #f5f0ed; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
-        Choice { x: 366px; y: 3px; width: 90px; height: 36px; text: "+"; clicked => { root.change(3, 1); } }
+        Choice { x: 3px; width: 72px; text: "−"; raised: true; clicked => { root.change(3, 0); } }
+        Text { x: 75px; width: 112px; height: 46px; text: root.backlight + " %"; color: Tone.ink; font-size: 18px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+        Choice { x: 187px; width: 72px; text: "+"; raised: true; clicked => { root.change(3, 1); } }
     }
     SettingRow {
-        y: 344px;
+        place: 4;
         label: "MAIN TRIM";
-        for name[i] in ["0 dB", "-3 dB", "-6 dB"]: Choice {
-            x: 150px + i * 104px;
-            y: 3px;
-            width: 98px;
-            height: 36px;
+        for name[i] in ["0 dB", "−3 dB", "−6 dB"]: Choice {
+            x: 3px + i * 86px;
+            width: 84px;
             text: name;
             selected: i == root.trim;
             clicked => { root.change(4, i); }
         }
     }
     SettingRow {
-        y: 386px;
+        place: 5;
         label: "HEADPHONES";
-        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "STEREO"; selected: !root.cue-split; clicked => { root.change(7, 0); } }
-        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "SPLIT"; selected: root.cue-split; clicked => { root.change(7, 1); } }
+        Choice { x: 3px; width: 127px; text: "STEREO"; selected: !root.cue-split; clicked => { root.change(7, 0); } }
+        Choice { x: 132px; width: 127px; text: "SPLIT"; selected: root.cue-split; clicked => { root.change(7, 1); } }
     }
     // The PCM5102A on JP1 (main_dac.c), chosen by hand: the deck cannot tell whether one
     // is wired. DAC FAILED: its I2S driver would not start, and MAIN is silent.
     SettingRow {
-        y: 428px;
+        place: 6;
         label: "MAIN OUT";
-        Choice { x: 150px; y: 3px; width: 150px; height: 36px; text: "CONTROLLER"; selected: !root.main-dac || root.main-dac-unsuited; clicked => { root.change(8, 0); } }
-        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: root.main-dac-unsuited ? "UNAVAILABLE" : root.main-dac-failed ? "DAC FAILED" : "EXT DAC"; selected: root.main-dac && !root.main-dac-unsuited; clicked => { if (!root.main-dac-unsuited) { root.change(8, 1); } } }
-    }
-    // Under the lines of the right column.
-    SettingRow {
-        x: 480px;
-        y: 382px;
-        height: 44px;
-        label: "SCREENSAVER";
-        for name[i] in ["OFF", "2 MIN", "5 MIN", "10 MIN"]: Choice {
-            x: 150px + i * 78px;
-            y: 4px;
-            width: 72px;
-            height: 36px;
-            text: name;
-            selected: i == root.screensaver;
-            clicked => { root.change(5, i); }
+        Choice { x: 3px; width: 127px; text: "CONTROLLER"; selected: !root.main-dac || root.main-dac-unsuited; clicked => { root.change(8, 0); } }
+        Choice {
+            x: 132px;
+            width: 127px;
+            text: root.main-dac-unsuited ? "UNAVAILABLE" : root.main-dac-failed ? "DAC FAILED" : "EXT DAC";
+            selected: root.main-dac && !root.main-dac-unsuited;
+            enabled: !root.main-dac-unsuited;
+            clicked => { root.change(8, 1); }
         }
     }
-    // Under the screensaver: the network's password set from the Web Remote, back to the
-    // default shown above.
-    if root.wifi: SettingRow {
-        x: 480px;
-        y: 428px;
-        height: 42px;
-        label: "WI-FI PASSWORD";
-        Choice { x: 306px; y: 3px; width: 150px; height: 36px; text: "DEFAULT"; clicked => { root.change(6, 0); } }
+    // The figures, 25 pixels a line: twelve in a Web Remote build.
+    Rectangle {
+        x: 564px;
+        y: 8px;
+        width: 402px;
+        height: 338px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Tone.line;
+        background: Tone.panel;
+        Text { height: 22px; x: 12px; y: 7px; text: "MIX & SYSTEM"; color: Tone.muted; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+        for line[i] in root.right: Rectangle {
+            x: 12px;
+            y: 32px + i * 25px;
+            width: 378px;
+            height: 25px;
+            Rectangle { y: 0px; height: 1px; background: Tone.line; }
+            Text { height: parent.height; x: 0px; width: 98px; text: line.label; color: Tone.soft; font-size: 14px; vertical-alignment: center; }
+            Text {
+                height: parent.height;
+                x: 100px;
+                width: 278px;
+                text: line.value;
+                color: line.tone == 1 ? Tone.mint : line.tone == 2 ? Tone.amber : Tone.ink;
+                font-size: 14px;
+                // A long one is thinner, to fit more of it.
+                font-weight: self.text.character-count > 28 ? 400 : 700;
+                horizontal-alignment: TextHorizontalAlignment.right;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
     }
-    // The figures, 27 pixels a line: the left column's four end above SETTINGS (y 150),
-    // the right column's twelve (a Web Remote build) above SCREENSAVER (y 382).
-    for line[i] in root.left: Rectangle {
-        x: 12px;
-        y: 40px + i * 27px;
-        width: 460px;
-        height: 26px;
-        background: Math.mod(i, 2) == 0 ? #000000 : #101010;
-        Text { height: parent.height; x: 8px; width: 90px; text: line.label; color: #a3958e; font-size: 15px; vertical-alignment: center; }
-        Text { height: parent.height; x: 100px; width: 352px; text: line.value; color: #f5f0ed; font-size: 16px; overflow: elide; vertical-alignment: center; }
-    }
-    for line[i] in root.right: Rectangle {
-        x: 480px;
-        y: 40px + i * 27px;
-        width: 460px;
-        height: 26px;
-        background: Math.mod(i, 2) == 0 ? #000000 : #101010;
-        Text { height: parent.height; x: 8px; width: 160px; text: line.label; color: #a3958e; font-size: 15px; vertical-alignment: center; }
-        Text { height: parent.height; x: 170px; width: 282px; text: line.value; color: #f5f0ed; font-size: 16px; overflow: elide; vertical-alignment: center; }
+    Rectangle {
+        x: 564px;
+        y: 354px;
+        width: 402px;
+        height: 112px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Tone.line;
+        background: Tone.panel;
+        Text { height: 46px; x: 12px; y: 7px; text: "SCREENSAVER"; color: #e2e7f0; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+        Channel {
+            x: 128px;
+            y: 7px;
+            width: 264px;
+            for name[i] in ["OFF", "2 M", "5 M", "10 M"]: Choice {
+                x: 3px + i * 65px;
+                width: 63px;
+                text: name;
+                selected: i == root.screensaver;
+                clicked => { root.change(5, i); }
+            }
+        }
+        // The network's password set from the Web Remote, back to the default shown above.
+        if root.wifi: PadButton {
+            x: 10px;
+            y: 60px;
+            width: 382px;
+            height: 44px;
+            text: "WI-FI PASSWORD: DEFAULT";
+            edged: true;
+            tone: Tone.coral;
+            tint: Tone.coral-tint;
+            clicked => { root.change(6, 0); }
+        }
     }
 }
 
@@ -707,6 +847,22 @@ export struct LibraryLine {
     // How its key sits with the reference deck's: 0 no reference, 1 fits, 2 two steps
     // up, 3 seven steps up, 4 none of these.
     fit: int,
+}
+
+// A column's heading: a tap sorts on it, and the sorted one is amber with its arrow.
+component Heading inherits Text {
+    in property <string> name;
+    in property <int> column;
+    in property <int> sorted;
+    in property <bool> descending;
+    y: 0px;
+    height: 36px;
+    text: root.name + (root.sorted == root.column ? (root.descending ? " ▼" : " ▲") : "");
+    color: root.sorted == root.column ? Tone.amber : Tone.soft;
+    font-size: 14px;
+    font-weight: 700;
+    overflow: elide;
+    vertical-alignment: center;
 }
 
 // The catalog or a level of its playlists, a page at a time around the selection, which
@@ -741,243 +897,241 @@ component LibraryPage inherits Rectangle {
     // A column's heading tapped: sort on it, or turn its sort over.
     callback sort(int);
     callback bpm-filter-toggled();
-    width: 952px;
+    width: 976px;
     height: 474px;
-    background: #000000;
+    background: Tone.canvas;
     // Takes the taps that miss the rows and buttons, away from the page below.
     TouchArea { }
-    // The column headings: a tap sorts on one (the title's is the level's name), and the
-    // sorted one shows in yellow with its arrow, on a dark grey band with a rust line.
-    Rectangle { x: 0px; y: 0px; width: 820px; height: 40px; background: #202020; }
-    Rectangle { x: 0px; y: 40px; width: 820px; height: 2px; background: #e64c0c; }
-    Text { x: 8px; y: 0px; height: 40px; text: "#"; color: #a3958e; font-size: 17px; vertical-alignment: center; }
-    Text {
-        x: 48px;
-        y: 0px;
-        width: 360px;
-        height: 40px;
-        text: root.heading + (root.sort-column == 0 ? (root.sort-descending ? "▼" : "▲") : "");
-        color: root.sort-column == 0 ? #ffd600 : #a3958e;
-        font-size: 17px;
-        overflow: elide;
-        vertical-alignment: center;
-    }
-    Text { x: 416px; y: 0px; height: 40px; text: "ARTIST" + (root.sort-column == 1 ? (root.sort-descending ? "▼" : "▲") : ""); color: root.sort-column == 1 ? #ffd600 : #a3958e; font-size: 17px; vertical-alignment: center; }
-    Text { x: 622px; y: 0px; height: 40px; text: "BPM" + (root.sort-column == 2 ? (root.sort-descending ? "▼" : "▲") : ""); color: root.sort-column == 2 ? #ffd600 : #a3958e; font-size: 17px; vertical-alignment: center; }
-    Text { x: 686px; y: 0px; height: 40px; text: "KEY" + (root.sort-column == 3 ? (root.sort-descending ? "▼" : "▲") : ""); color: root.sort-column == 3 ? #ffd600 : #a3958e; font-size: 17px; vertical-alignment: center; }
-    Text { x: 732px; y: 0px; height: 40px; text: "TIME" + (root.sort-column == 4 ? (root.sort-descending ? "▼" : "▲") : ""); color: root.sort-column == 4 ? #ffd600 : #a3958e; font-size: 17px; vertical-alignment: center; }
-    // Ten rows of 42 pixels on black, a grey line under each (the owner asked for larger
-    // rows and text, 2026-11-26).
-    for row[i] in root.rows: Rectangle {
-        x: 0px;
-        y: 44px + i * 43px;
-        width: 820px;
-        height: 42px;
-        background: row.selected ? #0b2614 : #000000;
-        border-width: row.selected ? 1px : 0px;
-        border-color: #00ff66;
-        if !row.selected: Rectangle { y: 42px; width: parent.width; height: 1px; background: #202020; }
-        Text {
-            height: parent.height;
-            x: 8px;
-            width: 36px;
-            text: row.number;
-            color: #a3958e;
-            font-size: 15px;
-            vertical-alignment: center;
-        }
-        // A folder or playlist: a mark in its colour before the name.
-        if row.kind != 0: Rectangle {
-            x: 34px;
-            y: 13px;
-            width: 8px;
-            height: 16px;
-            border-radius: 2px;
-            background: row.kind == 1 ? #ff7700 : #e64c0c;
-        }
-        Text {
-            height: parent.height;
-            x: 48px;
-            width: 360px;
-            text: row.title;
-            color: row.selected ? #00ff66 : #f5f0ed;
-            font-size: 19px;
-            overflow: elide;
-            vertical-alignment: center;
-        }
-        Text {
-            height: parent.height;
-            x: 416px;
-            width: 200px;
-            text: row.artist;
-            color: row.kind == 0 ? #f5f0ed : #a3958e;
-            font-size: 17px;
-            overflow: elide;
-            vertical-alignment: center;
-        }
-        Text { height: parent.height; x: 622px; width: 60px; text: row.bpm; color: #f5f0ed; font-size: 17px; vertical-alignment: center; }
-        Text { height: parent.height; x: 686px; width: 44px; text: row.key; color: row.fit == 1 ? #00ff66 : row.fit == 2 ? #ffd600 : row.fit == 3 ? #0088ff : row.fit == 4 ? #a3958e : #ff7700; font-size: 17px; vertical-alignment: center; }
-        Text { height: parent.height; x: 732px; width: 60px; text: row.time; color: #f5f0ed; font-size: 17px; vertical-alignment: center; }
-        Text { height: parent.height; x: 794px; width: 24px; text: row.decks; color: #e64c0c; font-size: 13px; vertical-alignment: center; }
-        TouchArea {
-            clicked => { root.pick(i); }
-        }
-    }
-    // The right column, from the top (the owner's layout, 2026-11-26): LOAD D1 and D2, the
-    // same size; PLAYLIST (in place of BACK, 2026-11-27); USB 1 and USB 2 side by side
-    // (two sticks, 2026-12-06); the BPM filter; then sorting by TRACK, ARTIST or BPM. Each
-    // as PLAY and CUE: an outline in its colour, filled while held, or while it is on.
-    for deck[i] in [1, 2]: Rectangle {
-        property <color> tint: i == 0 ? #e64c0c : #00e5ff;
-        x: 832px;
-        y: i * 70px;
-        width: 112px;
-        height: 64px;
-        border-radius: 4px;
-        border-width: 2px;
-        border-color: self.tint;
-        background: load.pressed ? self.tint : #000000;
-        Text {
-            height: parent.height;
-            text: "LOAD\nD" + deck;
-            color: load.pressed ? #100c08 : parent.tint;
-            font-size: 20px;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        load := TouchArea {
-            clicked => { root.load(i); }
-        }
-    }
+    // The list: the headings, then ten rows of 42 pixels with a hairline under each (the
+    // owner asked for larger rows and text, 2026-11-26).
     Rectangle {
-        x: 832px;
-        y: 140px;
-        width: 112px;
-        height: 48px;
-        border-radius: 4px;
-        border-width: 2px;
-        // Green while a level of the playlists is shown, filled while held; grey with no
-        // playlists.
-        border-color: root.has-playlists ? (root.in-playlists ? #00ff66 : #a3958e) : #574b45;
-        background: playlists.pressed ? #00ff66 : root.in-playlists ? #0b2614 : #000000;
-        Text {
-            height: parent.height;
-            text: "PLAYLIST";
-            color: playlists.pressed ? #100c08 : root.has-playlists ? (root.in-playlists ? #00ff66 : #f5f0ed) : #574b45;
-            font-size: 18px;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        x: 8px;
+        y: 8px;
+        width: 784px;
+        height: 458px;
+        background: Tone.panel;
+        Heading { x: 12px; width: 30px; name: "#"; column: -2; sorted: root.sort-column; }
+        Heading { x: 54px; width: 320px; name: root.heading; column: 0; sorted: root.sort-column; descending: root.sort-descending; }
+        Heading { x: 388px; width: 160px; name: "ARTIST"; column: 1; sorted: root.sort-column; descending: root.sort-descending; }
+        Heading { x: 566px; width: 70px; name: "BPM"; column: 2; sorted: root.sort-column; descending: root.sort-descending; }
+        Heading { x: 644px; width: 60px; name: "KEY"; column: 3; sorted: root.sort-column; descending: root.sort-descending; }
+        Heading { x: 704px; width: 70px; name: "TIME"; column: 4; sorted: root.sort-column; descending: root.sort-descending; horizontal-alignment: right; }
+        // The headings take a tap: the title's over the heading, then each column's.
+        for column[i] in [{ x: 48px, w: 332px }, { x: 380px, w: 180px }, { x: 560px, w: 78px }, { x: 638px, w: 62px }, { x: 700px, w: 84px }]: TouchArea {
+            x: column.x;
+            y: 0px;
+            width: column.w;
+            height: 37px;
+            clicked => { root.sort(i); }
         }
-        playlists := TouchArea {
-            enabled: root.has-playlists;
-            clicked => { root.playlists(); }
+        for row[i] in root.rows: Rectangle {
+            x: 0px;
+            y: 37px + i * 42px;
+            width: 784px;
+            height: 42px;
+            background: row.selected ? Tone.raised : Tone.panel;
+            Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Tone.line; }
+            if row.selected: Rectangle { x: 0px; y: 0px; width: 3px; height: parent.height; background: Tone.mint; }
+            // The row's number, or the decks its track is on.
+            if row.decks == "": Text {
+                height: parent.height;
+                x: 12px;
+                width: 40px;
+                text: row.number;
+                color: row.selected ? Tone.mint : Tone.muted;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            if row.decks != "": Rectangle {
+                x: 8px;
+                y: 10px;
+                width: 42px;
+                height: 22px;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: row.decks == "D2" ? Tone.cobalt : Tone.coral;
+                background: row.decks == "D2" ? Tone.cobalt-tint : Tone.coral-tint;
+                Text {
+                    height: parent.height;
+                    text: row.decks;
+                    color: row.decks == "D2" ? Tone.cobalt : Tone.coral;
+                    font-size: self.text == "D1 D2" ? 11px : 13px;
+                    font-weight: self.text == "D1 D2" ? 400 : 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            // A folder or playlist: a mark in its colour before the name.
+            if row.kind != 0: Rectangle {
+                x: 42px;
+                y: 13px;
+                width: 6px;
+                height: 16px;
+                border-radius: 2px;
+                background: row.kind == 1 ? Tone.amber : Tone.coral;
+            }
+            Text {
+                height: parent.height;
+                x: 54px;
+                width: 326px;
+                text: row.title;
+                color: Tone.ink;
+                font-size: 18px;
+                font-weight: 700;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                height: parent.height;
+                x: 388px;
+                width: 172px;
+                text: row.artist;
+                color: row.selected ? Tone.ink : Tone.soft;
+                font-size: 16px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text { height: parent.height; x: 566px; width: 72px; text: row.bpm; color: Tone.ink; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+            Text { height: parent.height; x: 644px; width: 48px; text: row.key; color: row.fit == 1 ? Tone.mint : row.fit == 2 ? Tone.amber : row.fit == 3 ? Tone.cobalt : row.fit == 4 ? Tone.muted : Tone.ink; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+            Text { height: parent.height; x: 694px; width: 80px; text: row.time; color: row.selected ? Tone.ink : Tone.soft; font-size: 16px; horizontal-alignment: right; vertical-alignment: center; }
+            TouchArea {
+                clicked => { root.pick(i); }
+            }
         }
     }
-    // The stick shown is green and filled; a stick that is not in is grey.
-    for usb[i] in [{ text: "USB 1", present: root.usb-1 }, { text: "USB 2", present: root.usb-2 }]: Rectangle {
-        property <bool> on: root.stick == i;
-        x: 832px + i * 58px;
-        y: 194px;
-        width: 54px;
-        height: 40px;
+    // The right column, from the top (the owner's layout, 2026-11-26): LOAD D1 and D2;
+    // PLAYLIST; USB 1 and USB 2 side by side; the BPM filter; then sorting by TRACK,
+    // ARTIST or BPM.
+    PadButton { x: 800px; y: 8px; width: 168px; height: 50px; size: 16px; text: "LOAD D1"; on: true; tone: Tone.coral; tint: Tone.coral-tint; clicked => { root.load(0); } }
+    PadButton { x: 800px; y: 66px; width: 168px; height: 50px; size: 16px; text: "LOAD D2"; on: true; tone: Tone.cobalt; tint: Tone.cobalt-tint; clicked => { root.load(1); } }
+    // Mint while a level of the playlists is shown.
+    PadButton {
+        x: 800px;
+        y: 124px;
+        width: 168px;
+        height: 50px;
+        size: 16px;
+        text: "PLAYLIST";
+        on: root.in-playlists;
+        tone: Tone.mint;
+        tint: Tone.mint-tint;
+        enabled: root.has-playlists;
+        clicked => { root.playlists(); }
+    }
+    // The stick shown is mint; one that is not in is dim, and still shows why it has no
+    // tracks.
+    Rectangle {
+        x: 800px;
+        y: 182px;
+        width: 168px;
+        height: 50px;
         border-radius: 4px;
-        border-width: 2px;
-        border-color: self.on ? #00ff66 : usb.present ? #a3958e : #574b45;
-        background: stick-touch.pressed ? #00ff66 : self.on ? #0b2614 : #000000;
-        Text {
-            height: parent.height;
-            width: parent.width;
-            text: usb.text;
-            color: stick-touch.pressed ? #100c08 : parent.on ? #00ff66 : usb.present ? #f5f0ed : #574b45;
-            font-size: 14px;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        stick-touch := TouchArea {
-            clicked => { root.show-stick(i); }
+        border-width: 1px;
+        border-color: Tone.line;
+        background: Tone.well;
+        for usb[i] in [{ text: "USB 1", present: root.usb-1 }, { text: "USB 2", present: root.usb-2 }]: Rectangle {
+            property <bool> on: root.stick == i;
+            x: 4px + i * 81px;
+            y: 4px;
+            width: 79px;
+            height: 42px;
+            border-radius: 4px;
+            border-width: self.on ? 2px : 0px;
+            border-color: Tone.mint;
+            background: stick-touch.pressed ? Tone.line-hi : self.on ? Tone.mint-tint : Tone.well;
+            Text {
+                height: parent.height;
+                width: parent.width;
+                text: usb.text;
+                color: parent.on ? Tone.mint : usb.present ? Tone.ink : Tone.dim;
+                font-size: 16px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            stick-touch := TouchArea {
+                clicked => { root.show-stick(i); }
+            }
         }
     }
-    // The headings take a tap: the title's over the heading, then each column's.
-    for column[i] in [{ x: 40px, w: 368px }, { x: 408px, w: 206px }, { x: 614px, w: 64px }, { x: 678px, w: 48px }, { x: 726px, w: 66px }]: TouchArea {
-        x: column.x;
-        y: 0px;
-        width: column.w;
-        height: 42px;
+    PadButton {
+        x: 800px;
+        y: 240px;
+        width: 168px;
+        height: 50px;
+        on: root.bpm-filter;
+        tone: Tone.coral;
+        tint: Tone.coral-tint;
+        clicked => { root.bpm-filter-toggled(); }
+        Text { height: 18px; y: 5px; width: parent.width; text: "BPM ±4%"; color: root.bpm-filter ? Tone.coral : Tone.soft; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+        Text { height: 22px; y: 23px; width: parent.width; text: root.bpm-reference; color: Tone.ink; font-size: 16px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    // Sorting, as the headings do: a tap sorts on the column, a second turns it over.
+    for button[i] in [
+        { text: "TRACK", x: 800px, y: 298px, w: 81px },
+        { text: "ARTIST", x: 887px, y: 298px, w: 81px },
+        { text: "BPM", x: 800px, y: 356px, w: 168px },
+    ]: PadButton {
+        x: button.x;
+        y: button.y;
+        width: button.w;
+        height: 50px;
+        size: i == 2 ? 16px : 13px;
+        text: button.text + (self.on ? (root.sort-descending ? " ▼" : " ▲") : "");
+        on: root.sort-column == i;
+        ink: Tone.soft;
+        tone: Tone.amber;
+        tint: Tone.amber-tint;
         clicked => { root.sort(i); }
     }
-    Rectangle {
-        x: 832px;
-        y: 240px;
-        width: 112px;
-        height: 60px;
-        border-radius: 4px;
-        border-width: 2px;
-        border-color: root.bpm-filter ? #e64c0c : #574b45;
-        background: root.bpm-filter || bpm.pressed ? #e64c0c : #000000;
-        Text { height: 24px; y: 8px; width: parent.width; text: "BPM ±4%"; color: root.bpm-filter || bpm.pressed ? #100c08 : #f5f0ed; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
-        Text { height: 20px; y: 34px; width: parent.width; text: root.bpm-reference; color: root.bpm-filter || bpm.pressed ? #100c08 : #a3958e; font-size: 13px; horizontal-alignment: center; }
-        bpm := TouchArea {
-            clicked => { root.bpm-filter-toggled(); }
-        }
-    }
-    // Sorting, as the headings do: a tap sorts on the column, a second turns it over. The
-    // one in use is filled yellow, with its direction.
-    for button[i] in [{ text: "TRACK", column: 0 }, { text: "ARTIST", column: 1 }, { text: "BPM", column: 2 }]: Rectangle {
-        property <bool> on: root.sort-column == button.column;
-        x: 832px;
-        y: 310px + i * 46px;
-        width: 112px;
-        height: 42px;
-        border-radius: 4px;
-        border-width: 2px;
-        border-color: self.on ? #ffd600 : #574b45;
-        background: self.on || sort-touch.pressed ? #ffd600 : #000000;
-        Text {
-            height: parent.height;
-            text: button.text + (parent.on ? (root.sort-descending ? " ▼" : " ▲") : "");
-            color: parent.on || sort-touch.pressed ? #100c08 : #a3958e;
-            font-size: 17px;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        sort-touch := TouchArea {
-            clicked => { root.sort(button.column); }
-        }
-    }
     Text {
-        height: 20px;
-        x: 832px;
-        y: 450px;
-        width: 112px;
+        height: 40px;
+        x: 800px;
+        y: 418px;
+        width: 168px;
         text: root.count;
-        color: #a3958e;
-        font-size: 13px;
+        color: Tone.soft;
+        font-size: 16px;
+        font-weight: 700;
         horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 
-// A choice on the FX page: an outline, filled with its tint while it is the one in use.
+// A choice on the FX page: raised, or in its tint with a bar across the top while it is
+// the one in use.
 component FxChoice inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
+    in property <bool> pictured;
     in property <bool> selected;
-    in property <color> tint;
+    in property <bool> barred: true;
+    in property <length> size: 22px;
+    in property <color> tone: Tone.coral;
+    in property <color> tint: Tone.coral-tint;
     // The text's colour while not in use.
-    in property <color> ink: #a3958e;
+    in property <color> ink: Tone.soft;
     callback clicked();
-    height: 56px;
-    border-radius: 6px;
-    border-width: 2px;
-    border-color: root.selected ? root.tint : #38251e;
-    background: root.selected ? root.tint : touch.pressed ? #202020 : #000000;
+    border-radius: 4px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? root.tone : Tone.line;
+    background: root.selected ? root.tint : touch.pressed ? Tone.line-hi : Tone.raised;
+    if root.selected && root.barred: Rectangle { x: 0px; y: 0px; width: parent.width; height: 4px; background: root.tone; }
+    if root.pictured: Image {
+        x: (parent.width - 28px) / 2;
+        y: parent.height / 2 - 34px;
+        width: 28px;
+        height: 28px;
+        source: root.icon;
+        colorize: root.selected ? root.tone : root.ink;
+    }
     Text {
-        height: parent.height;
+        y: root.pictured ? parent.height / 2 + 4px : 0px;
+        width: parent.width;
+        height: root.pictured ? 28px : parent.height;
         text: root.text;
-        color: root.selected ? #000000 : root.ink;
-        font-size: 19px;
+        color: root.selected ? Tone.ink : root.ink;
+        font-size: root.size;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -987,10 +1141,8 @@ component FxChoice inherits Rectangle {
     }
 }
 
-// Beat FX by touch: the effect, its beat and channel, the depth, and FX ON. Each choice
-// does what the controller's Beat FX buttons and knob do. The effect's colour (as on the
-// FX panel) runs through the page: its button, the beat chosen and the depth (the owner
-// asked for a clearer page, 2026-11-26).
+// Beat FX by touch, in three zones: the effects over the channels, the beat over the
+// depth, and FX ON. Each choice does what the controller's Beat FX buttons and knob do.
 component FxPage inherits Rectangle {
     in property <string> effect;
     in property <string> beat;
@@ -1000,125 +1152,195 @@ component FxPage inherits Rectangle {
     // What changed (0 effect, 1 beat, 2 channel, 3 depth from 0 to 127, 4 FX ON) and to.
     callback set(int, float);
     callback close();
-    property <color> accent: root.effect == "ECHO" ? #eb870f
-        : root.effect == "FLANGER" ? #b44ae0
-        : root.effect == "DELAY" ? #27c7c7
-        : #2d85cd;
-    width: 952px;
+    width: 976px;
     height: 474px;
-    background: #000000;
+    background: Tone.canvas;
     // Takes the taps that miss the buttons, away from the page below.
     TouchArea { }
-    Text { height: 33px; x: 16px; y: 10px; text: "BEAT FX"; color: #f5f0ed; font-size: 22px; font-weight: 700; }
-    Text { height: 26px; x: 130px; y: 15px; text: root.effect; color: root.accent; font-size: 17px; font-weight: 700; }
-    FxChoice {
-        x: 812px;
+    Text { height: 40px; x: 10px; y: 8px; text: "BEAT FX"; color: Tone.ink; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+    Tag {
+        x: 134px;
+        y: 14px;
+        width: 240px;
+        height: 28px;
+        text: root.effect + " · " + root.beat + " · " + (root.target == 1 ? "DECK 1" : root.target == 2 ? "DECK 2" : "BOTH");
+        tone: root.on ? Tone.coral : Tone.muted;
+        tint: root.on ? Tone.coral-tint : Tone.panel;
+    }
+    PadButton {
+        x: 834px;
         y: 8px;
         width: 132px;
-        height: 44px;
+        height: 42px;
         text: "CLOSE";
-        tint: #574b45;
         clicked => { root.close(); }
     }
-    Text { height: 20px; x: 16px; y: 60px; text: "EFFECT"; color: #a3958e; font-size: 13px; }
     for item[i] in [
-        { name: "FILTER", tint: #2d85cd },
-        { name: "ECHO", tint: #eb870f },
-        { name: "FLANGER", tint: #b44ae0 },
-        { name: "DELAY", tint: #27c7c7 },
+        { name: "FILTER", icon: @image-url("icons/fx-filter.png") },
+        { name: "ECHO", icon: @image-url("icons/fx-echo.png") },
+        { name: "FLANGER", icon: @image-url("icons/fx-flanger.png") },
+        { name: "DELAY", icon: @image-url("icons/fx-delay.png") },
     ]: FxChoice {
-        x: 16px + i * 198px;
-        y: 80px;
-        width: 190px;
-        height: 60px;
+        x: 10px + Math.mod(i, 2) * 166px;
+        y: 58px + Math.floor(i / 2) * 172px;
+        width: 158px;
+        height: 164px;
         text: item.name;
-        tint: item.tint;
-        ink: item.tint;
-        border-color: self.selected ? item.tint : item.tint.darker(60%);
+        icon: item.icon;
+        pictured: true;
+        size: 18px;
         selected: item.name == root.effect;
         clicked => { root.set(0, i); }
     }
-    Text { height: 20px; x: 16px; y: 156px; text: "BEAT"; color: #a3958e; font-size: 13px; }
-    for name[i] in ["1/4", "1/2", "1", "2", "4"]: FxChoice {
-        x: 16px + i * 158px;
-        y: 176px;
-        width: 150px;
-        text: name;
-        tint: root.accent;
-        selected: name == root.beat;
-        clicked => { root.set(1, i); }
-    }
-    Text { height: 20px; x: 16px; y: 248px; text: "CHANNEL"; color: #a3958e; font-size: 13px; }
     for item[i] in [
-        { name: "DECK 1", tint: #e64c0c },
-        { name: "DECK 2", tint: #00e5ff },
-        { name: "BOTH", tint: #f5f0ed },
+        { name: "DECK 1", tone: Tone.coral, tint: Tone.coral-tint },
+        { name: "DECK 2", tone: Tone.cobalt, tint: Tone.cobalt-tint },
+        { name: "BOTH", tone: Tone.ink, tint: Tone.raised },
     ]: FxChoice {
-        x: 16px + i * 198px;
-        y: 268px;
-        width: 190px;
+        x: 10px + i * 111px;
+        y: 402px;
+        width: 102px;
+        height: 64px;
         text: item.name;
+        size: 16px;
+        barred: false;
+        tone: item.tone;
         tint: item.tint;
-        ink: item.tint;
+        ink: item.tone;
         // Deck 1, deck 2 and both are channels 1, 2 and 0.
         selected: Math.mod(i + 1, 3) == root.target;
         clicked => { root.set(2, Math.mod(i + 1, 3)); }
     }
-    Text { height: 20px; x: 16px; y: 340px; text: "DEPTH"; color: #a3958e; font-size: 13px; }
     Rectangle {
-        x: 16px;
-        y: 360px;
-        width: 690px;
-        height: 60px;
-        border-radius: 6px;
-        border-width: 2px;
-        border-color: #38251e;
-        background: #000000;
-        Rectangle {
-            x: 2px;
-            y: 2px;
-            width: (parent.width - 4px) * root.depth / 100;
-            height: parent.height - 4px;
-            border-radius: 4px;
-            background: root.accent;
-        }
-        // Down on the bar and dragged along it, as the depth knob turns.
-        slide := TouchArea {
-            changed pressed => {
-                if (self.pressed) {
-                    root.set(3, max(0, min(1, self.mouse-x / self.width)) * 127);
-                }
-            }
-            moved => { root.set(3, max(0, min(1, self.mouse-x / self.width)) * 127); }
+        x: 344px;
+        y: 58px;
+        width: 416px;
+        height: 130px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Tone.line;
+        background: Tone.panel;
+        Text { height: 20px; x: 12px; y: 8px; text: "BEAT"; color: Tone.soft; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+        for name[i] in ["1/4", "1/2", "1", "2", "4"]: FxChoice {
+            x: 11px + i * 80px;
+            y: 36px;
+            width: 74px;
+            height: 84px;
+            text: name;
+            selected: name == root.beat;
+            clicked => { root.set(1, i); }
         }
     }
-    Text {
-        x: 712px;
-        y: 360px;
-        width: 92px;
-        height: 60px;
-        text: root.depth + "%";
-        color: root.accent;
-        font-size: 26px;
-        font-weight: 700;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    // FX ON: filled green while on, a green outline while off.
     Rectangle {
-        x: 812px;
-        y: 80px;
-        width: 132px;
-        height: 340px;
-        border-radius: 8px;
-        border-width: 2px;
-        border-color: #00ff66;
-        background: root.on ? #00ff66 : toggle.pressed ? #0b2614 : #000000;
+        x: 344px;
+        y: 196px;
+        width: 416px;
+        height: 270px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Tone.line;
+        background: Tone.panel;
+        Text { height: 20px; x: 12px; y: 8px; text: "DEPTH"; color: Tone.soft; font-size: 14px; font-weight: 700; vertical-alignment: center; }
         Text {
-            height: parent.height;
+            x: 200px;
+            y: 40px;
+            width: 202px;
+            height: 48px;
+            text: root.depth + "%";
+            color: Tone.ink;
+            font-size: 36px;
+            font-weight: 700;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: 13px;
+            y: 116px;
+            width: 390px;
+            height: 64px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: Tone.line-hi;
+            background: Tone.well;
+            Rectangle {
+                x: 6px;
+                y: 10px;
+                width: (parent.width - 12px) * root.depth / 100;
+                height: 44px;
+                background: root.on ? Tone.coral : Tone.dim;
+            }
+            Rectangle {
+                x: 2px + (parent.width - 12px) * root.depth / 100;
+                y: 6px;
+                width: 8px;
+                height: 52px;
+                border-radius: 2px;
+                background: Tone.ink;
+            }
+            // Down on the bar and dragged along it, as the depth knob turns.
+            slide := TouchArea {
+                changed pressed => {
+                    if (self.pressed) {
+                        root.set(3, max(0, min(1, (self.mouse-x - 6px) / (self.width - 12px))) * 127);
+                    }
+                }
+                moved => { root.set(3, max(0, min(1, (self.mouse-x - 6px) / (self.width - 12px))) * 127); }
+            }
+        }
+        for name[i] in ["0", "25", "50", "75", "100"]: Text {
+            x: 19px + i * 94.5px - 25px;
+            y: 194px;
+            width: 50px;
+            height: 22px;
+            text: name;
+            color: Tone.soft;
+            font-size: 14px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    // FX ON: mint with its light on, neutral while off.
+    Rectangle {
+        x: 770px;
+        y: 58px;
+        width: 196px;
+        height: 408px;
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: root.on ? Tone.mint : Tone.line-hi;
+        background: toggle.pressed ? Tone.raised : root.on ? Tone.mint-tint : Tone.panel;
+        if root.on: Rectangle { x: 0px; y: 0px; width: parent.width; height: 6px; background: Tone.mint; }
+        Rectangle { x: 90px; y: 146px; width: 16px; height: 16px; border-radius: 8px; background: root.on ? Tone.mint : Tone.dim; }
+        Text {
+            y: 172px;
+            width: parent.width;
+            height: 40px;
             text: root.on ? "FX ON" : "FX OFF";
-            color: root.on ? #000000 : #00ff66;
-            font-size: 28px;
+            color: root.on ? Tone.ink : Tone.soft;
+            font-size: 24px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            y: 214px;
+            width: parent.width;
+            height: 20px;
+            text: root.on ? "ENGAGED" : "TAP TO ENGAGE";
+            color: root.on ? Tone.mint : Tone.muted;
+            font-size: 14px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            y: 236px;
+            width: parent.width;
+            height: 20px;
+            text: root.effect + " · " + root.beat;
+            color: Tone.soft;
+            font-size: 14px;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -1129,7 +1351,8 @@ component FxPage inherits Rectangle {
     }
 }
 
-// The Beat FX at a glance, right of the lanes; a tap opens the FX page.
+// The Beat FX at a glance, right of the lanes; a tap opens the FX page. While the effect
+// is on, the effect, the routed channels and the depth take the coral; off, they stay dim.
 component FxPanel inherits Rectangle {
     in property <string> effect;
     in property <string> beat;
@@ -1139,93 +1362,82 @@ component FxPanel inherits Rectangle {
     callback open();
     width: 64px;
     height: 424px;
-    // Black, as the rail and the deck cards (the owner asked, 2026-11-26).
-    background: #000000;
+    border-radius: 4px;
     border-width: 1px;
-    // Each effect has its colour, as on the donor's overview (`ui_overview_fx_effect_color`):
-    // FILTER blue, ECHO amber, FLANGER violet, DELAY teal. While the effect is on, the
-    // panel's edge, the FX label, the effect, the routed channels, the beat and the depth
-    // take it; off, they stay dim.
-    property <color> tint: root.effect == "ECHO" ? #eb870f
-        : root.effect == "FLANGER" ? #b44ae0
-        : root.effect == "DELAY" ? #27c7c7
-        : #2d85cd;
-    border-color: root.on ? root.tint : #38251e;
+    border-color: Tone.line;
+    background: Tone.panel;
     TouchArea {
         clicked => { root.open(); }
     }
-    // While the effect is on, the FX label blinks in its colour.
+    // While the effect is on, the FX label blinks.
     property <bool> lit;
     Timer {
         interval: 400ms;
         running: root.on;
         triggered => { root.lit = !root.lit; }
     }
+    Text { x: 4px; y: 4px; width: 56px; height: 24px; text: "FX"; color: !root.on ? Tone.muted : root.lit ? Tone.coral : #6e3420; font-size: 16px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
     Rectangle {
-        x: 4px;
-        y: 4px;
-        width: 56px;
-        height: 22px;
-        background: !root.on ? #1e1511 : root.lit ? root.tint : root.tint.darker(70%);
-        Text { height: parent.height; text: "FX"; color: root.on && root.lit ? #100c08 : #f5f0ed; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
-    }
-    Rectangle {
-        x: 4px;
+        x: 3px;
         y: 30px;
-        width: 56px;
+        width: 58px;
         height: 34px;
+        border-radius: 4px;
         border-width: 1px;
-        border-color: root.on ? root.tint : #574b45;
-        background: root.on ? root.tint : transparent;
-        Text { height: parent.height; text: root.effect; color: root.on ? #100c08 : #a3958e; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+        border-color: root.on ? Tone.coral : Tone.line-hi;
+        background: root.on ? Tone.coral-tint : Tone.raised;
+        Text { height: parent.height; text: root.effect; color: root.on ? Tone.coral : Tone.soft; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
     }
-    Text { height: 17px; x: 0px; y: 68px; width: 64px; text: "TARGET"; color: #a3958e; font-size: 11px; horizontal-alignment: center; }
+    Text { height: 17px; x: 0px; y: 68px; width: 64px; text: "TARGET"; color: Tone.muted; font-size: 11px; horizontal-alignment: center; }
     for pill in 2: Rectangle {
-        x: 5px + pill * 29px;
-        y: 84px;
-        width: 25px;
-        height: 22px;
-        border-radius: 11px;
+        x: 4px + pill * 29px;
+        y: 85px;
+        width: 27px;
+        height: 24px;
+        border-radius: 4px;
         border-width: 1px;
         property <bool> routed: root.on && (root.target == 0 || root.target == pill + 1);
-        border-color: self.routed ? root.tint : #574b45;
-        background: self.routed ? root.tint : #000000;
-        Text { height: parent.height; text: pill + 1; color: parent.routed ? #100c08 : #a3958e; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+        border-color: self.routed ? Tone.coral : Tone.line;
+        background: self.routed ? Tone.coral-tint : Tone.raised;
+        Text { height: parent.height; text: pill + 1; color: parent.routed ? Tone.coral : Tone.muted; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
     }
-    Text { height: 17px; x: 0px; y: 112px; width: 64px; text: "BEAT"; color: #a3958e; font-size: 11px; horizontal-alignment: center; }
+    Text { height: 17px; x: 0px; y: 114px; width: 64px; text: "BEAT"; color: Tone.muted; font-size: 11px; horizontal-alignment: center; }
     Rectangle {
-        x: 12px;
-        y: 128px;
-        width: 40px;
+        x: 4px;
+        y: 131px;
+        width: 56px;
         height: 26px;
+        border-radius: 4px;
         border-width: 1px;
-        border-color: root.on ? root.tint : #574b45;
-        Text { height: parent.height; text: root.beat; color: root.on ? #f5f0ed : #a3958e; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+        border-color: Tone.line-hi;
+        background: Tone.raised;
+        Text { height: parent.height; text: root.beat; color: root.on ? Tone.ink : Tone.soft; font-size: 14px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
     }
-    Text { height: 17px; x: 0px; y: 160px; width: 64px; text: "DEPTH"; color: #a3958e; font-size: 11px; horizontal-alignment: center; }
+    Text { height: 17px; x: 0px; y: 163px; width: 64px; text: "DEPTH"; color: Tone.muted; font-size: 11px; horizontal-alignment: center; }
     Rectangle {
-        x: 22px;
-        y: 176px;
-        width: 20px;
-        height: parent.height - 212px;
+        x: 24px;
+        y: 182px;
+        width: 16px;
+        height: parent.height - 218px;
         border-width: 1px;
-        border-color: #574b45;
+        border-color: Tone.line;
+        background: Tone.well;
         Rectangle {
             x: 1px;
             y: parent.height - 1px - self.height;
-            width: 18px;
+            width: 14px;
             height: (parent.height - 2px) * root.depth / 100;
-            background: root.on ? root.tint : #574b45;
+            background: root.on ? Tone.coral : Tone.dim;
         }
     }
-    Text { height: 21px; x: 0px; y: parent.height - 30px; width: 64px; text: root.depth + "%"; color: #f5f0ed; font-size: 14px; horizontal-alignment: center; }
+    Text { height: 21px; x: 0px; y: parent.height - 30px; width: 64px; text: root.depth + "%"; color: Tone.ink; font-size: 14px; font-weight: 700; horizontal-alignment: center; }
 }
 
 export component Overview inherits Window {
     width: 1024px;
     height: 600px;
     default-font-family: "DejaVu Sans";
-    background: #000000;
+    background: Tone.canvas;
     in property <string> title-1;
     in property <string> title-2;
     in property <string> elapsed-1;
@@ -1302,7 +1514,6 @@ export component Overview inherits Window {
     in property <int> cover-shine: -1000;
     // The screensaver's saying, 0 to 2: it changes every minute.
     in property <int> cover-quote;
-    // How far the other deck's beat is ahead of the master's ("+12 ms"), or a dash.
 
     // Deck 0 or 1: PLAY pressed, CUE down or up.
     callback play(int);
@@ -1336,14 +1547,14 @@ export component Overview inherits Window {
     // Each tab has a page. The FX panel opens page 4, which no tab marks.
     in-out property <int> active-tab: 0;
 
-    // The pages, on a rail at the left: icons only, on black.
+    // The pages, on a rail at the left: icons only.
     Rectangle {
         x: 0px;
         y: 0px;
         width: 48px;
         height: 600px;
-        background: #000000;
-        Rectangle { x: 47px; width: 1px; height: 600px; background: #38251e; }
+        background: Tone.panel;
+        Rectangle { x: 47px; width: 1px; height: 600px; background: Tone.line; }
         RailButton {
             y: 0px;
             icon: @image-url("icons/overview.png");
@@ -1383,7 +1594,8 @@ export component Overview inherits Window {
         x: 52px;
         y: 8px;
         number: 1;
-        accent: #e64c0c;
+        accent: Tone.coral;
+        tint: Tone.coral-tint;
         playing: root.playing-1;
         cover: root.cover-1;
         has-cover: root.has-cover-1;
@@ -1395,7 +1607,8 @@ export component Overview inherits Window {
         x: 52px;
         y: 232px;
         number: 2;
-        accent: #00e5ff;
+        accent: Tone.cobalt;
+        tint: Tone.cobalt-tint;
         playing: root.playing-2;
         cover: root.cover-2;
         has-cover: root.has-cover-2;
@@ -1403,11 +1616,11 @@ export component Overview inherits Window {
         cue(down) => { root.cue(1, down); }
     }
     // Rust draws here: the two waveforms.
-    Rectangle { visible: root.active-tab == 0; x: 129px; y: 8px; width: 814px; height: 200px; background: #000000; }
-    Rectangle { visible: root.active-tab == 0; x: 129px; y: 232px; width: 814px; height: 200px; background: #000000; }
+    Rectangle { visible: root.active-tab == 0; x: 129px; y: 8px; width: 814px; height: 200px; background: Tone.well; }
+    Rectangle { visible: root.active-tab == 0; x: 129px; y: 232px; width: 814px; height: 200px; background: Tone.well; }
     // Between the lanes: the phase strip, which Rust draws (no offset label since
     // 2026-12-06, the owner's choice).
-    Rectangle { visible: root.active-tab == 0; x: 129px; y: 208px; width: 814px; height: 24px; background: #202020; }
+    Rectangle { visible: root.active-tab == 0; x: 129px; y: 208px; width: 814px; height: 24px; background: Tone.panel; }
 
     FxPanel {
         visible: root.active-tab == 0;
@@ -1480,15 +1693,16 @@ export component Overview inherits Window {
     if root.active-tab == 2: Rectangle {
         x: 48px;
         y: 0px;
-        width: 952px;
+        width: 976px;
         height: 474px;
-        background: #000000;
+        background: Tone.canvas;
         // Takes the taps that miss the pads and buttons, away from the page below.
         TouchArea { }
         CueDeck {
-            x: 0px;
+            x: 10px;
             number: 1;
-            accent: #e64c0c;
+            accent: Tone.coral;
+            accent-tint: Tone.coral-tint;
             title: root.title-1;
             loaded: root.loaded-1;
             tiles: root.cues-1;
@@ -1500,11 +1714,11 @@ export component Overview inherits Window {
             forget(n) => { root.memory-delete(0, n); }
             reset => { root.memory-reset(0); }
         }
-        Rectangle { x: 475px; y: 8px; width: 2px; height: 458px; background: #38251e; }
         CueDeck {
-            x: 476px;
+            x: 492px;
             number: 2;
-            accent: #00e5ff;
+            accent: Tone.cobalt;
+            accent-tint: Tone.cobalt-tint;
             title: root.title-2;
             loaded: root.loaded-2;
             tiles: root.cues-2;
@@ -1526,42 +1740,45 @@ export component Overview inherits Window {
         y: root.active-tab == 0 ? 438px : 478px;
         width: 482px;
         height: root.active-tab == 0 ? 156px : 116px;
-        border-radius: 3px;
+        border-radius: 4px;
         border-width: 1px;
-        // The outline in its deck's colour (the owner's choice, 2026-12-06).
-        border-color: deck == 0 ? #e64c0c : #00e5ff;
-        background: #000000;
-        Rectangle { x: 7px; y: 8px; width: 6px; height: 22px; background: deck == 0 ? #e64c0c : #00e5ff; }
+        border-color: Tone.line;
+        background: Tone.panel;
+        // Its deck's colour down the left edge.
+        Rectangle { x: 0px; y: 0px; width: 3px; height: parent.height; background: deck == 0 ? Tone.coral : Tone.cobalt; }
         // With no track the title's place says so, as the Hot Cues page does.
         property <bool> empty: status == "EMPTY";
         Text {
-            x: 21px;
+            x: 8px;
             y: 6px;
             width: 352px;
             height: 26px;
             text: empty ? "NO TRACK" : deck == 0 ? root.title-1 : root.title-2;
-            color: empty ? #a3958e : #f5f0ed;
+            color: empty ? Tone.muted : Tone.ink;
             font-size: 18px;
+            font-weight: 700;
             overflow: elide;
             vertical-alignment: center;
         }
         // The key and the deck's state, as tags at the title's end.
         property <string> key: deck == 0 ? root.key-1 : root.key-2;
         property <string> status: deck == 0 ? root.status-1 : root.status-2;
-        // The key above Q, green as PAUSE; the state beside it.
+        // The key above Q, in mint; the state beside it.
         if key != "": Tag {
             x: 429px;
             y: 8px;
             width: 44px;
             text: key;
-            tint: #00ff66;
+            tone: Tone.mint;
+            tint: Tone.mint-tint;
         }
         if status != "": Tag {
-            x: 371px;
+            x: 366px;
             y: 8px;
-            width: 54px;
+            width: 58px;
             text: status;
-            tint: status == "SYNC" ? (deck == 0 ? #e64c0c : #00e5ff) : status == "LOOP" ? #ff7700 : #574b45;
+            tone: status == "SYNC" ? Tone.cobalt : status == "LOOP" ? Tone.coral : Tone.muted;
+            tint: status == "SYNC" ? Tone.cobalt-tint : status == "LOOP" ? Tone.coral-tint : Tone.raised;
         }
         // Rust draws the overview here. A tap on it moves the track there.
         Rectangle {
@@ -1569,7 +1786,7 @@ export component Overview inherits Window {
             y: root.active-tab == 0 ? 72px : 70px;
             width: 466px;
             height: root.active-tab == 0 ? 80px : 45px;
-            background: #000000;
+            background: Tone.well;
             TouchArea {
                 clicked => {
                     root.overview-seek(deck, self.pressed-x / self.width);
@@ -1667,7 +1884,7 @@ export component Overview inherits Window {
             text: root.cover-quote == 0 ? "“Without music, life would be a mistake.”"
                 : root.cover-quote == 1 ? "“Music is liquid architecture; architecture is frozen music.”"
                 : "“Techno is everything you haven't imagined yet.”";
-            color: #a3958e;
+            color: Tone.soft;
             font-size: 22px;
             horizontal-alignment: center;
         }
@@ -1677,7 +1894,7 @@ export component Overview inherits Window {
             text: root.cover-quote == 0 ? "- Friedrich Nietzsche -"
                 : root.cover-quote == 1 ? "- Goethe -"
                 : "- Jeff Mills -";
-            color: #b7410e;
+            color: Tone.coral;
             font-size: 16px;
             horizontal-alignment: center;
         }
@@ -1685,8 +1902,8 @@ export component Overview inherits Window {
             y: 420px;
             width: 1024px;
             text: "UPDATING FIRMWARE";
-            color: #ff0033;
-            font-size: 28px;
+            color: Tone.coral;
+            font-size: 24px;
             font-weight: 700;
             horizontal-alignment: center;
         }
@@ -1694,7 +1911,7 @@ export component Overview inherits Window {
             y: 470px;
             width: 1024px;
             text: "Keep the deck switched on. It restarts when the update is in.";
-            color: #a3958e;
+            color: Tone.soft;
             font-size: 18px;
             horizontal-alignment: center;
         }

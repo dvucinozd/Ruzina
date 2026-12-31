@@ -129,13 +129,12 @@ const PHASE_HALVES: [Area; 2] = [
         height: 9,
     },
 ];
-/// The phase strip: dark grey, a few shades above black, with deck 1's beats in bright
-/// red and deck 2's in bright blue, and a white playhead, apart from both (the owner's
-/// choice, 2026-11-26). Greys whose RGB565 green is twice their red stay neutral.
-const PHASE_BACK: u16 = rgb(0x20, 0x20, 0x20);
-const PHASE_MIDDLE: u16 = rgb(0x40, 0x40, 0x40);
-const PHASE_TICKS: [u16; 2] = [rgb(0xff, 0x00, 0x33), rgb(0x00, 0x66, 0xff)];
-const PHASE_PLAYHEAD: u16 = rgb(0xf5, 0xf0, 0xed);
+/// The phase strip: the cards' dark surface, with deck 1's beats in coral and deck 2's in
+/// cobalt, as the decks are marked everywhere, and a white playhead, apart from both.
+const PHASE_BACK: u16 = rgb(0x14, 0x17, 0x1f);
+const PHASE_MIDDLE: u16 = rgb(0x2e, 0x35, 0x45);
+const PHASE_TICKS: [u16; 2] = [rgb(0xf2, 0x64, 0x30), rgb(0x4c, 0x8d, 0xff)];
+const PHASE_PLAYHEAD: u16 = rgb(0xf6, 0xf8, 0xfa);
 const DIRECT: [Area; 7] = [
     LANES[0], LANES[1], MINIS[0], MINIS[1], METERS[0], METERS[1], PHASE,
 ];
@@ -156,55 +155,56 @@ const QUOTE_MS: u64 = 60_000;
 const QUOTES: u64 = 3;
 /// The Library page's rows.
 const LIBRARY_ROWS: u32 = 10;
-// The owner's Rust palette (`docs/reviews/2026-11-21-rust-palette.md`). The main
-// background is black (the owner's choice, 2026-11-26; it was #100C08).
-const PANEL: u16 = rgb(0x00, 0x00, 0x00);
-/// The meters: acid green to 0 dB, deep coral red above it, laser red at the top.
-const METER_OFF: u16 = rgb(0x2a, 0x1b, 0x14);
-const METER_GREEN: u16 = rgb(0x39, 0xff, 0x14);
-const METER_AMBER: u16 = rgb(0xe6, 0x19, 0x3c);
-const METER_RED: u16 = rgb(0xff, 0x00, 0x33);
+// The "Midnight Club Precision" palette the owner locked (2026-12-31): `Tone` in
+// `ui/overview.slint` has the same colours.
+const PANEL: u16 = rgb(0x0b, 0x0d, 0x11);
+/// The meters: mint to 0 dB, amber above it, coral at the top.
+const METER_OFF: u16 = rgb(0x1e, 0x23, 0x2e);
+const METER_GREEN: u16 = rgb(0x34, 0xd3, 0x99);
+const METER_AMBER: u16 = rgb(0xf0, 0xb4, 0x29);
+const METER_RED: u16 = rgb(0xf2, 0x64, 0x30);
 
-const BACKGROUND: u16 = rgb(0x00, 0x00, 0x00);
-const BEAT_LINE: u16 = rgb(0x38, 0x25, 0x1e);
-const BAR_LINE: u16 = rgb(0x57, 0x4b, 0x45);
-/// Neon green (the owner's choice, 2026-12-06; it was rekordbox's red).
-const PLAYHEAD: u16 = rgb(0x39, 0xff, 0x14);
+const BACKGROUND: u16 = rgb(0x08, 0x0a, 0x0d);
+const BEAT_LINE: u16 = rgb(0x1e, 0x23, 0x2e);
+const BAR_LINE: u16 = rgb(0x38, 0x41, 0x54);
+/// Mint, as PLAY.
+const PLAYHEAD: u16 = rgb(0x34, 0xd3, 0x99);
 const PLAYHEAD_X: usize = LANE_WIDTH / 2;
 /// Refreshes per frame of the deck screen: up to 61 frames a second. The lanes move at
 /// every refresh however long a frame takes (`LaneCache`).
 const REFRESHES_PER_FRAME: u32 = 1;
-const PLAYED_SHADE: u16 = rgb(0x38, 0x25, 0x1e);
+const PLAYED_SHADE: u16 = rgb(0x1e, 0x23, 0x2e);
 /// As the lanes' playhead.
 const MINI_PLAYHEAD: u16 = PLAYHEAD;
 /// The waveform by frequency: lows, mids and highs, as rekordbox's 3-band view (blue,
-/// gold, white; the owner's choice, 2026-11-26). Rekordbox's detail waveform (PWV3)
+/// amber, white; the owner's choice). Rekordbox's detail waveform (PWV3)
 /// has no bands, only how white each column is, 0 to 7: the whiter, the brighter the
 /// sound, so 0 to 2 draw as lows, 3 and 4 as mids, 5 to 7 as highs.
-const BANDS: [[u8; 3]; 3] = [[0x2f, 0x6b, 0xff], [0xe0, 0xa0, 0x40], [0xf5, 0xf0, 0xed]];
+const BANDS: [[u8; 3]; 3] = [[0x4c, 0x8d, 0xff], [0xe5, 0xa9, 0x3b], [0xf6, 0xf8, 0xfa]];
 /// A track's last stretch: its time left blinks red, `BLINK_MS` on and off.
 const ENDING_MS: u32 = 30_000;
 const BLINK_MS: u64 = 500;
 const LOWS: u16 = rgb(BANDS[0][0], BANDS[0][1], BANDS[0][2]);
 const MIDS: u16 = rgb(BANDS[1][0], BANDS[1][1], BANDS[1][2]);
 const HIGHS: u16 = rgb(BANDS[2][0], BANDS[2][1], BANDS[2][2]);
-/// The acid green triangle on each bar line, for beat matching: its base at the lane's
+/// The mint triangle on each bar line, for beat matching: its base at the lane's
 /// edge towards the other deck, pointing into the lane.
-const BAR_CAP: u16 = rgb(0x39, 0xff, 0x14);
+const BAR_CAP: u16 = rgb(0x34, 0xd3, 0x99);
 const BAR_CAP_REACH: i64 = 6;
 const BAR_CAP_HEIGHT: usize = 8;
 /// Hot Cues A to H: a line through the lane and a flag at the edge away from the bar
 /// triangles.
-/// A to D as the spec has them; E to H chosen with the owner (2026-11-21).
+/// Four pigments, over the pads' top row and again over the bottom one: coral, cobalt,
+/// mint, amber.
 const CUE_RGB: [[u8; 3]; 8] = [
-    [0x00, 0xff, 0x66],
-    [0x00, 0xe5, 0xff],
-    [0xff, 0x00, 0x33],
-    [0xff, 0xd6, 0x00],
-    [0xa2, 0x59, 0xff],
-    [0xff, 0x2e, 0xc4],
-    [0x2f, 0x6b, 0xff],
-    [0xb6, 0xff, 0x00],
+    [0xf2, 0x64, 0x30],
+    [0x4c, 0x8d, 0xff],
+    [0x34, 0xd3, 0x99],
+    [0xf0, 0xb4, 0x29],
+    [0xf2, 0x64, 0x30],
+    [0x4c, 0x8d, 0xff],
+    [0x34, 0xd3, 0x99],
+    [0xf0, 0xb4, 0x29],
 ];
 const CUE_COLORS: [u16; 8] = {
     let mut colors = [0; 8];
@@ -218,18 +218,18 @@ const CUE_COLORS: [u16; 8] = {
 };
 const CUE_FLAG_WIDTH: i64 = 7;
 const CUE_FLAG_HEIGHT: usize = 7;
-/// Rekordbox's memory cues, in warm white (red is Hot Cue C's): a line through the lane
+/// Rekordbox's memory cues, in white, apart from the Hot Cues: a line through the lane
 /// (and at a memory loop's end), and at its start a triangle at the Hot Cue flags' edge,
 /// pointing into the lane. The overview marks them at its top and bottom.
-const MEMORY: u16 = rgb(0xf5, 0xf0, 0xed);
+const MEMORY: u16 = rgb(0xf6, 0xf8, 0xfa);
 const MEMORY_FLAG_REACH: i64 = 5;
 const MEMORY_FLAG_HEIGHT: usize = 7;
 const MINI_MEMORY_ROWS: usize = 5;
 /// The running loop: its ends as lines, and its span shaded behind the waveform.
-const LOOP_EDGE: u16 = rgb(0xff, 0x77, 0x00);
-const LOOP_SHADE: u16 = rgb(0x30, 0x1c, 0x00);
+const LOOP_EDGE: u16 = rgb(0xf2, 0x64, 0x30);
+const LOOP_SHADE: u16 = rgb(0x2a, 0x15, 0x10);
 /// The white edge on loud peaks (from `lane_column`'s loudness).
-const TIP: u16 = rgb(0xf5, 0xf0, 0xed);
+const TIP: u16 = rgb(0xf6, 0xf8, 0xfa);
 
 const fn rgb(red: u8, green: u8, blue: u8) -> u16 {
     ((red as u16 >> 3) << 11) | ((green as u16 >> 2) << 5) | (blue as u16 >> 3)
@@ -442,10 +442,12 @@ fn sync_rows(model: &slint::VecModel<SettingLine>, lines: alloc::vec::Vec<Settin
 fn show_settings(models: &SettingsModels, uptime_ms: u64) {
     use core::sync::atomic::Ordering::Relaxed;
     let stats: [u32; 8] = core::array::from_fn(|i| deck_view::STATS[i].load(Relaxed));
-    let line = |label: &str, value: alloc::string::String| SettingLine {
+    let toned = |label: &str, value: alloc::string::String, tone: i32| SettingLine {
         label: label.into(),
         value: value.into(),
+        tone,
     };
+    let line = |label: &str, value: alloc::string::String| toned(label, value, 0);
     // Each stick's tracks.
     let mut left: alloc::vec::Vec<SettingLine> = ["USB 1", "USB 2"]
         .into_iter()
@@ -454,36 +456,29 @@ fn show_settings(models: &SettingsModels, uptime_ms: u64) {
             line(
                 label,
                 match deck_view::library_len(stick) {
-                    0 => "no tracks".into(),
-                    1 => "1 track".into(),
-                    tracks => alloc::format!("{tracks} tracks"),
+                    0 => "—".into(),
+                    tracks => alloc::format!("{tracks}"),
                 },
             )
         })
         .collect();
-    // Each deck on one line: its source rate, the audio buffered, and its underruns.
+    // Each deck's source rate and its underruns.
     for deck in 0..2 {
         let rate = stats[5 + deck];
-        let buffered = stats[3 + deck];
-        left.push(line(
-            if deck == 0 { "Deck 1" } else { "Deck 2" },
+        let underruns = stats[1 + deck];
+        left.push(toned(
+            if deck == 0 { "D1" } else { "D2" },
             if rate == 0 {
                 "no track".into()
             } else {
-                let buffered = match buffered.checked_mul(100).and_then(|b| b.checked_div(rate)) {
-                    Some(centiseconds) => {
-                        alloc::format!("{}.{:02} s", centiseconds / 100, centiseconds % 100)
-                    }
-                    None => "-".into(),
-                };
                 alloc::format!(
-                    "{}.{} kHz, {}, {} underruns",
+                    "{}.{}k · {} underruns",
                     rate / 1_000,
                     rate % 1_000 / 100,
-                    buffered,
-                    stats[1 + deck]
+                    underruns
                 )
             },
+            if underruns > 0 { 2 } else { 0 },
         ));
     }
     // SAFETY: IDF returns its static app description, valid for the program's life.
@@ -501,7 +496,11 @@ fn show_settings(models: &SettingsModels, uptime_ms: u64) {
             "Played",
             deck_view::clock((u64::from(stats[0]) * 1_000 / 48_000) as u32),
         ),
-        line("Limiter", alloc::format!("{} samples", stats[7])),
+        toned(
+            "Limiter",
+            alloc::format!("{} samples", stats[7]),
+            if stats[7] == 0 { 1 } else { 2 },
+        ),
         line("Hot Cues", hot_cue_state()),
         line(
             "Uptime",
@@ -531,9 +530,14 @@ fn show_settings(models: &SettingsModels, uptime_ms: u64) {
             }
             .into(),
         ),
-        line(
+        toned(
             "Last restart",
             crate::reset_text::short(crate::reset_text::full()).into(),
+            if crate::reset_text::expected(crate::reset_text::full()) {
+                0
+            } else {
+                2
+            },
         ),
     ];
     #[cfg(feature = "idf-web-remote")]
@@ -2288,7 +2292,7 @@ fn show_cover(ui: &Overview, deck: usize, cover: Option<&[u16]>) {
 /// The Hot Cues page as shown: each deck's cues by pad, and whether it has a track.
 type CueState = [([Option<u32>; 8], bool); 2];
 
-/// Shows each deck's eight pads: the cue's time, or how to set one.
+/// Shows each deck's eight pads: the cue's time, or a dash.
 fn show_cues(ui: &Overview, state: CueState) {
     for (deck, (cues, loaded)) in state.into_iter().enumerate() {
         let tiles: alloc::vec::Vec<CueTile> = (0..8)
@@ -2300,7 +2304,7 @@ fn show_cues(ui: &Overview, state: CueState) {
                         Some(ms) => {
                             alloc::format!("{}.{}", deck_view::clock(ms), ms / 100 % 10).into()
                         }
-                        None if loaded => "TAP TO SET".into(),
+                        None if loaded => "—".into(),
                         None => "".into(),
                     },
                     set: cues[pad].is_some(),

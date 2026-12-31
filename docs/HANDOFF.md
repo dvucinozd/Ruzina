@@ -727,6 +727,9 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   a P4 L1 cache invalidate. On s316 (all of main `00b2961b`) the owner checked sticks, the
   FLX4, the screen and the Web Remote: "sve radi", and a second OTA of the same image
   worked. The board keeps its v6.1 bootloader.
+- **Midnight Club (2026-12-31):** [the deck screen and the Web Remote redrawn](reviews/2026-12-31-midnight-club.md).
+  The owner's locked design for both: dark neutral surfaces, four pigments, larger text in
+  bold. The Web Remote's routes and JSON and the rectangles Rust draws in are unchanged.
 - **Images in this log:** which one the board keeps for play is on the
   [status page](DEVELOPMENT_STATUS.md#the-boards-images); this list does not say what is on
   the flash now.
@@ -1133,7 +1136,7 @@ ancestry-aware plan. Future upgrades must include those two additional plans.
 #71. Refresh their state before any publication and merge in dependency order.
 The owner subsequently authorized a separate repair PR above #72 and CI on its
 published head. See the publication continuation in the execution log and the
-[remote repair branch](https://github.com/dvucinozd/Ruzina/tree/ogranak/jc1060-review-fixes).
+remote repair branch `ogranak/jc1060-review-fixes` (since deleted; #73 was closed, not merged).
 PR #73 remains unmerged. The subsequent device campaign result is separate from
 the published offline validation; passing CI does not close its timing gate.
 

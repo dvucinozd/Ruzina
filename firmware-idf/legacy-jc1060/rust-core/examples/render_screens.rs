@@ -42,14 +42,14 @@ fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
 
 /// The cue colours A to H, as `slint_ui.rs` has them.
 const CUES: [(u8, u8, u8); 8] = [
-    (0x00, 0xff, 0x66),
-    (0x00, 0xe5, 0xff),
-    (0xff, 0x00, 0x33),
-    (0xff, 0xd6, 0x00),
-    (0xa2, 0x59, 0xff),
-    (0xff, 0x2e, 0xc4),
-    (0x2f, 0x6b, 0xff),
-    (0xb6, 0xff, 0x00),
+    (0xf2, 0x64, 0x30),
+    (0x4c, 0x8d, 0xff),
+    (0x34, 0xd3, 0x99),
+    (0xf0, 0xb4, 0x29),
+    (0xf2, 0x64, 0x30),
+    (0x4c, 0x8d, 0xff),
+    (0x34, 0xd3, 0x99),
+    (0xf0, 0xb4, 0x29),
 ];
 
 fn cues(set: &[usize], times: &[&str]) -> ModelRc<CueTile> {
@@ -59,7 +59,7 @@ fn cues(set: &[usize], times: &[&str]) -> ModelRc<CueTile> {
                 let (r, g, b) = CUES[pad];
                 CueTile {
                     letter: text(&((b'A' + pad as u8) as char).to_string()),
-                    time: text(set.iter().position(|&p| p == pad).map_or("", |i| times[i])),
+                    time: text(set.iter().position(|&p| p == pad).map_or("—", |i| times[i])),
                     set: set.contains(&pad),
                     tint: Color::from_rgb_u8(r, g, b),
                 }
@@ -140,7 +140,7 @@ fn demo(ui: &Overview) {
                 bpm: text(&format!("{}.0", 124 + i)),
                 key: text(["8A", "9A", "3B", "10A"][i % 4]),
                 time: text(if i % 3 == 0 { "10:24" } else { "5:12" }),
-                decks: text(if i == 0 { "1" } else { "" }),
+                decks: text(["", "D1", "", "D2", "D1 D2"].get(i).copied().unwrap_or("")),
                 selected: i == 2,
                 kind: if i == 0 { 2 } else { 0 },
                 fit: (i % 5) as i32,
@@ -150,14 +150,20 @@ fn demo(ui: &Overview) {
     let line = |label: &str, value: &str| SettingLine {
         label: text(label),
         value: text(value),
+        // The limiter at rest and a watchdog restart, as `show_settings` marks them.
+        tone: match label {
+            "Limiter" => 1,
+            "Last restart" => 2,
+            _ => 0,
+        },
     };
     // The lines `slint_ui::show_settings` gives a Web Remote build, the most there are.
     ui.set_setting_wifi(true);
     ui.set_settings_left(model(vec![
-        line("USB 1", "189 tracks"),
-        line("USB 2", "1 track"),
-        line("Deck 1", "44.1 kHz, 0.52 s, 0 underruns"),
-        line("Deck 2", "48.0 kHz, 0.50 s, 0 underruns"),
+        line("USB 1", "189"),
+        line("USB 2", "1"),
+        line("D1", "44.1k · 0 underruns"),
+        line("D2", "48.0k · 0 underruns"),
     ]));
     ui.set_settings_right(model(vec![
         line("Controller", "Pioneer DDJ-FLX4"),
@@ -237,7 +243,7 @@ fn main() {
     ui.set_active_tab(2);
     ui.set_memory_own_1(true);
     ui.set_memory_2(ui.get_memory_1());
-    let taps = [(350.0, 23.0), (826.0, 23.0), (938.0, 23.0)];
+    let taps = [(373.0, 34.0), (855.0, 34.0), (957.0, 34.0)];
     for &(x, y) in &taps {
         tap(&window, x, y);
     }

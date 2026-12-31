@@ -34,7 +34,7 @@ function harness() {
     clearTimeout:id=>{if(id&&timers[id-1]) timers[id-1].cleared=true;},
     fetch:(url,init)=>new Promise((resolve,reject)=>calls.push({url,init,resolve,reject}))});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../app.js'),'utf8')+
-    '\nglobalThis.testApi={control,pollStatus,renderDeck,dragging,renderSettings,settingParams,passwordProblem,changePassword,firmwareProblem,installFirmware};',context);
+    '\nglobalThis.testApi={control,pollStatus,renderDeck,dragging,renderSettings,settingParams,passwordProblem,changePassword,firmwareProblem,installFirmware,knobText,setView};',context);
   const status=(revision,boot=1)=>({stamp:{boot,sequence:calls.length,library_revision:revision},
     deck1:{state_text:'IDLE',pitch_percent:0},deck2:{state_text:'IDLE',pitch_percent:0},mixer:{}});
   const reply=(call,body)=>call.resolve({ok:true,json:async()=>body,text:async()=>''});
@@ -350,4 +350,28 @@ test('the search redraws the list once typing pauses, from the latest text',asyn
   assert.deepEqual(list.children.map(row=>row.children[0].children[0].textContent),['Alpha','Alps']);
   search.value='z'; search.listeners.input();
   assert.equal(h.timers.slice(before).filter(t=>t.delay===150).length,3,'a later key waits again');
+});
+test('a knob shows its figure: an EQ around 0.0, the filter around CTR',()=>{
+  const {knobText}=harness().context.testApi;
+  assert.deepEqual([0,8192,8200,16383].map(v=>knobText('eq_low',v)),['-12.0','0.0','0.0','+12.0']);
+  assert.deepEqual([0,4096,8192,8220,16383].map(v=>knobText('filter',v)),['LPF 100','LPF 50','CTR','CTR','HPF 100']);
+});
+test('a row is marked with the deck that has its track, from the same stick only',async()=>{
+  const h=harness(); const s=h.status(10); s.deck1={state_text:'READY',pitch_percent:0,track_key:42,source:1};
+  s.deck2={state_text:'READY',pitch_percent:0,track_key:7,source:2};
+  h.reply(h.calls[0],s); await h.flush();
+  const library=h.calls.find(c=>/api\/library/.test(c.url));
+  h.reply(library,{generation:10,tracks:[track('Mine'),{...track('Other'),track_key:7}],next:null}); await h.flush();
+  const marks=()=>h.document.querySelector('#tracks').children.map(row=>row.children[0].children[2].textContent||'');
+  assert.deepEqual(marks(),['ON D1','']);
+  assert.equal(h.document.querySelector('#tracks').children[0].children.length,4,'name, figures, LOAD 1, LOAD 2');
+  h.context.testApi.pollStatus(); const next=h.status(10); next.deck2={state_text:'READY',pitch_percent:0,track_key:42,source:1};
+  h.reply(h.calls[h.calls.length-1],next); await h.flush();
+  assert.deepEqual(marks(),['ON D2','']);
+});
+test('the button by the crossfader goes to the library and back',()=>{
+  const h=harness(); const button=h.document.querySelector('#to-library'); const page=h.document.querySelector('.console');
+  button.click(); assert.equal(page.dataset.view,'library'); assert.equal(button.textContent,'DUAL / MIX');
+  button.click(); assert.equal(page.dataset.view,'dual'); assert.equal(button.textContent,'LIBRARY');
+  h.context.testApi.setView('2'); assert.equal(page.dataset.padDeck,'2','the pads follow a deck\'s own view');
 });

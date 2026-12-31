@@ -17,86 +17,56 @@ TEXT = ImageFont.truetype(str(FONTS / 'segoeui.ttf'), 17)
 MONO = ImageFont.truetype(str(FONTS / 'consolab.ttf'), 18)
 SMALL = ImageFont.truetype(str(FONTS / 'consola.ttf'), 14)
 
-BACK = '#100c08'
-LINE = '#38251e'
-INK = '#f5f0ed'
-MUTED = '#a3958e'
+BACK = '#0b0d11'
+LINE = '#384154'
+INK = '#f6f8fa'
+MUTED = '#a0a8b8'
 
-# (group, [(hex, name, where)]) — as of the GUI pass, 2026-11-26 (s229).
+# (group, [(hex, name, where)]) — "Midnight Club Precision", 2026-12-31.
 GROUPS = [
     ('Pozadine i površine', [
-        ('#000000', 'Glavna pozadina (crna)', 'ekran, lane waveforma, mini waveformi, kartice decka, rail, FX stupac, sve stranice, boot, screensaver i UPDATING; neupaljeni gumbi i oznake'),
-        ('#202020', 'Tamnosiva', 'phase strip i oznaka „+12 ms”, zaglavlje Library, crte između redova u Library'),
-        ('#101010', 'Gotovo crna', 'svaki drugi red popisa na Settings'),
-        ('#1e1511', 'Smeđa površina', 'neodabrani izbori na Settings, gumb „FX” na FX panelu kad je ugašen'),
-        ('#2a1b14', 'Aktivni rail / meter ugašen', 'pozadina aktivne ikone na railu; ugašeni segment metera'),
-        ('#0b2614', 'Tamno zelena', 'MT uključen, odabrani red u Library, FX ON pritisnut'),
-        ('#2a2300', 'Tamno žuta', 'Q uključen'),
-        ('#301c00', 'Sjena loopa', 'raspon loopa iza waveforma'),
-    ]),
-    ('Linije i rubovi', [
-        ('#38251e', 'Rub', 'rubovi kartica i FX gumba, linija raila, razdjelnik Hot Cues; beat linije; odsvirani dio mini waveforma'),
-        ('#574b45', 'Prigušeni rub', 'neupaljeni MT/Q, BACK, BPM filter, sortiranje, CLOSE i FX rubovi; bar linije; status EMPTY'),
-        ('#404040', 'Sredina phase stripa', 'crta između polovica phase stripa'),
+        ('#0b0d11', 'Canvas', 'pozadina ekrana i svih stranica; razmaci u meterima'),
+        ('#14171f', 'Panel', 'rail, kartice deckova, FX stupac, popis u Library, kartice na Settings, Hot Cues i Beat FX; phase strip'),
+        ('#1e232e', 'Raised', 'gumbi, aktivna ikona na railu, odabrani red u Library, postavljeni pad; beat linije, odsvirani dio mini waveforma, ugašen segment metera'),
+        ('#080a0d', 'Well', 'ispod waveforma, prazan pad, kanal izbora na Settings, staza DEPTH'),
+        ('#262c3a', 'Rub', 'rubovi kartica i neupaljenih gumba, crte između redova'),
+        ('#384154', 'Istaknuti rub', 'rubovi postavljenih padova, pritisnut gumb; bar linije'),
+        ('#2e3545', 'Sredina phase stripa', 'crta između polovica'),
     ]),
     ('Tekst', [
-        ('#f5f0ed', 'Glavni tekst', 'naslovi, proteklo vrijeme, Library redovi, vrijednosti; memory cue linije, bijeli vrhovi i visoki u waveformu, bijela sredina phase stripa'),
-        ('#a3958e', 'Sekundarni tekst', 'preostalo vrijeme, oznake, zaglavlje Library, neupaljeni gumbi, izreka na screensaveru'),
-        ('#100c08', 'Tamni tekst na punim gumbima', 'D1/D2, puni PLAY/CUE/LOAD/BACK, odabrani FX izbori'),
+        ('#f6f8fa', 'Glavni tekst', 'naslovi, vrijeme, BPM, vrijednosti; memory cue linije, bijeli vrhovi, playhead phase stripa'),
+        ('#b8c0ce', 'Preostalo vrijeme', 'veliko preostalo vrijeme na kartici decka'),
+        ('#c8d0de', 'Vrijeme pada', 'vrijeme postavljenog Hot Cuea'),
+        ('#a0a8b8', 'Sekundarni tekst', 'izvođač, vrijeme, oznake na Settings, neupaljeni izbori'),
+        ('#848c9c', 'Prigušeni tekst', 'redni brojevi, natpisi na FX stupcu, ugašeni MT i Q, EMPTY'),
+        ('#4e5666', 'Nedostupno', 'prazan pad, gumb koji ne radi, stick kojeg nema'),
+        ('#9aa3b5', 'Ikone raila', 'ikone stranica koje nisu otvorene'),
     ]),
-    ('Decki i naglasci', [
-        ('#e64c0c', 'Deck 1 / Rust narančasta', 'D1, LOAD D1, DECK 1 na FX, pruga D1, aktivni rail, BPM, naslovi Settings, crta ispod zaglavlja Library, BPM filter'),
-        ('#00e5ff', 'Deck 2 / cijan', 'D2, LOAD D2, DECK 2 na FX, pruga D2, SYNC na D2; Hot Cue B'),
-        ('#b7410e', 'Hrđa', 'odabrani izbor na Settings, autor izreke na screensaveru'),
-        ('#ff7700', 'Narančasta', 'LOOP oznaka i LOOP u memory cueovima, oznaka foldera, key nepoznat; rubovi loopa'),
-    ]),
-    ('Stanja', [
-        ('#00ff66', 'Zelena', 'PLAY/PAUSE, MT, key oznaka, odabrani red, BACK, FX ON, key pristaje; Hot Cue A'),
-        ('#ffd600', 'Žuta', 'CUE, pitch, Q, sortiranje (gumbi i zaglavlje), faza; key +2; Hot Cue D'),
-        ('#ff0033', 'Žarko crvena', 'playhead i mini playhead, D1 u phase stripu, preostalo vrijeme u zadnjih 30 s, UPDATING FIRMWARE, vrh metera; Hot Cue C'),
-        ('#5c1020', 'Prigušena crvena', 'preostalo vrijeme u zadnjih 30 s dok trepće ugašeno'),
-        ('#ff2e63', 'Crvena brisanja', 'DELETE na Hot Cues'),
-        ('#0088ff', 'Plava', 'key +7'),
+    ('Pigmenti (rub od 2 px) i njihove tamne podloge', [
+        ('#f26430', 'Coral', 'Deck 1, rail, LOOP, DELETE, uključeni efekt, odabrani izbor na Settings, preostalo vrijeme u zadnjih 30 s; vrh metera; Hot Cue A i E'),
+        ('#2a1714', 'Coral podloga', ''),
+        ('#4c8dff', 'Cobalt', 'Deck 2, SYNC, key +7; Hot Cue B i F'),
+        ('#142136', 'Cobalt podloga', ''),
+        ('#34d399', 'Mint', 'PLAY, MT, FX ON, key koji pristaje, odabrani red i stick; playhead, bar trokut, meter do 0 dB; Hot Cue C i G'),
+        ('#112822', 'Mint podloga', ''),
+        ('#f0b429', 'Amber', 'CUE, pitch, Q, sortiranje, key +2, upozorenja na Settings; meter iznad 0 dB; Hot Cue D i H'),
+        ('#2a2212', 'Amber podloga', ''),
+        ('#1f7a5a', 'PAUSE rub', 'rub gumba PLAY dok deck stoji'),
+        ('#5c1020', 'Trepćuće ugašeno', 'preostalo vrijeme u zadnjih 30 s dok trepće'),
+        ('#6e3420', 'FX ugašeno', 'natpis FX dok trepće'),
     ]),
     ('Waveform (rekordbox 3-band)', [
-        ('#2f6bff', 'Niski', 'bjelina 0–2; isto kao Hot Cue G'),
-        ('#e0a040', 'Srednji', 'bjelina 3–4'),
-        ('#f5f0ed', 'Visoki', 'bjelina 5–7'),
-        ('#39ff14', 'Bar trokut', 'zeleni trokut na svakoj bar liniji'),
-    ]),
-    ('Phase strip', [
-        ('#ff0033', 'Deck 1', 'udarci D1 u gornjoj polovici'),
-        ('#0066ff', 'Deck 2', 'udarci D2 u donjoj polovici'),
-    ]),
-    ('Meteri', [
-        ('#39ff14', 'Do 0 dB', 'acid zelena'),
-        ('#e6193c', 'Iznad 0 dB', 'koraljno crvena (u kodu METER_AMBER)'),
-        ('#ff0033', 'Vrh', 'žarko crvena'),
-    ]),
-    ('Hot Cue A–H', [
-        ('#00ff66', 'A', 'linija i zastavica na velikom i mini waveformu, pločica na Hot Cues'),
-        ('#00e5ff', 'B', ''),
-        ('#ff0033', 'C', ''),
-        ('#ffd600', 'D', ''),
-        ('#a259ff', 'E', ''),
-        ('#ff2ec4', 'F', ''),
-        ('#2f6bff', 'G', ''),
-        ('#b6ff00', 'H', ''),
-    ]),
-    ('FX efekti', [
-        ('#eb870f', 'ECHO', 'FX panel i FX stranica: gumb efekta, odabrani BEAT i DEPTH'),
-        ('#b44ae0', 'FLANGER', ''),
-        ('#27c7c7', 'DELAY', ''),
-        ('#2d85cd', 'FILTER i ostali', ''),
+        ('#4c8dff', 'Niski', 'bjelina 0–2'),
+        ('#e5a93b', 'Srednji', 'bjelina 3–4'),
+        ('#f6f8fa', 'Visoki', 'bjelina 5–7'),
+        ('#2a1510', 'Sjena loopa', 'raspon loopa iza waveforma'),
     ]),
 ]
 
 # Colours close enough to confuse, for later passes.
 NEAR = [
-    ('#ff0033', '#ff2e63', '#e6193c', 'tri crvene: playhead, D1 faza i Hot Cue C; brisanje; iznad 0 dB'),
-    ('#00ff66', '#39ff14', '#b6ff00', 'tri zelene: stanja i Hot Cue A; meter i bar trokut; Hot Cue H'),
-    ('#2f6bff', '#0066ff', '#0088ff', 'tri plave: niski i Hot Cue G (iste); D2 faza; key +7'),
-    ('#e64c0c', '#ff7700', '#eb870f', 'tri narančaste: Deck 1; key nepoznat i loop; ECHO'),
+    ('#e5a93b', '#f0b429', None, 'dvije jantarne: srednji pojas waveforma; CUE, pitch i Q'),
+    ('#2a1714', '#2a1510', None, 'dvije coral podloge: gumbi; sjena loopa'),
 ]
 
 
@@ -156,14 +126,14 @@ def main():
               font=TEXT, fill=MUTED)
     for kind, data, top in rows:
         if kind == 'head':
-            draw.text((pad, top + 6), data.upper(), font=HEAD, fill='#e64c0c')
+            draw.text((pad, top + 6), data.upper(), font=HEAD, fill='#f26430')
             draw.line((pad, top + 38, width - pad, top + 38), fill=LINE, width=1)
         elif kind == 'row':
             hex_text, name, lines = data
             draw.rounded_rectangle((pad, top, pad + swatch_w, top + swatch_h), radius=6, fill=hex_text, outline=LINE)
             draw.text((pad + swatch_w + 16, top + 4), hex_text, font=MONO, fill=INK)
             shown = panel(hex_text)
-            draw.text((pad + swatch_w + 16, top + 30), f'→ {shown}', font=SMALL, fill=MUTED if shown != hex_text else '#574b45')
+            draw.text((pad + swatch_w + 16, top + 30), f'→ {shown}', font=SMALL, fill=MUTED if shown != hex_text else '#4e5666')
             draw.text((text_x, top + 2), name, font=HEAD.font_variant(size=19), fill=INK)
             for index, line in enumerate(lines):
                 draw.text((text_x, top + 28 + 24 * index), line, font=TEXT, fill=MUTED)

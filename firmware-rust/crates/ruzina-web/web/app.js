@@ -31,8 +31,13 @@ const padsOf = (deck) => $(`.cues[data-deck="${deck}"]`);
 // A deck's channel strip in the mixer: its PFL, meter, volume, EQ and filter.
 const channel = (deck) => $(`.channel[data-deck="${deck}"]`);
 
-function message(text) {
+// What the deck last answered. It goes after a while, or at a tap; `hold` keeps it, for a
+// step that takes longer.
+let messageTimer = null;
+function message(text, hold = false) {
   $('#message').textContent = text || '';
+  clearTimeout(messageTimer);
+  messageTimer = text && !hold ? setTimeout(() => message(''), 8000) : null;
 }
 
 async function mutate(url) {
@@ -122,32 +127,40 @@ function renderDeck(deck, data, mixer) {
   card.classList.toggle('playing', !!data.playing);
   const title = loaded ? (data.title || 'Untitled') : 'No track loaded';
   field('title').textContent = title;
-  field('artist').textContent = data.artist || '';
-  field('wtitle', wave).textContent = loaded ? title : 'No track';
-  $(`#pill-${deck}`).textContent = loaded ? title : '—';
+  field('wtitle', wave).textContent = title;
+  field('wartist', wave).textContent = loaded ? (data.artist || '') : '';
   const tempo = tempoX100(data);
   field('bpm').textContent = loaded && tempo ? String(Math.floor(tempo / 100)) : '—';
   field('bpm-fraction').textContent = loaded && tempo ? `.${String(tempo % 100).padStart(2, '0')}` : '';
-  field('state').textContent = { READY: 'PAUSED', IDLE: 'EMPTY' }[data.state_text] || data.state_text;
-  field('master').classList.toggle('on', !!data.sync_master);
+  field('wbpm', wave).textContent = loaded && tempo ? (tempo / 100).toFixed(2) : '—';
+  for (const state of [field('state'), field('wstate', wave)]) {
+    state.textContent = { READY: 'PAUSED', IDLE: 'EMPTY' }[data.state_text] || data.state_text;
+    state.dataset.state = data.state_text;
+  }
+  for (const lead of [field('master'), field('wmaster', wave)]) lead.classList.toggle('on', !!data.sync_master);
   const pitch = Number(data.pitch_percent) || 0;
   const signed = `${pitch >= 0 ? '+' : ''}${pitch.toFixed(2)}%`;
-  field('pitch').textContent = signed;
+  field('wpitch', wave).textContent = signed;
   field('tempo').textContent = pitch === 0 ? 'CENTER (0%)' : signed;
   showValue($('[data-continuous="pitch"]', card), data.pitch_raw);
   $('[data-action="sync"]', card).classList.toggle('active', !!data.sync_enabled);
-  $('[data-action="sync"]', card).disabled = !loaded;
-  // The pads: PLAY shows what a tap does next, and lit Hot Cues hold a cue.
-  const play = $('[data-action="play_pause"]', pads);
+  // PLAY shows what a tap does next.
+  const play = $('[data-action="play_pause"]', card);
   play.classList.toggle('active', !!data.playing);
-  field('play', pads).textContent = data.playing ? '❚❚ PAUSE' : '▶ PLAY';
-  field('play-state', pads).textContent = data.playing ? 'ACTIVE' : (loaded ? 'READY' : 'NO TRACK');
+  field('play').textContent = data.playing ? 'PAUSE' : 'PLAY';
+  field('play-state').textContent = data.playing ? 'ACTIVE' : (loaded ? 'READY' : 'NO TRACK');
+  field('cue-state').textContent = loaded ? 'READY' : 'NO TRACK';
+  for (const button of card.querySelectorAll('[data-action]')) button.disabled = !loaded;
+  // The status says which pads hold a cue, not where: SET is all a pad can show.
+  let held = 0;
   for (const button of pads.querySelectorAll('[data-action]')) {
+    const set = loaded && ((data.hot_cues || 0) >> (Number(button.dataset.value) - 1) & 1) === 1;
+    if (set) held++;
     button.disabled = !loaded;
-    if (button.dataset.action === 'hot_cue') {
-      button.classList.toggle('set', loaded && ((data.hot_cues || 0) >> (Number(button.dataset.value) - 1) & 1) === 1);
-    }
+    button.classList.toggle('set', set);
+    $('small', button).textContent = set ? 'SET' : '—';
   }
+  field('cue-count', pads).textContent = `${held} SET`;
   $('[data-action="pfl"]', strip).classList.toggle('active', !!mixer[`pfl${deck}`]);
   const lit = Math.max(0, Math.min(10, Number(data.level) || 0));
   field('meter', strip).querySelectorAll('i').forEach((segment, index) => segment.classList.toggle('lit', index < lit));
@@ -164,7 +177,7 @@ function renderMixer(mixer, status) {
     showValue($(`[data-continuous="${action}"]`, section), mixer[action]);
   }
   showValue($('[data-continuous="crossfader"]'), mixer.crossfader);
-  $('#master-value').textContent = `${percent(mixer.master_volume)}%`;
+  for (const id of ['#master-value', '#master-quick']) $(id).textContent = `${percent(mixer.master_volume)}%`;
   const master = percent(mixer.headphone_mix);
   $('#phones-value').textContent = `${100 - master}/${master}`;
   $('[data-action="smart_cfx"]', section).classList.toggle('active', !!mixer.smart_cfx);
@@ -203,7 +216,6 @@ function drawWave(deck) {
   setText($('[data-field="time"]', wave), clock(position));
   setText($('[data-field="length"]', wave), clock(duration));
   setText($('[data-field="remain"]', wave), `-${clock(Math.max(0, duration - position))}`);
-  $('[data-field="progress"]', wave).style.width = `${(fraction * 100).toFixed(2)}%`;
   canvas.ariaValueNow = String(Math.round(fraction * 100));
   const context = canvas.getContext ? canvas.getContext('2d') : null;
   if (!context) return;
@@ -213,7 +225,7 @@ function drawWave(deck) {
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
   // The deck's colour is fixed by the style sheet: read once, not on every frame, since
   // reading a computed style makes the browser bring its styles up to date first.
-  if (!state.color) state.color = getComputedStyle(wave).getPropertyValue('--deck').trim() || '#ff5f1f';
+  if (!state.color) state.color = getComputedStyle(wave).getPropertyValue('--deck').trim() || '#f26430';
   const color = state.color;
   context.clearRect(0, 0, width, height);
   const middle = height / 2;
@@ -227,7 +239,7 @@ function drawWave(deck) {
       let peak = 0;
       for (let i = from; i < to && i < peaks.length; i++) peak = Math.max(peak, peaks[i]);
       const half = Math.max(1, peak / 255 * (middle - 2));
-      context.globalAlpha = x < head ? 1 : 0.38;
+      context.globalAlpha = x < head ? 1 : 0.28;
       context.fillStyle = color;
       context.fillRect(x, middle - half, bar, half * 2);
     }
@@ -240,7 +252,7 @@ function drawWave(deck) {
   }
   context.globalAlpha = 1;
   if (duration) {
-    context.fillStyle = '#f5f7fa';
+    context.fillStyle = '#f6f8fa';
     context.fillRect(Math.min(width - 2 * ratio, head), 0, 2 * ratio, height);
   }
 }
@@ -312,6 +324,11 @@ async function pollStatus() {
         if (load !== null && load !== decks[deck].load) loadWave(deck, status[`deck${deck}`].track_key, load);
       }
       renderMixer(status.mixer, status);
+      onDecks = [1, 2].map((deck) => {
+        const { track_key: key, source } = status[`deck${deck}`];
+        return key ? `${source || 1}:${key}` : null;
+      });
+      markLoaded();
       lastStamp = status.stamp;
       showLibrary(libraryIdentity(status.stamp));
     }
@@ -405,12 +422,28 @@ function searchSoon() {
   searchTimer = setTimeout(() => { searchTimer = null; renderLibrary(); }, 150);
 }
 
+// The library rows' ON D1 and ON D2 marks: `source:track_key` of each deck's track. The
+// rows are walked only when a deck or the list changed.
+let onDecks = [null, null];
+let markedDecks = '';
+let rowMarks = [];
+function markLoaded() {
+  if (String(onDecks) === markedDecks) return;
+  markedDecks = String(onDecks);
+  for (const { key, mark } of rowMarks) {
+    const [one, two] = onDecks.map((on) => on === key);
+    setText(mark, one && two ? 'D1 + D2' : one ? 'ON D1' : two ? 'ON D2' : '');
+    mark.className = one ? 'on on1' : 'on on2';
+  }
+}
+
 function renderLibrary() {
   const snapshot = loadedSnapshot;
   const filter = $('#search').value.trim().toLowerCase();
   const list = $('#tracks');
   // Rows are built apart from the page and put in at once: one layout, not one a row.
   const rows = document.createDocumentFragment();
+  rowMarks = [];
   for (const track of tracks) {
     if (filter && !`${track.title} ${track.artist}`.toLowerCase().includes(filter)) continue;
     const row = document.createElement('li');
@@ -421,10 +454,18 @@ function renderLibrary() {
     const who = document.createElement('span');
     who.className = 'who';
     who.textContent = track.artist;
-    name.append(title, who);
+    // The deck that has this track: inside the name, so the row stays name, figures, LOAD, LOAD.
+    const mark = document.createElement('span');
+    mark.className = 'on';
+    rowMarks.push({ key: `${stick}:${track.track_key}`, mark });
+    name.append(title, who, mark);
     const meta = document.createElement('span');
     meta.className = 'num';
-    meta.textContent = `${track.bpm} · ${clock(track.duration_ms)}`;
+    for (const text of [track.bpm, clock(track.duration_ms)]) {
+      const figure = document.createElement('span');
+      figure.textContent = text;
+      meta.append(figure);
+    }
     row.append(name, meta);
     for (const deck of [1, 2]) {
       const button = document.createElement('button');
@@ -442,14 +483,37 @@ function renderLibrary() {
     rows.append(row);
   }
   list.replaceChildren(rows);
+  markedDecks = null;
+  markLoaded();
 }
 
-// A knob: its hidden range input holds the value; a vertical drag on the dial turns it.
+// A knob's figure from its 14-bit value: an EQ from -12.0 to +12.0 around 0.0, the filter
+// CTR in the middle, LPF to the left and HPF to the right, 1 to 100.
+function knobText(action, value) {
+  const off = (value - 8192) / (value < 8192 ? 8192 : 8191);
+  if (action === 'filter') {
+    const amount = Math.round(Math.abs(off) * 100);
+    return amount ? `${off < 0 ? 'LPF' : 'HPF'} ${amount}` : 'CTR';
+  }
+  const shown = (off * 12).toFixed(1);
+  return Number(shown) === 0 ? '0.0' : `${off > 0 ? '+' : ''}${shown}`;
+}
+
+// A knob: its hidden range input holds the value; a vertical drag on its cell turns it.
 function bindKnob(input, send) {
-  const dial = $('.dial', input.closest('.knob'));
+  const dial = input.closest('.knob');
+  const face = $('.dial', dial);
+  const figure = $('output', dial);
   const paint = () => {
-    const turn = (Number(input.value) / 16383 - 0.5) * 270;
-    dial.style.setProperty('--turn', `${turn.toFixed(1)}deg`);
+    const value = Number(input.value);
+    const text = knobText(input.dataset.continuous, value);
+    const turn = (value / 16383 - 0.5) * 270;
+    // The ring lights from the centre to the pointer, and not at all at the centre.
+    const arc = text === '0.0' || text === 'CTR' ? 0 : Math.abs(turn);
+    face.style.setProperty('--turn', `${turn.toFixed(1)}deg`);
+    face.style.setProperty('--from', `${Math.min(turn, 0).toFixed(1)}deg`);
+    face.style.setProperty('--arc', `${arc.toFixed(1)}deg`);
+    setText(figure, text);
   };
   painters.set(input, paint);
   paint();
@@ -471,6 +535,15 @@ function bindKnob(input, send) {
   dial.addEventListener('lostpointercapture', end);
   dial.addEventListener('dblclick', () => { input.value = input.defaultValue; paint(); send(); });
   input.addEventListener('input', paint);
+}
+
+// The master and headphones faders show their value as a bar.
+function bindFill(input) {
+  const paint = () => input.style.setProperty('--fill', `${percent(input.value)}%`);
+  painters.set(input, paint);
+  paint();
+  input.addEventListener('input', paint);
+  input.addEventListener('dblclick', paint);
 }
 
 // SETUP: the deck's settings, read while the view is open and changed one at a time;
@@ -646,14 +719,14 @@ async function installFirmware(file) {
   request.setRequestHeader('Content-Type', 'application/octet-stream');
   progress.hidden = false;
   progress.value = 0;
-  message('Sending the firmware…');
+  message('Sending the firmware…', true);
   request.upload.onprogress = (event) => {
     if (event.lengthComputable) progress.value = Math.round(event.loaded / event.total * 100);
   };
   request.onload = () => {
     if (request.status === 200) {
       progress.value = 100;
-      message('Installed: the deck restarts, and this page reconnects');
+      message('Installed: the deck restarts, and this page reconnects', true);
     } else {
       progress.hidden = true;
       message(firmwareRefusal(request.status, request.responseText));
@@ -685,6 +758,9 @@ async function changeSetting(params) {
 
 function setView(view) {
   $('.console').dataset.view = view;
+  if (view === '1' || view === '2') showPads(view);
+  // The button by the crossfader goes to the library and back.
+  $('#to-library').textContent = view === 'library' ? 'DUAL / MIX' : 'LIBRARY';
   for (const tab of document.querySelectorAll('.tabs button')) tab.classList.toggle('on', tab.dataset.view === view);
   try { localStorage.setItem('ruzina-view', view); } catch (error) { /* private mode */ }
   if (settingsTimer) { clearInterval(settingsTimer); settingsTimer = null; }
@@ -694,6 +770,11 @@ function setView(view) {
     return;
   }
   for (const deck of [1, 2]) drawWave(deck);
+}
+
+// The deck whose Hot Cues an upright phone shows under both decks.
+function showPads(deck) {
+  $('.console').dataset.padDeck = deck;
 }
 
 function bindControls() {
@@ -716,6 +797,7 @@ function bindControls() {
     slider.addEventListener('input', send);
     slider.addEventListener('dblclick', () => { slider.value = slider.defaultValue; send(); });
     if (slider.closest('.knob')) bindKnob(slider, send);
+    else if (slider.closest('.outs')) bindFill(slider);
   }
   for (const wave of document.querySelectorAll('.wave')) {
     const deck = wave.dataset.deck;
@@ -731,13 +813,17 @@ function bindControls() {
       mutate(`/api/control?${params}`);
     });
   }
-  for (const toggle of document.querySelectorAll('.eq-toggle')) {
-    toggle.addEventListener('click', () => {
-      const folded = toggle.closest('.channel').classList.toggle('folded');
-      toggle.textContent = folded ? 'EQ ▸' : 'EQ ▾';
-      toggle.ariaExpanded = String(!folded);
-    });
+  const toggle = $('.eq-toggle');
+  toggle.addEventListener('click', () => {
+    const folded = $('.mixer').classList.toggle('folded');
+    toggle.textContent = folded ? 'EQ ▸' : 'EQ ▾';
+    toggle.ariaExpanded = String(!folded);
+  });
+  for (const button of document.querySelectorAll('[data-pads]')) {
+    button.addEventListener('click', () => showPads(button.dataset.pads));
   }
+  $('#to-mixer').addEventListener('click', () => setView('mixer'));
+  $('#message').addEventListener('click', () => message(''));
   for (const tab of document.querySelectorAll('.tabs button')) {
     tab.addEventListener('click', () => setView(tab.dataset.view));
   }
@@ -764,7 +850,8 @@ function bindControls() {
     event.preventDefault();
     installFirmware($('#firmware-file').files?.[0]);
   });
-  $('#to-library').addEventListener('click', () => { $('#library').open = true; });
+  $('#to-library').addEventListener('click', () =>
+    setView($('.console').dataset.view === 'library' ? 'dual' : 'library'));
   $('#search').addEventListener('input', searchSoon);
   for (const button of document.querySelectorAll('[data-stick]')) {
     button.addEventListener('click', () => showStick(Number(button.dataset.stick)));
@@ -774,7 +861,7 @@ function bindControls() {
   }
   let view = 'dual';
   try { view = localStorage.getItem('ruzina-view') || 'dual'; } catch (error) { /* private mode */ }
-  if (['1', '2', 'dual', 'setup'].includes(view) && view !== 'dual') setView(view);
+  if (['1', '2', 'mixer', 'library', 'setup'].includes(view)) setView(view);
 }
 
 // The deck's network has no internet, so its clock comes from this page: sent once when
