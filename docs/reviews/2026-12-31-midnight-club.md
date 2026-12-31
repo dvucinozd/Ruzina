@@ -67,7 +67,19 @@ JSON and the Rust side are unchanged, and nothing is loaded from outside the dec
   the drafts; a partly redrawn page matches a whole one. The host tests and clippy of every
   build the CI has, and the Python tool tests.
 - **On the board:** s325, built from `f15e0344`, started and ran 4269 s with no reset, with
-  no sticks and no controller attached. The deck served the new page, and the owner approved
-  the look.
-- **Not yet checked on the board:** the waveforms and the Library with real tracks, and the
-  frame times while both decks play. Bold text covers more pixels than regular.
+  no sticks and no controller attached, and served the new page. Then the owner looked at
+  the waveforms and the Library with real tracks, played both decks and switched the deck
+  off and on: "sve je uredno".
+- **Not measured:** the frame times while both decks play. Bold text covers more pixels than
+  regular.
+
+## After the first image
+
+- **The Overview's meters:** the owner saw them overlap the buttons. They stood 2 pixels
+  from PLAY and CUE, and their mint ran into PLAY's mint border. The buttons, the badge and
+  the meters are 2 pixels narrower, which leaves 6 pixels between them.
+- **CLEAR on an upright phone:** the DECKS view did not show it, and 4B LOOP always sets a
+  new loop, so a loop could not be ended there. CLEAR is back beside 4B LOOP, under SYNC,
+  and everything still fits at 390×844 and 360×740. A page test guards it.
+- **The pictures** in the manual, the README and the website show the new design. The deck's
+  render has the new Overview put on its screen, not a new render.

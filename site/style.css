@@ -71,7 +71,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:34px;border-radius:3px;bor
 .remote{background:var(--rust);color:#fff;overflow:clip}
 .rgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:48px;align-items:center}
 .rgrid ul{margin:28px 0 0;padding:0;list-style:none;display:grid;gap:18px}.rgrid li b{display:block;font-size:19px}
-.shots{position:relative;padding:0 0 8% 15%}.shots img{border-radius:10px}.shots .ph{position:absolute;left:0;bottom:0;width:30%;border:6px solid #000;border-radius:22px;box-shadow:0 14px 40px #0008}
+.shots{position:relative;padding:0 0 16% 15%}.shots img{border-radius:10px}.shots .ph{position:absolute;left:0;bottom:0;width:30%;border:6px solid #000;border-radius:22px;box-shadow:0 14px 40px #0008}
 
 /* Hook-up: three cables into the deck */
 .hook{background:var(--bone)}
