@@ -75,7 +75,7 @@ JSON and the Rust side are unchanged, and nothing is loaded from outside the dec
 
 ## After the first image
 
-Both fixes are in s326, on the board since 2026-12-31. The owner: "vumetri su sad odvojeni i
+The two fixes are in s326, on the board since 2026-12-31. The owner: "vumetri su sad odvojeni i
 sve radi".
 
 - **The Overview's meters:** the owner saw them overlap the buttons. They stood 2 pixels
@@ -84,5 +84,7 @@ sve radi".
 - **CLEAR on an upright phone:** the DECKS view did not show it, and 4B LOOP always sets a
   new loop, so a loop could not be ended there. CLEAR is back beside 4B LOOP, under SYNC,
   and everything still fits at 390×844 and 360×740. A page test guards it.
+- **The page rail's icons:** the owner asked for the last two to change places. The gear now
+  opens Beat FX and the faders open Settings (after s326).
 - **The pictures** in the manual, the README and the website show the new design. The deck's
   render has the new Overview put on its screen, not a new render.
