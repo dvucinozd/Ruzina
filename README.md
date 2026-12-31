@@ -124,7 +124,7 @@ console is on UART0, on CN2 as well ([service link](docs/boards/JC1060_UART0_SER
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/manual/screen-overview.webp" alt="The Overview: both decks' 3-band waveforms with a neon green playhead, the phase strip between them, the FX column and both deck cards"></td>
+    <td width="50%"><img src="docs/manual/screen-overview.webp" alt="The Overview: both decks' 3-band waveforms with a mint playhead, the phase strip between them, the FX column and both deck cards"></td>
     <td width="50%"><img src="docs/manual/screen-library.webp" alt="The Library: ten track rows sorted by BPM, with LOAD D1, LOAD D2, PLAYLIST, USB 1, USB 2, BPM ±4% and the sort buttons"></td>
   </tr>
   <tr>
@@ -132,7 +132,7 @@ console is on UART0, on CN2 as well ([service link](docs/boards/JC1060_UART0_SER
     <td align="center"><sub><b>Library</b>: USB 1 or USB 2, playlists, sorting, BPM ±4 %</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/manual/screen-hot-cues.webp" alt="The Hot Cues page: pads A to H for both decks in their cue colours"></td>
+    <td><img src="docs/manual/screen-hot-cues.webp" alt="The Hot Cues page: pads A to H for both decks, the set ones with a bar in their cue colour"></td>
     <td><img src="docs/manual/screen-memory-cues.webp" alt="The MEMORY lists of both decks with STORE, RESET, MEMORY and DELETE"></td>
   </tr>
   <tr>
@@ -141,13 +141,16 @@ console is on UART0, on CN2 as well ([service link](docs/boards/JC1060_UART0_SER
   </tr>
   <tr>
     <td><img src="docs/manual/screen-beat-fx.webp" alt="The Beat FX page: Filter, Echo, Flanger and Delay, beat values, the channel and DEPTH"></td>
-    <td><img src="docs/manual/screen-settings.webp" alt="The Settings page: both sticks, both decks' buffers, LOAD LOCK, jog mode, brightness, MAIN TRIM, headphones, MAIN OUT, screensaver, the Wi-Fi password and firmware"></td>
+    <td><img src="docs/manual/screen-settings.webp" alt="The Settings page: both sticks, both decks' underruns, LOAD LOCK, jog mode, brightness, MAIN TRIM, headphones, MAIN OUT, screensaver, the Wi-Fi password and firmware"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Beat FX</b>: Filter, Echo, Flanger, Delay</sub></td>
     <td align="center"><sub><b>Settings</b>, kept on flash</sub></td>
   </tr>
 </table>
+
+The pictures show the design made after `0.1.0-beta.2`; that release has the same pages in
+their older look.
 
 - **Overview** shows both decks' waveforms in rekordbox's three bands, the phase strip,
   cover art, time, BPM, pitch, Master Tempo, Quantize and the active Beat FX. A tap on a
@@ -170,7 +173,7 @@ first touch, press or jog wakes the screen and does nothing else.
 <table>
   <tr>
     <td width="62%"><img src="docs/manual/web-remote-console.webp" alt="Web Remote on a wide screen: both overviews, deck 1 with its pads, the mixer and deck 2, with the crossfader at the bottom"></td>
-    <td width="38%"><img src="docs/manual/web-remote-phone.webp" alt="Web Remote on an upright phone: the master tempo, the deck tabs, both overviews and both deck cards"></td>
+    <td width="38%"><img src="docs/manual/web-remote-phone.webp" alt="Web Remote on an upright phone: the master tempo, both overviews, the DECKS, MIXER, LIBRARY and SETUP tabs, both deck cards, the Hot Cues and the crossfader"></td>
   </tr>
   <tr>
     <td align="center"><sub>Sideways or on a wide screen</sub></td>

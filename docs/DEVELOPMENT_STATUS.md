@@ -18,13 +18,19 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s325 (version `s325`), in slot ota_0: the
-  [Midnight Club](reviews/2026-12-31-midnight-club.md) screen and Web Remote, built with
-  s324's flags from `f15e0344`. Sent over Wi-Fi on 2026-12-31 with no sticks and no
-  controller attached. It ran 4269 s with no reset, and the owner approved the look. Still
-  to do on it: play, measure the frame times, and switch the deck off and on.
+- **On the board:** s326 (version `s326`), in slot ota_1: s325 with the Overview's meters
+  clear of PLAY and CUE, and CLEAR back on an upright phone, built with the same flags from
+  `3e6294e6`. Sent over Wi-Fi on 2026-12-31. The owner: "vumetri su sad odvojeni i sve
+  radi".
 - **Before it:**
-  - The public `0.1.0-beta.2`, in slot ota_1: main `88b126b1` with the flags of s324. Sent
+  - s325 (version `s325`), in slot ota_0: the
+    [Midnight Club](reviews/2026-12-31-midnight-club.md) screen and Web Remote, built with
+    s324's flags from `f15e0344`. Sent over Wi-Fi on 2026-12-31 with no sticks and no
+    controller attached. It ran 4269 s with no reset. Then the owner played both decks from the
+    sticks and switched the deck off and on (still s325): "sve je uredno". The owner also saw
+    the Overview's meters run into PLAY and CUE; s326 parts them. The frame times are not
+    measured.
+  - The public `0.1.0-beta.2`, no longer in a slot: main `88b126b1` with the flags of s324. Sent
     from the Web Remote on 2026-12-27; it started with the FLX4 and both sticks ready and
     MAIN on the PCM5102A. The owner switched the deck off and on (still the beta) and played
     both decks: "radi".
@@ -435,7 +441,7 @@ them. The owner's listening checks are separate, shorter runs. The
 | SYNC and Quantize | Beat sync, continuous SYNC, Quantize | [beat sync](reviews/2026-11-11-beat-sync.md), [continuous](reviews/2026-11-13-continuous-sync.md), [Quantize](reviews/2026-11-12-quantize.md) |
 | Master Tempo | Its own keylock; with SYNC, phase within 1 ms | [Master Tempo](reviews/2026-11-13-master-tempo.md), [stops](reviews/2026-11-13-mt-phase.md), [controller](reviews/2026-11-14-mt-on-controller.md), [with SYNC](reviews/2026-11-16-sync-mt-line.md) |
 | USB audio fill and the screen | The screen waits for gaps between fills and draws Slint's lines and the lane caches through the PPA from internal RAM; on s170, 5.5 % of Master Tempo fills over 3 ms (s163: 18.3 %), all under 5 ms | [fill contention](reviews/2026-11-21-fill-contention.md), [fill gap](reviews/2026-11-22-fill-gap.md) |
-| Deck screen | Slint, with waveforms drawn by Rust; on black since the GUI pass (2026-11-26): rekordbox 3-band waveforms with a neon green playhead (red until 2026-12-06), 814×200 lanes (zoomed in, the lane slopes between the export's columns, a peak stays one pixel wide and its top pixel is blended, since s315: the owner saw blocks) with a grey phase strip between them (deck 1 red, deck 2 blue; no offset label since 2026-12-06), taller deck cards outlined in their deck's colour with 80-pixel overviews and Hot Cue flags on the overview page, the tempo in cyan; an empty deck's card keeps a loaded one's layout (NO TRACK, 00:00); a tap on a card's overview seeks there (s277), only in the track it shows and to the end of any length (s281); larger PLAY, CUE, MT and Q; Library with ten larger rows, sort buttons, BPM ±4 % and key colours; Croatian letters. The pages can be drawn on the PC (`examples/render_screens.rs`) | [screen](reviews/2026-11-10-deck-screen.md), [palette](reviews/2026-11-21-rust-palette.md), [layout](reviews/2026-11-21-screen-layout.md), [Library filters](reviews/2026-11-21-library-filters.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [GUI pass](reviews/2026-11-26-gui-pass.md), [letters](reviews/2026-11-13-latin-glyphs.md), [load turns](reviews/2026-12-07-load-turns.md) |
+| Deck screen | Slint, with waveforms drawn by Rust; the Midnight Club design since s325 (2026-12-31), larger text in bold on dark neutral surfaces: rekordbox 3-band waveforms with a mint playhead, 814×200 lanes (zoomed in, the lane slopes between the export's columns, a peak stays one pixel wide and its top pixel is blended, since s315: the owner saw blocks) with a phase strip between them (deck 1 coral, deck 2 blue; no offset label since 2026-12-06), taller deck cards with a stripe in their deck's colour and 80-pixel overviews and Hot Cue flags on the overview page; an empty deck's card keeps a loaded one's layout (NO TRACK, 00:00); a tap on a card's overview seeks there (s277), only in the track it shows and to the end of any length (s281); larger PLAY, CUE, MT and Q; Library with ten larger rows, sort buttons, BPM ±4 % and key colours; Croatian letters. The pages can be drawn on the PC (`examples/render_screens.rs`) | [screen](reviews/2026-11-10-deck-screen.md), [palette](reviews/2026-11-21-rust-palette.md), [layout](reviews/2026-11-21-screen-layout.md), [Library filters](reviews/2026-11-21-library-filters.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [GUI pass](reviews/2026-11-26-gui-pass.md), [Midnight Club](reviews/2026-12-31-midnight-club.md), [letters](reviews/2026-11-13-latin-glyphs.md), [load turns](reviews/2026-12-07-load-turns.md) |
 | Screen speed | Big frames 84 → 61 ms (Library), 50 → 41 ms (Settings); the lanes and the phase strip move at every refresh (61 a second); a PPA copy that does not end in 50 ms hands the drawing to the CPU, so the screen cannot stand still on it. Since s305 Slint's own crates are built at opt-level 3: a Library page turn 39.4 ms instead of 47.3, Settings 45.3 ms instead of 54.9. Since s306 dirty rectangles side by side are copied as one: a tap on an empty Hot Cue pad 39–42 ms instead of 206–210 | [draw speed](reviews/2026-11-16-screen-draw-speed.md), [UI pool](reviews/2026-11-16-ui-pool.md), [redesign](reviews/2026-11-22-redesign-on-fill-gap.md), [smooth lanes](reviews/2026-11-25-smooth-lanes.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Playlists and covers | Rekordbox's playlist tree in the Library, each deck's cover; since s293 a cover is read after the decks' audio, in 4 KiB steps from its own queue slot, and waits while a playing deck has less than 250 ms of audio ready | [playlists and covers](reviews/2026-11-16-playlists-covers.md), [media turns](reviews/2026-12-12-media-turns.md) |
 | Settings | LOAD LOCK, VINYL/CDJ, brightness, MAIN trim, headphones STEREO or SPLIT (master left, cue right; s287), MAIN OUT on the controller or an external DAC (s298; a PCM5102A plays since 2026-12-22, s317, with no click heard, [wiring](boards/JC1060_PCM5102A_WIRING.md)), screensaver wait, kept on flash | [settings](reviews/2026-11-17-settings.md), [screensaver](reviews/2026-11-21-screensaver.md), [split mono](reviews/2026-12-08-cue-split.md) |

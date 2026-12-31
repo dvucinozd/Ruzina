@@ -108,7 +108,7 @@ component SideButton inherits Rectangle {
     // PLAY has a status light over its name.
     in property <bool> light;
     callback down(bool);
-    width: 60px;
+    width: 58px;
     height: 48px;
     border-radius: 4px;
     border-width: 2px;
@@ -118,7 +118,7 @@ component SideButton inherits Rectangle {
         changed pressed => { root.down(self.pressed); }
     }
     if root.light: Rectangle {
-        x: 26px;
+        x: 25px;
         y: 8px;
         width: 8px;
         height: 8px;
@@ -159,7 +159,7 @@ component DeckSide inherits Rectangle {
     Rectangle {
         x: 3px;
         y: 4px;
-        width: 60px;
+        width: 58px;
         height: 26px;
         border-radius: 4px;
         border-width: 1px;
@@ -198,7 +198,7 @@ component DeckSide inherits Rectangle {
         down(pressed) => { root.cue(pressed); }
     }
     if root.has-cover: Image {
-        x: 4px;
+        x: 3px;
         y: 139px;
         width: 58px;
         height: 58px;

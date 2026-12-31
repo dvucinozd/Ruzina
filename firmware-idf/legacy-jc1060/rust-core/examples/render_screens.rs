@@ -150,12 +150,8 @@ fn demo(ui: &Overview) {
     let line = |label: &str, value: &str| SettingLine {
         label: text(label),
         value: text(value),
-        // The limiter at rest and a watchdog restart, as `show_settings` marks them.
-        tone: match label {
-            "Limiter" => 1,
-            "Last restart" => 2,
-            _ => 0,
-        },
+        // The limiter at rest, as `show_settings` marks it.
+        tone: i32::from(label == "Limiter"),
     };
     // The lines `slint_ui::show_settings` gives a Web Remote build, the most there are.
     ui.set_setting_wifi(true);
@@ -171,11 +167,11 @@ fn demo(ui: &Overview) {
         line("Limiter", "0 samples"),
         line("Hot Cues", "saved"),
         line("Uptime", "1:05:00"),
-        line("Firmware", "s297"),
-        line("Built", "Dec 14 2026 00:56:01"),
+        line("Firmware", "s326"),
+        line("Built", "Dec 31 2026 15:30:00"),
         line("ELF", "368e8cf7"),
         line("Soak DJ", "off"),
-        line("Last restart", "WATCHDOG after 796 s, no. 1"),
+        line("Last restart", "POWER ON"),
         line("Wi-Fi", "Ruzina-AB2D"),
         line("Password", "12345678"),
     ]));
