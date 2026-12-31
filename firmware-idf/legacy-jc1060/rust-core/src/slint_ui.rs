@@ -90,18 +90,18 @@ const MINIS_COVERED: [Area; 2] = [
     },
 ];
 /// The channel meters, left of the lanes and centred on them: ten segments, 11 pixels
-/// high and 14 apart.
+/// high and 14 apart, 6 pixels clear of PLAY and CUE, whose borders are as bright.
 const METERS: [Area; 2] = [
     Area {
-        x: 117,
+        x: 119,
         y: 38,
-        width: 10,
+        width: 8,
         height: 140,
     },
     Area {
-        x: 117,
+        x: 119,
         y: 262,
-        width: 10,
+        width: 8,
         height: 140,
     },
 ];

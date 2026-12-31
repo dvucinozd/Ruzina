@@ -375,3 +375,8 @@ test('the button by the crossfader goes to the library and back',()=>{
   button.click(); assert.equal(page.dataset.view,'dual'); assert.equal(button.textContent,'LIBRARY');
   h.context.testApi.setView('2'); assert.equal(page.dataset.padDeck,'2','the pads follow a deck\'s own view');
 });
+test('no layout hides CLEAR, which alone ends a loop',()=>{
+  const css=fs.readFileSync(path.join(__dirname,'..','style.css'),'utf8');
+  for (const [,rule,body] of css.matchAll(/([^{}]*)\{([^{}]*)\}/g))
+    assert.ok(!(/\.clear\b/.test(rule)&&/display:\s*none/.test(body)),rule.trim());
+});
