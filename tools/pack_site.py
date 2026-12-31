@@ -1,6 +1,6 @@
 """Pack the website for upload, with the firmware of a public GitHub release.
 
-    python tools/pack_site.py v0.1.0-beta.2
+    python tools/pack_site.py v0.1.0-beta.3
 
 Downloads the release's first-install zip with `gh`, checks it against SHA256SUMS and its own
 release.json, fills site/firmware/ (not in Git) and writes ruzina.top.zip. Uploads nothing.

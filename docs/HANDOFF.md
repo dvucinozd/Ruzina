@@ -671,6 +671,10 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   SETTINGS page has its first part (#295). A bad cable read as `POWER ON` and as `WATCHDOG`,
   so neither alone means a firmware fault
   ([status](DEVELOPMENT_STATUS.md#the-boards-images)).
+- **Third beta (2026-12-31):** [0.1.0-beta.3](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.3)
+  is main `17bccb08` with s327's flags: the Midnight Club screen and Web Remote. This build
+  itself was played on the board before it was published
+  ([releases](DEVELOPMENT_STATUS.md#releases)).
 - **Second beta (2026-12-27):** [0.1.0-beta.2](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.2)
   is main `88b126b1` with s324's flags: Last restart, the external DAC's guard and the Web
   Remote fixes since the first one. Unlike the first, this build itself was played on the
