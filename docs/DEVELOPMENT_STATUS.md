@@ -7,6 +7,7 @@ documents link here.
 
 | Release | Built from | Same firmware source as | On a board |
 |---|---|---|---|
+| [0.1.0-beta.3](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.3), 2026-12-31 | main `17bccb08`, the flags of s327 | s327 | Played on the owner's board on 2026-12-31 |
 | [0.1.0-beta.2](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.2), 2026-12-27 | main `88b126b1`, the flags of s324 | s324 | Played on the owner's board on 2026-12-27 |
 | [0.1.0-beta.1](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.1), 2026-12-23 | main `acf94b84`, the flags of s319 | s319 | Ran on the owner's board on 2026-12-27 |
 
@@ -18,12 +19,19 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s326 (version `s326`), in slot ota_1: s325 with the Overview's meters
-  clear of PLAY and CUE, and CLEAR back on an upright phone, built with the same flags from
-  `3e6294e6`. Sent over Wi-Fi on 2026-12-31. The owner: "vumetri su sad odvojeni i sve
-  radi".
+- **On the board:** the public `0.1.0-beta.3`, in slot ota_1: main `17bccb08` with the flags
+  of s327. Sent from the PC over Wi-Fi on 2026-12-31, it came up
+  with the FLX4 and a stick ready. The owner: "sve radi". It has not been switched off and on
+  yet.
 - **Before it:**
-  - s325 (version `s325`), in slot ota_0: the
+  - s327 (version `s327`), in the other slot: s326 with the page rail's Beat FX and Settings
+    icons swapped, built from `aea1a768`. Sent over Wi-Fi on 2026-12-31; it ran 2813 s with no
+    reset.
+  - s326 (version `s326`), no longer in a slot: s325 with the Overview's meters
+    clear of PLAY and CUE, and CLEAR back on an upright phone, built with the same flags from
+    `3e6294e6`. Sent over Wi-Fi on 2026-12-31. The owner: "vumetri su sad odvojeni i sve
+    radi".
+  - s325 (version `s325`), no longer in a slot: the
     [Midnight Club](reviews/2026-12-31-midnight-club.md) screen and Web Remote, built with
     s324's flags from `f15e0344`. Sent over Wi-Fi on 2026-12-31 with no sticks and no
     controller attached. It ran 4269 s with no reset. Then the owner played both decks from the

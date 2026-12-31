@@ -149,8 +149,8 @@ console is on UART0, on CN2 as well ([service link](docs/boards/JC1060_UART0_SER
   </tr>
 </table>
 
-The pictures show the design made after `0.1.0-beta.2`; that release has the same pages in
-their older look.
+The pictures show the design of `0.1.0-beta.3`; older releases have the same pages in their
+older look.
 
 - **Overview** shows both decks' waveforms in rekordbox's three bands, the phase strip,
   cover art, time, BPM, pitch, Master Tempo, Quantize and the active Beat FX. A tap on a
@@ -190,7 +190,7 @@ first touch, press or jog wakes the screen and does nothing else.
 A firmware update is a `.ddjota` bundle signed with the Ruzina key. It is written into the
 app slot the deck is not running and kept once its Web Remote answers and no deck plays.
 Otherwise the bootloader goes back to the previous image. The page asks before it installs
-anything but a higher build number (s320 over s319). A beta such as `0.1.0-beta.2` has no
+anything but a higher build number (s320 over s319). A beta such as `0.1.0-beta.3` has no
 build number, so it always asks: answer yes
 ([OTA](docs/reviews/2026-11-25-web-remote-ota.md)).
 
