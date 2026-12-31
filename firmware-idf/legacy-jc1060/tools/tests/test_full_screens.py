@@ -45,7 +45,7 @@ class FullScreensTest(unittest.TestCase):
         x, y, width, _ = fs.MINIS_COVERED[1]
         column = 185_000 * (width - 1) // 346_000
         self.assertEqual(frame.get(x + column, y + 20), fs.PLAYHEAD)
-        self.assertEqual(frame.get(fs.LANES[0][0] + fs.PX, fs.LANES[0][1] + 100), fs.BACKGROUND)
+        self.assertEqual(frame.get(fs.LANES[0][0] + fs.PX, fs.LANES[0][1] + 100), (0, 0, 0))
 
     def test_colours_go_through_rgb565(self):
         self.assertEqual(fs.c565(0x39FF14), (0x39, 0xFF, 0x10))

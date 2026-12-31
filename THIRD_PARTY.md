@@ -14,7 +14,7 @@ below keep their own licences, all of which allow use in a GPL-3.0 program.
 | nanomp3-core 0.2.0 | MIT or Apache-2.0 | [MIT](firmware-idf/legacy-jc1060/third_party/nanomp3-core-0.2.0/LICENSE-MIT), [Apache-2.0](firmware-idf/legacy-jc1060/third_party/nanomp3-core-0.2.0/LICENSE-APACHE) |
 | nanoaudio-mp3 0.1.1 | MIT | [LICENSE](firmware-idf/legacy-jc1060/third_party/nanoaudio-mp3-0.1.1/LICENSE) |
 | Terminus Font, the start-up text | SIL OFL 1.1 | [FONT_LICENSE.txt](firmware-idf/legacy-jc1060/main/FONT_LICENSE.txt) |
-| DejaVu Sans, the deck screen's text | Bitstream Vera licence | [DejaVu-fonts.txt](LICENSES/DejaVu-fonts.txt) |
+| [DejaVu Sans](firmware-idf/legacy-jc1060/rust-core/ui/fonts), regular and bold, the deck screen's text | Bitstream Vera licence | [DejaVu-fonts.txt](LICENSES/DejaVu-fonts.txt) |
 | [esptool-js](https://github.com/espressif/esptool-js) 0.7.1, the website's installer | Apache-2.0 | [LICENSE](site/vendor/esptool-js-LICENSE.txt) |
 | Other Rust packages | MIT, Apache-2.0, BSD, Zlib, ISC, Unicode-3.0 and similar | Named with their versions in the [firmware's](firmware-idf/legacy-jc1060/rust-core/Cargo.lock) and the [workspace's](firmware-rust/Cargo.lock) lock files |
 
