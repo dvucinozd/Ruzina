@@ -18,15 +18,19 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** s325 (version `s325`), in slot ota_0: the
-  [Midnight Club](reviews/2026-12-31-midnight-club.md) screen and Web Remote, built with
-  s324's flags from `f15e0344`. Sent over Wi-Fi on 2026-12-31 with no sticks and no
-  controller attached. It ran 4269 s with no reset. Then the owner played both decks from the
-  sticks and switched the deck off and on (still s325): "sve je uredno". The owner also saw
-  the Overview's meters run into PLAY and CUE; s326 parts them. The frame times are not
-  measured.
+- **On the board:** s326 (version `s326`), in slot ota_1: s325 with the Overview's meters
+  clear of PLAY and CUE, and CLEAR back on an upright phone, built with the same flags from
+  `3e6294e6`. Sent over Wi-Fi on 2026-12-31. The owner: "vumetri su sad odvojeni i sve
+  radi".
 - **Before it:**
-  - The public `0.1.0-beta.2`, in slot ota_1: main `88b126b1` with the flags of s324. Sent
+  - s325 (version `s325`), in slot ota_0: the
+    [Midnight Club](reviews/2026-12-31-midnight-club.md) screen and Web Remote, built with
+    s324's flags from `f15e0344`. Sent over Wi-Fi on 2026-12-31 with no sticks and no
+    controller attached. It ran 4269 s with no reset. Then the owner played both decks from the
+    sticks and switched the deck off and on (still s325): "sve je uredno". The owner also saw
+    the Overview's meters run into PLAY and CUE; s326 parts them. The frame times are not
+    measured.
+  - The public `0.1.0-beta.2`, no longer in a slot: main `88b126b1` with the flags of s324. Sent
     from the Web Remote on 2026-12-27; it started with the FLX4 and both sticks ready and
     MAIN on the PCM5102A. The owner switched the deck off and on (still the beta) and played
     both decks: "radi".

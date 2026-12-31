@@ -75,6 +75,9 @@ JSON and the Rust side are unchanged, and nothing is loaded from outside the dec
 
 ## After the first image
 
+Both fixes are in s326, on the board since 2026-12-31. The owner: "vumetri su sad odvojeni i
+sve radi".
+
 - **The Overview's meters:** the owner saw them overlap the buttons. They stood 2 pixels
   from PLAY and CUE, and their mint ran into PLAY's mint border. The buttons, the badge and
   the meters are 2 pixels narrower, which leaves 6 pixels between them.
