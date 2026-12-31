@@ -66,5 +66,8 @@ JSON and the Rust side are unchanged, and nothing is loaded from outside the dec
 - **Deck screen:** every page drawn on the PC with the board's renderer and compared with
   the drafts; a partly redrawn page matches a whole one. The host tests and clippy of every
   build the CI has, and the Python tool tests.
-- **Not yet on the board:** how the colours look on the panel, and the frame times. Bold
-  text covers more pixels than regular.
+- **On the board:** s325, built from `f15e0344`, started and ran 4269 s with no reset, with
+  no sticks and no controller attached. The deck served the new page, and the owner approved
+  the look.
+- **Not yet checked on the board:** the waveforms and the Library with real tracks, and the
+  frame times while both decks play. Bold text covers more pixels than regular.
