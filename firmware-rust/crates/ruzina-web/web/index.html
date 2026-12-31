@@ -3,255 +3,242 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#090c10">
+<meta name="theme-color" content="#14171f">
 <title>RUZINA Web Remote</title>
 <!-- No web fonts: the page comes from the deck's own access point, which has no internet. -->
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="head">
+<!-- One page for every size: the style sheet places these parts (style.css). -->
+<div class="console" data-view="dual" data-pad-deck="1">
 <header class="top">
-  <div class="brand">
-    <span class="logo">RUZINA</span>
-    <span class="product">WEB<br>REMOTE</span>
+  <div class="bar">
+    <span class="logo">RUZINA</span><span class="product">WEB REMOTE</span>
+    <div class="mclk" title="Master tempo"><span>M.CLK</span> <b id="mclk">—</b></div>
+    <div class="live" title="Connection"><i></i><span id="live-text">OFFLINE</span><span class="lat"> · </span><span id="latency">—</span><span class="long"> · <span id="deck-name">Web Remote</span></span></div>
   </div>
-  <div class="mclk" title="Master tempo"><span>M.CLK</span><b id="mclk">—</b></div>
-  <span class="live" title="Connection"><span id="conn" class="conn"></span><span id="live-text">OFFLINE</span></span>
+  <nav class="tabs" aria-label="View">
+    <button type="button" data-view="1">DECK 1</button>
+    <button type="button" data-view="dual" class="on"><span class="long">DUAL / MIX</span><span class="short">DECKS</span></button>
+    <button type="button" data-view="2">DECK 2</button>
+    <button type="button" data-view="mixer">MIXER</button>
+    <button type="button" data-view="library">LIBRARY</button>
+    <button type="button" data-view="setup">SETUP</button>
+  </nav>
 </header>
-<div class="subrow">
-  <span class="now d1"><i></i><b>D1</b> <span id="pill-1">—</span></span>
-  <span class="now d2"><i></i><b>D2</b> <span id="pill-2">—</span></span>
-  <span class="link">LATENCY <b id="latency">—</b><span class="sep">|</span><span id="deck-name">Web Remote</span></span>
-</div>
-<nav class="tabs" aria-label="View">
-  <button type="button" data-view="1">DECK 1</button>
-  <button type="button" data-view="dual" class="on">DUAL / MIX</button>
-  <button type="button" data-view="2">DECK 2</button>
-  <button type="button" data-view="setup">SETUP</button>
-</nav>
-</div>
-
-<main class="console" data-view="dual">
-  <section class="waves panel" aria-label="Track overviews">
-    <div class="wave" data-deck="1">
-      <div class="wave-head">
-        <span class="tag"><i></i>DECK 1</span>
-        <span class="wtitle" data-field="wtitle">No track</span>
-        <span class="clock"><b data-field="time">0:00</b> / <span data-field="length">0:00</span> <em data-field="remain">-0:00</em></span>
-      </div>
-      <canvas class="overview" data-field="bar" role="slider" aria-label="Deck 1 position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"></canvas>
-      <div class="progress"><i data-field="progress"></i></div>
+<section class="waves" aria-label="Track overviews">
+  <div class="wave" data-deck="1">
+    <span class="tag">D1</span>
+    <div class="wname">
+      <span class="wtitle" data-field="wtitle">No track</span>
+      <span class="wsub"><span class="wartist" data-field="wartist"></span><span class="clock"><b data-field="time">0:00</b> / <span data-field="length">0:00</span> · </span><em data-field="remain">-0:00</em></span>
     </div>
-    <div class="wave" data-deck="2">
-      <div class="wave-head">
-        <span class="tag"><i></i>DECK 2</span>
-        <span class="wtitle" data-field="wtitle">No track</span>
-        <span class="clock"><b data-field="time">0:00</b> / <span data-field="length">0:00</span> <em data-field="remain">-0:00</em></span>
-      </div>
-      <canvas class="overview" data-field="bar" role="slider" aria-label="Deck 2 position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"></canvas>
-      <div class="progress"><i data-field="progress"></i></div>
+    <canvas class="overview" data-field="bar" role="slider" aria-label="Deck 1 position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"></canvas>
+    <div class="wtempo"><b data-field="wbpm">—</b><small><span data-field="wpitch">+0.00%</span><span class="lead" data-field="wmaster"> · MASTER</span></small></div>
+    <span class="state" data-field="wstate">EMPTY</span>
+  </div>
+  <div class="wave" data-deck="2">
+    <span class="tag">D2</span>
+    <div class="wname">
+      <span class="wtitle" data-field="wtitle">No track</span>
+      <span class="wsub"><span class="wartist" data-field="wartist"></span><span class="clock"><b data-field="time">0:00</b> / <span data-field="length">0:00</span> · </span><em data-field="remain">-0:00</em></span>
+    </div>
+    <canvas class="overview" data-field="bar" role="slider" aria-label="Deck 2 position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"></canvas>
+    <div class="wtempo"><b data-field="wbpm">—</b><small><span data-field="wpitch">+0.00%</span><span class="lead" data-field="wmaster"> · MASTER</span></small></div>
+    <span class="state" data-field="wstate">EMPTY</span>
+  </div>
+</section>
+
+<main class="stage">
+  <div class="side" data-deck="1">
+  <article class="deck panel" data-deck="1" aria-label="Deck 1">
+    <div class="panel-head">
+      <span class="name">DECK 1<span class="long"> · <span data-field="title">No track loaded</span></span></span>
+      <span class="lead" data-field="master">MASTER</span>
+      <span class="state" data-field="state">EMPTY</span>
+      <span class="bpm"><b data-field="bpm">—</b><b data-field="bpm-fraction"></b> BPM</span>
+    </div>
+    <div class="transport">
+      <button type="button" class="big play" data-action="play_pause"><small><span data-field="play-state">NO TRACK</span><i></i></small><span data-field="play">PLAY</span></button>
+      <button type="button" class="big cue" data-action="cue"><small><span data-field="cue-state">NO TRACK</span><i></i></small><span>CUE</span></button>
+    </div>
+    <div class="second">
+      <button type="button" class="loop" data-action="loop_4">4B LOOP</button>
+      <button type="button" class="clear" data-action="loop_clear">CLEAR</button>
+      <button type="button" class="sync" data-action="sync"><i></i>SYNC</button>
+    </div>
+    <label class="tempo"><span>TEMPO</span>
+      <input type="range" min="0" max="16383" value="8192" data-continuous="pitch" aria-label="Deck 1 tempo">
+      <em data-field="tempo">CENTER (0%)</em></label>
+  </article>
+  <section class="cues panel" data-deck="1" aria-label="Deck 1 Hot Cues">
+    <div class="cues-head"><span>HOT CUES 1–8</span><span class="count" data-field="cue-count">0 SET</span>
+      <span class="pick" role="group" aria-label="Hot Cues of"><button type="button" data-pads="1">D1</button><button type="button" data-pads="2">D2</button></span></div>
+    <div class="hot">
+      <button type="button" data-action="hot_cue" data-value="1"><span>1 · A</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="2"><span>2 · B</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="3"><span>3 · C</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="4"><span>4 · D</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="5"><span>5 · E</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="6"><span>6 · F</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="7"><span>7 · G</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="8"><span>8 · H</span><small>—</small></button>
     </div>
   </section>
-
-  <article class="deck" data-deck="1" aria-label="Deck 1">
-    <div class="deck-head">
-      <span class="tag"><i></i>DECK 1</span>
-      <span class="badge master" data-field="master">MASTER</span>
-      <span class="badge" data-field="state">EMPTY</span>
-    </div>
-    <div class="title" data-field="title">No track loaded</div>
-    <div class="artist" data-field="artist"></div>
-    <div class="readout">
-      <div class="bpm"><span>BPM</span><b data-field="bpm">—</b><small data-field="bpm-fraction"></small></div>
-      <div class="pitch"><span>PITCH</span><b data-field="pitch">+0.00%</b></div>
-    </div>
-    <button type="button" class="sync" data-action="sync">SYNC</button>
-    <label class="tempo"><span class="row"><span>TEMPO</span><em data-field="tempo">CENTER (0%)</em></span>
-      <input type="range" min="0" max="16383" value="8192" data-continuous="pitch" aria-label="Deck 1 tempo"></label>
-  </article>
-
-  <article class="deck" data-deck="2" aria-label="Deck 2">
-    <div class="deck-head">
-      <span class="tag"><i></i>DECK 2</span>
-      <span class="badge master" data-field="master">MASTER</span>
-      <span class="badge" data-field="state">EMPTY</span>
-    </div>
-    <div class="title" data-field="title">No track loaded</div>
-    <div class="artist" data-field="artist"></div>
-    <div class="readout">
-      <div class="bpm"><span>BPM</span><b data-field="bpm">—</b><small data-field="bpm-fraction"></small></div>
-      <div class="pitch"><span>PITCH</span><b data-field="pitch">+0.00%</b></div>
-    </div>
-    <button type="button" class="sync" data-action="sync">SYNC</button>
-    <label class="tempo"><span class="row"><span>TEMPO</span><em data-field="tempo">CENTER (0%)</em></span>
-      <input type="range" min="0" max="16383" value="8192" data-continuous="pitch" aria-label="Deck 2 tempo"></label>
-  </article>
+  </div>
 
   <section class="mixer panel" aria-label="Mixer">
-    <div class="panel-head"><h2>MIXER</h2><span class="note">2-CHANNEL MASTER</span><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
-    <div class="channels">
-      <div class="channel" data-deck="1">
-        <div class="ch-head"><span class="ch">CH 1</span><button type="button" class="eq-toggle" aria-expanded="true">EQ ▾</button></div>
-        <div class="knobs">
-          <label class="knob"><span>HI</span><span class="dial"><i></i></span><input type="range" min="0" max="16383" value="8192" data-continuous="eq_high" aria-label="Channel 1 EQ high"></label>
-          <label class="knob"><span>MID</span><span class="dial"><i></i></span><input type="range" min="0" max="16383" value="8192" data-continuous="eq_mid" aria-label="Channel 1 EQ mid"></label>
-          <label class="knob"><span>LOW</span><span class="dial"><i></i></span><input type="range" min="0" max="16383" value="8192" data-continuous="eq_low" aria-label="Channel 1 EQ low"></label>
-        </div>
-        <label class="filter"><span class="row"><span>FILTER</span><em>LPF/HPF</em></span>
-          <input type="range" min="0" max="16383" value="8192" data-continuous="filter" aria-label="Channel 1 filter"></label>
-        <button type="button" class="pfl" data-action="pfl" aria-label="Channel 1 headphone cue">PFL</button>
-        <div class="strip">
-          <div class="meter" data-field="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <input class="vertical" type="range" min="0" max="16383" value="16383" data-continuous="volume" aria-label="Channel 1 volume">
-          <div class="scale" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        </div>
-      </div>
-      <div class="channel" data-deck="2">
-        <div class="ch-head"><span class="ch">CH 2</span><button type="button" class="eq-toggle" aria-expanded="true">EQ ▾</button></div>
-        <div class="knobs">
-          <label class="knob"><span>HI</span><span class="dial"><i></i></span><input type="range" min="0" max="16383" value="8192" data-continuous="eq_high" aria-label="Channel 2 EQ high"></label>
-          <label class="knob"><span>MID</span><span class="dial"><i></i></span><input type="range" min="0" max="16383" value="8192" data-continuous="eq_mid" aria-label="Channel 2 EQ mid"></label>
-          <label class="knob"><span>LOW</span><span class="dial"><i></i></span><input type="range" min="0" max="16383" value="8192" data-continuous="eq_low" aria-label="Channel 2 EQ low"></label>
-        </div>
-        <label class="filter"><span class="row"><span>FILTER</span><em>LPF/HPF</em></span>
-          <input type="range" min="0" max="16383" value="8192" data-continuous="filter" aria-label="Channel 2 filter"></label>
-        <button type="button" class="pfl" data-action="pfl" aria-label="Channel 2 headphone cue">PFL</button>
-        <div class="strip">
-          <div class="meter" data-field="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <input class="vertical" type="range" min="0" max="16383" value="16383" data-continuous="volume" aria-label="Channel 2 volume">
-          <div class="scale" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        </div>
-      </div>
+    <div class="panel-head"><span class="name">MIXER · 2-CH</span><span class="note">DOUBLE-TAP RESETS</span></div>
+    <div class="outs">
+      <label><span class="row"><span>MASTER OUT</span><b id="master-value">100%</b></span>
+        <input type="range" min="0" max="16383" value="16383" data-continuous="master_volume" aria-label="Master volume"></label>
+      <label><span class="row"><span>HEADPHONES</span><b><span class="mst">CUE ↔ MST </span><span id="phones-value">50/50</span></b></span>
+        <input type="range" min="0" max="16383" value="8192" data-continuous="headphone_mix" aria-label="Headphone cue and master mix"></label>
     </div>
-    <label class="master"><span class="row"><span>MASTER OUT</span><b id="master-value">100%</b></span>
-      <input type="range" min="0" max="16383" value="16383" data-continuous="master_volume" aria-label="Master volume"></label>
-    <label class="master"><span class="row"><span>HEADPHONES <span class="hint">CUE ↔ MASTER</span></span><b id="phones-value">50/50</b></span>
-      <input type="range" min="0" max="16383" value="8192" data-continuous="headphone_mix" aria-label="Headphone cue and master mix"></label>
     <div class="smart">
       <button type="button" data-action="smart_cfx">SMART CFX</button>
       <button type="button" data-action="smart_fader">SMART FADER</button>
+      <button type="button" class="eq-toggle" aria-expanded="true">EQ ▾</button>
     </div>
-    <p class="hint center">Double-tap a fader or knob to reset it.</p>
-  </section>
-
-  <section class="cues panel" data-deck="1" aria-label="Deck 1 pads">
-    <div class="panel-head"><h2><b>D1</b> HOT CUES</h2><span class="note">CH 1</span></div>
-    <div class="hot">
-      <button type="button" data-action="hot_cue" data-value="1">HOT 1</button>
-      <button type="button" data-action="hot_cue" data-value="2">HOT 2</button>
-      <button type="button" data-action="hot_cue" data-value="3">HOT 3</button>
-      <button type="button" data-action="hot_cue" data-value="4">HOT 4</button>
-      <button type="button" data-action="hot_cue" data-value="5">HOT 5</button>
-      <button type="button" data-action="hot_cue" data-value="6">HOT 6</button>
-      <button type="button" data-action="hot_cue" data-value="7">HOT 7</button>
-      <button type="button" data-action="hot_cue" data-value="8">HOT 8</button>
-    </div>
-    <div class="pads">
-      <button type="button" class="cue" data-action="cue">CUE<small>POINT</small></button>
-      <button type="button" class="play" data-action="play_pause"><span data-field="play">▶ PLAY</span><small data-field="play-state">READY</small></button>
-      <button type="button" class="loop" data-action="loop_4">4B LOOP<small>4 BEATS</small></button>
-      <button type="button" class="clear" data-action="loop_clear">CLEAR<small>LOOP</small></button>
-    </div>
-  </section>
-
-  <section class="cues panel" data-deck="2" aria-label="Deck 2 pads">
-    <div class="panel-head"><h2><b>D2</b> HOT CUES</h2><span class="note">CH 2</span></div>
-    <div class="hot">
-      <button type="button" data-action="hot_cue" data-value="1">HOT 1</button>
-      <button type="button" data-action="hot_cue" data-value="2">HOT 2</button>
-      <button type="button" data-action="hot_cue" data-value="3">HOT 3</button>
-      <button type="button" data-action="hot_cue" data-value="4">HOT 4</button>
-      <button type="button" data-action="hot_cue" data-value="5">HOT 5</button>
-      <button type="button" data-action="hot_cue" data-value="6">HOT 6</button>
-      <button type="button" data-action="hot_cue" data-value="7">HOT 7</button>
-      <button type="button" data-action="hot_cue" data-value="8">HOT 8</button>
-    </div>
-    <div class="pads">
-      <button type="button" class="cue" data-action="cue">CUE<small>POINT</small></button>
-      <button type="button" class="play" data-action="play_pause"><span data-field="play">▶ PLAY</span><small data-field="play-state">READY</small></button>
-      <button type="button" class="loop" data-action="loop_4">4B LOOP<small>4 BEATS</small></button>
-      <button type="button" class="clear" data-action="loop_clear">CLEAR<small>LOOP</small></button>
-    </div>
-  </section>
-
-  <details class="library panel" id="library">
-    <summary>
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-      <h2>LIBRARY</h2>
-      <span id="library-info" class="note">Waiting for media…</span>
-    </summary>
-    <div class="seg sticks" role="group" aria-label="Library source"><button type="button" data-stick="1" class="on">USB 1</button><button type="button" data-stick="2">USB 2</button></div>
-    <div class="search">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-      <input id="search" type="search" placeholder="Search title or artist" autocomplete="off" aria-label="Search the library">
-    </div>
-    <ul id="tracks"></ul>
-  </details>
-  <section class="setup panel" aria-label="Deck setup">
-    <div class="panel-head"><h2>SETUP</h2><span class="note" id="setup-note">The deck's own settings, saved on the deck</span></div>
-    <div class="setting"><span>LOAD LOCK</span>
-      <div class="seg" data-setting="load_lock"><button type="button" data-value="0">OFF</button><button type="button" data-value="1">ON</button></div></div>
-    <div class="setting"><span><b class="d1">D1</b> JOG</span>
-      <div class="seg" data-setting="jog" data-jog="1"><button type="button" data-value="vinyl">VINYL</button><button type="button" data-value="cdj">CDJ</button></div></div>
-    <div class="setting"><span><b class="d2">D2</b> JOG</span>
-      <div class="seg" data-setting="jog" data-jog="2"><button type="button" data-value="vinyl">VINYL</button><button type="button" data-value="cdj">CDJ</button></div></div>
-    <div class="setting"><span>BRIGHTNESS</span>
-      <div class="stepper"><button type="button" data-brightness="-1" aria-label="Darker">−</button><b id="brightness">—</b><button type="button" data-brightness="1" aria-label="Brighter">+</button></div></div>
-    <div class="setting"><span>MAIN TRIM</span>
-      <div class="seg" data-setting="trim"><button type="button" data-value="0">0 dB</button><button type="button" data-value="3">−3 dB</button><button type="button" data-value="6">−6 dB</button></div></div>
-    <div class="setting"><span>HEADPHONES</span>
-      <div class="seg" data-setting="cue"><button type="button" data-value="stereo">STEREO</button><button type="button" data-value="split">SPLIT</button></div></div>
-    <div class="setting"><span>MAIN OUT</span>
-      <div class="seg" data-setting="main"><button type="button" data-value="controller">CONTROLLER</button><button type="button" data-value="dac" id="main-dac">EXT DAC</button></div></div>
-    <div class="setting"><span>SCREENSAVER</span>
-      <div class="seg" data-setting="screensaver"><button type="button" data-value="0">OFF</button><button type="button" data-value="2">2 MIN</button><button type="button" data-value="5">5 MIN</button><button type="button" data-value="10">10 MIN</button></div></div>
-    <form class="setting password" id="password-form" autocomplete="off">
-      <label for="password"><span>WI-FI PASSWORD</span></label>
-      <div class="password-row">
-        <input id="password" type="password" minlength="8" maxlength="63" placeholder="8 to 63 characters" autocomplete="new-password" spellcheck="false">
-        <button type="button" id="password-show" aria-label="Show the password">SHOW</button>
-        <button type="submit">SAVE</button>
+    <div class="channels">
+      <div class="channel" data-deck="1" aria-label="Channel 1">
+        <label class="knob"><span>HI</span><span class="dial"><i></i></span><output>0.0</output><input type="range" min="0" max="16383" value="8192" data-continuous="eq_high" aria-label="Channel 1 EQ high"></label>
+        <label class="knob"><span>MID</span><span class="dial"><i></i></span><output>0.0</output><input type="range" min="0" max="16383" value="8192" data-continuous="eq_mid" aria-label="Channel 1 EQ mid"></label>
+        <label class="knob"><span>LOW</span><span class="dial"><i></i></span><output>0.0</output><input type="range" min="0" max="16383" value="8192" data-continuous="eq_low" aria-label="Channel 1 EQ low"></label>
+        <label class="knob"><span>FILTER</span><span class="dial"><i></i></span><output>CTR</output><input type="range" min="0" max="16383" value="8192" data-continuous="filter" aria-label="Channel 1 filter"></label>
+        <button type="button" class="pfl" data-action="pfl" aria-label="Channel 1 headphone cue">PFL · CH 1</button>
+        <div class="strip">
+          <input class="vertical" type="range" min="0" max="16383" value="16383" data-continuous="volume" aria-label="Channel 1 volume">
+          <div class="meter" data-field="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
       </div>
-      <p class="note">Saved on the deck. Its network restarts, and this phone has to join again with the new password. The deck's Settings page shows it, and DEFAULT there puts the old one back.</p>
-    </form>
-    <div class="profiles">
-      <span class="label">CONTROLLER PROFILES</span>
+      <div class="channel" data-deck="2" aria-label="Channel 2">
+        <label class="knob"><span>HI</span><span class="dial"><i></i></span><output>0.0</output><input type="range" min="0" max="16383" value="8192" data-continuous="eq_high" aria-label="Channel 2 EQ high"></label>
+        <label class="knob"><span>MID</span><span class="dial"><i></i></span><output>0.0</output><input type="range" min="0" max="16383" value="8192" data-continuous="eq_mid" aria-label="Channel 2 EQ mid"></label>
+        <label class="knob"><span>LOW</span><span class="dial"><i></i></span><output>0.0</output><input type="range" min="0" max="16383" value="8192" data-continuous="eq_low" aria-label="Channel 2 EQ low"></label>
+        <label class="knob"><span>FILTER</span><span class="dial"><i></i></span><output>CTR</output><input type="range" min="0" max="16383" value="8192" data-continuous="filter" aria-label="Channel 2 filter"></label>
+        <button type="button" class="pfl" data-action="pfl" aria-label="Channel 2 headphone cue">PFL · CH 2</button>
+        <div class="strip">
+          <input class="vertical" type="range" min="0" max="16383" value="16383" data-continuous="volume" aria-label="Channel 2 volume">
+          <div class="meter" data-field="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+    </div>
+    <button type="button" id="to-mixer" aria-label="Open the mixer">MST <span id="master-quick">100%</span></button>
+  </section>
+
+  <div class="side" data-deck="2">
+  <article class="deck panel" data-deck="2" aria-label="Deck 2">
+    <div class="panel-head">
+      <span class="name">DECK 2<span class="long"> · <span data-field="title">No track loaded</span></span></span>
+      <span class="lead" data-field="master">MASTER</span>
+      <span class="state" data-field="state">EMPTY</span>
+      <span class="bpm"><b data-field="bpm">—</b><b data-field="bpm-fraction"></b> BPM</span>
+    </div>
+    <div class="transport">
+      <button type="button" class="big play" data-action="play_pause"><small><span data-field="play-state">NO TRACK</span><i></i></small><span data-field="play">PLAY</span></button>
+      <button type="button" class="big cue" data-action="cue"><small><span data-field="cue-state">NO TRACK</span><i></i></small><span>CUE</span></button>
+    </div>
+    <div class="second">
+      <button type="button" class="loop" data-action="loop_4">4B LOOP</button>
+      <button type="button" class="clear" data-action="loop_clear">CLEAR</button>
+      <button type="button" class="sync" data-action="sync"><i></i>SYNC</button>
+    </div>
+    <label class="tempo"><span>TEMPO</span>
+      <input type="range" min="0" max="16383" value="8192" data-continuous="pitch" aria-label="Deck 2 tempo">
+      <em data-field="tempo">CENTER (0%)</em></label>
+  </article>
+  <section class="cues panel" data-deck="2" aria-label="Deck 2 Hot Cues">
+    <div class="cues-head"><span>HOT CUES 1–8</span><span class="count" data-field="cue-count">0 SET</span>
+      <span class="pick" role="group" aria-label="Hot Cues of"><button type="button" data-pads="1">D1</button><button type="button" data-pads="2">D2</button></span></div>
+    <div class="hot">
+      <button type="button" data-action="hot_cue" data-value="1"><span>1 · A</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="2"><span>2 · B</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="3"><span>3 · C</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="4"><span>4 · D</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="5"><span>5 · E</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="6"><span>6 · F</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="7"><span>7 · G</span><small>—</small></button>
+      <button type="button" data-action="hot_cue" data-value="8"><span>8 · H</span><small>—</small></button>
+    </div>
+  </section>
+  </div>
+
+  <section class="library" aria-label="Library">
+    <div class="finder">
+      <div class="seg sticks" role="group" aria-label="Library source"><button type="button" data-stick="1" class="on">USB 1</button><button type="button" data-stick="2">USB 2</button></div>
+      <div class="search"><input id="search" type="search" placeholder="Search title or artist…" autocomplete="off" aria-label="Search the library"><span id="library-info" class="note">Waiting for media…</span></div>
+    </div>
+    <div class="table">
+      <div class="cols" aria-hidden="true"><span>TITLE</span><span>ARTIST</span><span>BPM</span><span>TIME</span><span>STATUS</span><span>LOAD TO DECK</span></div>
+      <ul id="tracks"></ul>
+    </div>
+  </section>
+
+  <section class="setup" aria-label="Deck setup">
+    <div class="card panel perf">
+      <div class="panel-head"><h2>PERFORMANCE &amp; DISPLAY</h2><span class="note">SAVED ON THE DECK</span></div>
+      <div class="setting"><span>LOAD LOCK</span><div class="seg" data-setting="load_lock"><button type="button" data-value="0">OFF</button><button type="button" data-value="1">ON</button></div></div>
+      <div class="setting"><span>D1 JOG</span><div class="seg" data-setting="jog" data-jog="1"><button type="button" data-value="vinyl">VINYL</button><button type="button" data-value="cdj">CDJ</button></div></div>
+      <div class="setting"><span>D2 JOG</span><div class="seg" data-setting="jog" data-jog="2"><button type="button" data-value="vinyl">VINYL</button><button type="button" data-value="cdj">CDJ</button></div></div>
+      <div class="setting"><span>BRIGHTNESS</span><div class="stepper"><button type="button" data-brightness="-1" aria-label="Darker">−</button><b id="brightness">—</b><button type="button" data-brightness="1" aria-label="Brighter">+</button></div></div>
+      <div class="setting"><span>SCREENSAVER</span><div class="seg" data-setting="screensaver"><button type="button" data-value="0">OFF</button><button type="button" data-value="2">2 MIN</button><button type="button" data-value="5">5 MIN</button><button type="button" data-value="10">10 MIN</button></div></div>
+    </div>
+    <div class="card panel audio">
+      <div class="panel-head"><h2>AUDIO ROUTING</h2></div>
+      <div class="setting"><span>MAIN TRIM</span><div class="seg" data-setting="trim"><button type="button" data-value="0">0 dB</button><button type="button" data-value="3">−3 dB</button><button type="button" data-value="6">−6 dB</button></div></div>
+      <div class="setting"><span>HEADPHONES</span><div class="seg" data-setting="cue"><button type="button" data-value="stereo">STEREO</button><button type="button" data-value="split">SPLIT</button></div></div>
+      <div class="setting"><span>MAIN OUT</span><div class="seg" data-setting="main"><button type="button" data-value="controller">CONTROLLER</button><button type="button" data-value="dac" id="main-dac">EXT DAC</button></div></div>
+    </div>
+    <div class="card panel system">
+      <div class="panel-head"><h2>CONTROLLER PROFILES &amp; SYSTEM</h2><span class="note">BY USB VID:PID</span></div>
       <ul id="profiles"></ul>
-      <p class="note">The deck picks a profile by the controller's USB VID:PID when it attaches.</p>
+      <dl class="info">
+        <div><dt>NETWORK</dt><dd id="info-network">—</dd></div>
+        <div><dt>FIRMWARE</dt><dd id="info-firmware">—</dd></div>
+        <div><dt>SLOT</dt><dd id="info-slot">—</dd></div>
+        <div><dt>BUILT</dt><dd id="info-built">—</dd></div>
+        <div class="wide"><dt>CONTROLLER</dt><dd id="info-controller">—</dd></div>
+        <div><dt>USB 1</dt><dd id="info-usb-1">—</dd></div>
+        <div><dt>USB 2</dt><dd id="info-usb-2">—</dd></div>
+        <div><dt>UPTIME</dt><dd id="info-uptime">—</dd></div>
+        <div><dt>CLOCK</dt><dd id="info-clock">—</dd></div>
+        <div class="wide"><dt>LAST RESTART</dt><dd id="info-reset">—</dd></div>
+      </dl>
     </div>
-    <form class="setting firmware" id="firmware-form">
-      <label for="firmware-file"><span>FIRMWARE UPDATE</span></label>
-      <div class="firmware-row">
-        <input id="firmware-file" type="file" accept=".ddjota">
-        <button type="submit">INSTALL</button>
-      </div>
-      <progress id="firmware-progress" max="100" value="0" hidden></progress>
-      <p class="note">A .ddjota bundle signed with the Ruzina key. Stop both decks first. The deck checks the signature before it writes anything, then restarts into the new firmware, and goes back to this one if the new one cannot start its Web Remote.</p>
-    </form>
-    <dl class="info">
-      <dt>NETWORK</dt><dd id="info-network">—</dd>
-      <dt>FIRMWARE</dt><dd id="info-firmware">—</dd>
-      <dt>SLOT</dt><dd id="info-slot">—</dd>
-      <dt>BUILT</dt><dd id="info-built">—</dd>
-      <dt>CONTROLLER</dt><dd id="info-controller">—</dd>
-      <dt>USB 1</dt><dd id="info-usb-1">—</dd>
-      <dt>USB 2</dt><dd id="info-usb-2">—</dd>
-      <dt>UPTIME</dt><dd id="info-uptime">—</dd>
-      <dt>LAST RESTART</dt><dd id="info-reset">—</dd>
-      <dt>CLOCK</dt><dd id="info-clock">—</dd>
-    </dl>
+    <div class="card panel danger">
+      <div class="panel-head"><h2>MAINTENANCE &amp; DANGER ZONE</h2></div>
+      <form id="password-form" autocomplete="off">
+        <label for="password">WI-FI PASSWORD</label>
+        <div class="line">
+          <input id="password" type="password" minlength="8" maxlength="63" placeholder="8 to 63 characters" autocomplete="new-password" spellcheck="false">
+          <button type="button" id="password-show" aria-label="Show the password">SHOW</button>
+          <button type="submit">SAVE</button>
+        </div>
+        <p>Saving restarts the deck's network: join it again with the new password. The deck's Settings page shows it, and DEFAULT there puts the old one back.</p>
+      </form>
+      <form id="firmware-form">
+        <label for="firmware-file">FIRMWARE UPDATE (.ddjota)</label>
+        <div class="line">
+          <input id="firmware-file" type="file" accept=".ddjota">
+          <button type="submit" class="install">INSTALL</button>
+        </div>
+        <progress id="firmware-progress" max="100" value="0" hidden></progress>
+        <p><b>Stop both decks first.</b> The deck installs only bundles signed with the Ruzina key, and goes back to this firmware if the new one cannot start its Web Remote.</p>
+      </form>
+    </div>
   </section>
-  <p id="message" class="message" role="status"></p>
 </main>
 
+<p id="message" class="message" role="status"></p>
 <footer class="xbar">
-  <label class="xfader"><span class="row"><b class="d1">CH 1</b><span>CROSSFADER</span><b class="d2">CH 2</b></span>
-    <input type="range" min="0" max="16383" value="8192" data-continuous="crossfader" aria-label="Crossfader"></label>
-  <div class="foot">
-    <span id="sync-lock" class="sync-lock"><i></i><span>SYNC OFF</span></span>
-    <a href="#library" id="to-library">LIBRARY ▾</a>
-  </div>
+  <span id="sync-lock" class="sync-lock"><i></i><span>SYNC OFF</span></span>
+  <label class="xfader"><b class="d1"><span class="long">CH 1</span><span class="short">D1</span></b>
+    <input type="range" min="0" max="16383" value="8192" data-continuous="crossfader" aria-label="Crossfader">
+    <b class="d2"><span class="long">CH 2</span><span class="short">D2</span></b></label>
+  <button type="button" id="to-library">LIBRARY</button>
 </footer>
+</div>
 <script src="/app.js"></script>
 </body>
 </html>
