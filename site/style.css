@@ -126,7 +126,7 @@ details{margin-top:28px;color:var(--mute)}summary{cursor:pointer;min-height:44px
 /* The pictures stay small: the whole route should fit in a few screens. */
 .inst .band{padding-block:clamp(32px,3.6vw,48px)}.inst header.band{padding-top:0}
 .inst h2{font-size:clamp(22px,2.2vw,28px)}.inst .lead{font-size:17px;margin-top:12px}.inst h1{font-size:clamp(26px,2.9vw,38px)}.inst h3{font-size:16px}
-.inst .intro{grid-template-columns:minmax(0,1fr) 320px 230px;gap:24px 32px;margin-top:12px}.inst .rel{margin:12px 0 18px;font-size:16px}
+.inst .intro{grid-template-columns:minmax(0,1fr) 320px 230px;gap:24px 32px;margin-top:12px}.first{border-left:6px solid var(--k);padding-left:14px;margin-top:16px;font-size:16px}.inst .rel{margin:12px 0 18px;font-size:16px}
 .map{display:contents}.inst .map figcaption{margin:0;font-size:15px}.inst .map ol{grid-template-columns:minmax(0,1fr);gap:8px;margin-top:10px}
 .inst .how{gap:20px 32px;margin-top:20px}.how figure{display:grid;grid-template-columns:170px minmax(0,1fr);gap:18px;align-items:center}.inst .how figcaption{padding:0}.how p{font-size:16px;margin-top:6px}
 .inst .boot{padding:18px 20px;margin-top:24px}.inst .boot ol{margin-top:12px}.boot li{display:grid;grid-template-columns:165px minmax(0,1fr);gap:12px;align-items:center}.inst .boot li p{margin:0;font-size:15px;line-height:1.4;gap:8px}.inst .boot li b{font-size:18px}
