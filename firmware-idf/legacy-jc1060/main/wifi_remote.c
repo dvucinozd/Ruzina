@@ -9,6 +9,8 @@
  * ruzina-web (ruzina_web_handle): the Web Remote page, its status and its controls. A
  * firmware bundle streams through ruzina-web into the update slot (ota_slot.c); once it is
  * in and checked, the deck restarts into it, and keeps it when the server listens again.
+ * Before the access point starts, a C6 with older firmware than this deck's gets the one
+ * packed in the deck's own image (c6_update.h).
  * The log carries counts and timings only: no addresses or names of the devices that
  * join, and never the password.
  *
@@ -28,6 +30,7 @@
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_hosted.h"
+#include "esp_hosted_ota.h"
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_system.h"
@@ -38,6 +41,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "miniz.h"
+#include "psa/crypto.h"
 
 #include "reset_note.h"
 
@@ -58,6 +63,10 @@ extern size_t ruzina_web_stream_finish(uint32_t token, int status, uint8_t *out,
 extern bool ruzina_web_restart_due(void);
 extern void ruzina_ota_report(void);
 extern bool ruzina_ota_settle(bool healthy);
+extern bool ruzina_ota_pending(void);
+/* The decks and the screen during the C6's update (rust-core/src/deck_ota.rs). */
+extern bool ruzina_c6_update_hold(void);
+extern void ruzina_c6_update_release(void);
 /* Whether a deck plays (rust-core/src/web_remote.rs). */
 extern bool ruzina_web_deck_playing(void);
 /* The deck's clock once set (main/rtc.c). */
@@ -448,6 +457,62 @@ static void server_task(void *unused)
     }
 }
 
+/* The C6's firmware, packed in this image (main/CMakeLists.txt). */
+extern const uint8_t c6_packed_start[] asm("_binary_esp32c6_bin_zz_start");
+extern const uint8_t c6_packed_end[] asm("_binary_esp32c6_bin_zz_end");
+
+/* The steps c6_update.h takes, on the board. */
+static bool c6_version(uint32_t version[3])
+{
+    esp_hosted_coprocessor_fwver_t have = {0};
+    const esp_err_t err = esp_hosted_get_coprocessor_fwversion(&have);
+    if (err != ESP_OK || (have.major1 | have.minor1 | have.patch1) == 0) return false;
+    version[0] = have.major1;
+    version[1] = have.minor1;
+    version[2] = have.patch1;
+    printf("wifi c6_firmware=%" PRIu32 ".%" PRIu32 ".%" PRIu32 "\n", have.major1, have.minor1, have.patch1);
+    return true;
+}
+static bool c6_hold(void) { return ruzina_c6_update_hold(); }
+static void c6_release(void) { ruzina_c6_update_release(); }
+static void c6_free(uint8_t *image) { heap_caps_free(image); }
+static uint8_t *c6_unpack(void);
+static int c6_begin(void) { return esp_hosted_slave_ota_begin(); }
+static int c6_write(uint8_t *bytes, uint32_t len) { return esp_hosted_slave_ota_write(bytes, len); }
+static int c6_end(void) { return esp_hosted_slave_ota_end(); }
+static int c6_activate(void) { return esp_hosted_slave_ota_activate(); }
+static void c6_restart(bool updated)
+{
+    printf("wifi c6_update=%s\n", updated ? "UPDATED" : "FAILED");
+    ruzina_restart(updated ? RUZINA_RESTART_C6 : RUZINA_RESTART_C6_FAILED);
+}
+#include "c6_update.h"
+
+/* Into PSRAM whole, with the ROM's inflate; its state is too large for this stack. */
+static uint8_t *c6_unpack(void)
+{
+    uint8_t *image = heap_caps_malloc(C6_FIRMWARE_BYTES, MALLOC_CAP_SPIRAM);
+    tinfl_decompressor *state = heap_caps_malloc(sizeof *state, MALLOC_CAP_SPIRAM);
+    bool ok = image != NULL && state != NULL;
+    if (ok) {
+        size_t in = (size_t)(c6_packed_end - c6_packed_start), out = C6_FIRMWARE_BYTES, hash_len = 0;
+        uint8_t hash[sizeof c6_firmware_sha256];
+        tinfl_init(state);
+        ok = tinfl_decompress(state, c6_packed_start, &in, image, image, &out,
+                              TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) ==
+                 TINFL_STATUS_DONE &&
+             out == C6_FIRMWARE_BYTES &&
+             psa_hash_compute(PSA_ALG_SHA_256, image, out, hash, sizeof hash, &hash_len) == PSA_SUCCESS &&
+             hash_len == sizeof hash && memcmp(hash, c6_firmware_sha256, sizeof hash) == 0;
+    }
+    heap_caps_free(state);
+    if (!ok) {
+        heap_caps_free(image);
+        image = NULL;
+    }
+    return image;
+}
+
 static void wifi_task(void *unused)
 {
     (void)unused;
@@ -455,16 +520,16 @@ static void wifi_task(void *unused)
     lower_hosted_tasks("start");
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_init());
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_event_loop_create_default());
+    /* Brings the link up, as esp_wifi_init otherwise does, for the C6's version. */
+    esp_hosted_connect_to_slave();
+    lower_hosted_tasks("link");
+    const ruzina_restart_t last = ruzina_reset_planned();
+    printf("wifi c6_update=%s\n",
+           c6_update(last == RUZINA_RESTART_C6 || last == RUZINA_RESTART_C6_FAILED, ruzina_ota_pending()));
     esp_err_t err = start_access_point();
     if (err == ESP_OK &&
         xTaskCreatePinnedToCore(server_task, "web_remote", 6144, NULL, LOW_PRIORITY, NULL, 1) != pdPASS) {
         err = ESP_ERR_NO_MEM;
-    }
-    /* By now the link is up: the C6's firmware version. */
-    esp_hosted_coprocessor_fwver_t version = {0};
-    if (esp_hosted_get_coprocessor_fwversion(&version) == ESP_OK) {
-        printf("wifi c6_firmware=%" PRIu32 ".%" PRIu32 ".%" PRIu32 "\n",
-               version.major1, version.minor1, version.patch1);
     }
     if (err != ESP_OK) {
         printf("wifi error=%s\n", esp_err_to_name(err));

@@ -15,7 +15,7 @@
 use crate::deck_phase::{self, Ticks};
 use crate::deck_view::{self, DeckSnapshot, FxSnapshot, Library, LibraryRow, LoadedTrack, Marks};
 use crate::library_view::{self, Camelot, Column, KeyFit, Sort};
-use crate::screen_idle::{Cover, Saver};
+use crate::screen_idle::{Cover, Saver, Update};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use ruzina_track_analysis::{AnalysisMemoryCue, Beat, WaveformColumn};
@@ -2692,7 +2692,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
     // UPDATING FIRMWARE is on the screen: nothing more is drawn while the update runs.
     let mut updating_drawn = false;
     loop {
-        if updating_drawn && crate::screen_idle::updating() {
+        if updating_drawn && crate::screen_idle::updating().is_some() {
             // SAFETY: waits on the panel's refresh.
             unsafe { ruzina_panel_wait_refresh() };
             continue;
@@ -2738,17 +2738,19 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         let playing = decks.iter().any(|deck| deck.has(deck_view::PLAYING));
         let cover = saver.tick(ms as u32, touched.down.is_some(), playing, timeout_ms());
         // A firmware update covers everything, the boot screen and screensaver too.
-        let cover = if crate::screen_idle::updating() {
-            Cover::Updating
-        } else {
-            cover
+        let cover = match crate::screen_idle::updating() {
+            Some(Update::Firmware) => Cover::Updating,
+            Some(Update::WifiChip) => Cover::UpdatingWifi,
+            None => cover,
         };
+        let updating = matches!(cover, Cover::Updating | Cover::UpdatingWifi);
         if cover != shown_cover {
             ui.set_cover(match cover {
                 Cover::None => 0,
                 Cover::Boot => 1,
                 Cover::Screensaver => 2,
                 Cover::Updating => 3,
+                Cover::UpdatingWifi => 4,
             });
             // Off again: the overviews come back, drawn anew.
             mini_at = [None; 2];
@@ -2757,7 +2759,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
         let hidden = cover != Cover::None;
         // The shine slides across the word on the boot screen and screensaver; under
         // UPDATING FIRMWARE nothing moves, so nothing is drawn after it.
-        let shine = (hidden && cover != Cover::Updating)
+        let shine = (hidden && !updating)
             .then_some(ms % SHINE_PERIOD_MS)
             .filter(|&at| at < SHINE_SWEEP_MS)
             .map_or(SHINE_OFF, |at| {
@@ -3145,7 +3147,7 @@ pub unsafe extern "C" fn ruzina_legacy_slint_run(shown: *mut u16) {
             })
         });
         // This frame drew UPDATING FIRMWARE: the screen stands still from the next.
-        updating_drawn = cover == Cover::Updating;
+        updating_drawn = updating;
         let drawn = now_us();
         let slint_us = (drawn - started) as u32;
         slint_times.add(slint_us);

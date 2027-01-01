@@ -16,6 +16,7 @@ documents link here.
 - **Version:** the deck compares build numbers (`s324`), and a beta has none. So the
   page asks before it installs a beta, and again before anything after it.
 - **How one is made:** [publishing a release](../firmware-idf/legacy-jc1060/README.md#publishing-a-release).
+- **What 1.0 needs:** [the gate](RELEASE_1_0.md), with what is done and what is open.
 
 ## The board's images
 
@@ -650,7 +651,8 @@ them. The owner's listening checks are separate, shorter runs. The
     ([SD slot](reviews/2026-11-16-sd-slot-teardown.md)).
 - **Web Remote:**
   - SETUP covers the deck's settings, its network's password, a list of the controller profiles and firmware updates; profiles cannot be uploaded, and the network's name stays.
-  - Firmware updates: a `.ddjota` bundle signed with the Ruzina key (`ruz-001`) goes to the slot the deck is not running, with rollback (tried on s210 to s213; every image since has come this way). During an upload the screen shows UPDATING FIRMWARE and USB audio stalls; there is no pull from a server, and the C6's firmware is not updated.
+  - Firmware updates: a `.ddjota` bundle signed with the Ruzina key (`ruz-001`) goes to the slot the deck is not running, with rollback (tried on s210 to s213; every image since has come this way). During an upload the screen shows UPDATING FIRMWARE and USB audio stalls; there is no pull from a server.
+  - The C6's firmware: since s328 the deck carries ESP-Hosted 2.12.11 for it and writes it at start over an older one ([how](boards/JC1060_C6_WIFI_FIRMWARE.md)). Tested on the PC only; whether the factory's 2.3.2 takes it is not known.
   - The network's default password is a build setting; the owner's own is kept in NVS.
 
 ## Evidence layers

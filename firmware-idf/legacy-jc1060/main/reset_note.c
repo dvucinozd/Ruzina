@@ -47,6 +47,7 @@ typedef struct {
 
 static RTC_NOINIT_ATTR reset_note_t note;
 static char text[256] = "?";
+static ruzina_restart_t planned;
 
 static const char *kind_name(esp_reset_reason_t reason)
 {
@@ -71,6 +72,8 @@ static const char *planned_name(uint32_t planned)
         case RUZINA_RESTART_CONSOLE: return " by R on the serial console";
         case RUZINA_RESTART_STICK: return " for a stick put back";
         case RUZINA_RESTART_UPDATE: return " into new firmware";
+        case RUZINA_RESTART_C6: return " for the updated Wi-Fi chip";
+        case RUZINA_RESTART_C6_FAILED: return ", Wi-Fi chip not updated,";
         default: return "";
     }
 }
@@ -103,6 +106,7 @@ void ruzina_reset_note_start(void)
     const esp_reset_reason_t reason = esp_reset_reason();
     const bool kept = note.magic == NOTE_MAGIC && reason != ESP_RST_POWERON;
     int n = snprintf(text, sizeof(text), "%s", kind_name(reason));
+    if (kept && reason == ESP_RST_SW) planned = (ruzina_restart_t)note.planned;
     if (kept) {
         printable(note.detail, sizeof(note.detail));
         n += snprintf(text + n, sizeof(text) - n, "%s", planned_name(note.planned));
@@ -142,6 +146,8 @@ void ruzina_restart(ruzina_restart_t why)
 }
 
 const char *ruzina_reset_text(void) { return text; }
+
+ruzina_restart_t ruzina_reset_planned(void) { return planned; }
 
 /* A crash or an interrupt watchdog: keeps where it was, then goes on as IDF does. Runs with
  * the flash cache possibly off, so from internal RAM, on what the panic handler has there. */

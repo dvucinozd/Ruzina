@@ -1,7 +1,7 @@
 //! Draws the deck screen's pages on the PC, with the board's Slint renderer, fonts and
 //! images (the same `ui/overview.slint` the build compiles), into `OUT/<page>.ppm`: the
 //! overview, the Library, Hot Cues, Settings, FX, the boot screen, the screensaver and
-//! UPDATING FIRMWARE. What Rust draws itself on the board (waveforms, overviews, meters,
+//! the UPDATING screens. What Rust draws itself on the board (waveforms, overviews, meters,
 //! the phase strip) is left as the page's own background; `tools/full_screens.py` adds
 //! them for the manual, matching the demo below (its cue times, memory cues and decks).
 //! Demonstration texts only.
@@ -259,6 +259,7 @@ fn main() {
         ("boot", 1, 300),
         ("screensaver", 2, 300),
         ("updating", 3, -1000),
+        ("updating-wifi", 4, -1000),
     ] {
         ui.set_cover(cover);
         ui.set_cover_shine(shine);

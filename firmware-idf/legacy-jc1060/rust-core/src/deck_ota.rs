@@ -18,6 +18,7 @@
 //! or a version without a number, goes in only when the page asked for it
 //! (`?older=1`, after the owner confirmed): a way back to a build known to work, never
 //! one a stray file takes.
+use crate::screen_idle::Update;
 use core::sync::atomic::{AtomicBool, Ordering};
 use ruzina_ota::bundle::{ESP32P4_CHIP_ID, Expected, SLOT_IMAGE_SIZE_MAX, TARGET_P4};
 use ruzina_ota::install::{Playback, SlotFlash};
@@ -196,10 +197,10 @@ impl SlotFlash for Slot {
 /// The decks: an update starts only with both stopped.
 struct Decks;
 
-impl Playback for Decks {
-    /// With both decks stopped, the screen shows UPDATING FIRMWARE from here until the
-    /// restart, or until the update ends unfinished.
-    fn stop_for_update(&mut self) -> bool {
+impl Decks {
+    /// With both decks stopped, the screen shows UPDATING FIRMWARE, or UPDATING WI-FI CHIP,
+    /// from here until the restart, or until the update ends unfinished.
+    fn hold(update: Update) -> bool {
         // The transport word settles it in one step with the engine: no deck plays and no
         // press is in hand, and from here no input starts one.
         let stopped = !crate::media_signal::playing()
@@ -207,16 +208,35 @@ impl Playback for Decks {
             .any(|playing| playing)
             && crate::deck_transport::hold_for_update();
         if stopped {
-            crate::screen_idle::set_updating(true);
+            crate::screen_idle::set_updating(Some(update));
         }
         stopped
+    }
+}
+
+impl Playback for Decks {
+    fn stop_for_update(&mut self) -> bool {
+        Self::hold(Update::Firmware)
     }
 
     /// The update ended unfinished: the screen comes back. No deck was stopped.
     fn resume(&mut self) {
         crate::deck_transport::release_update();
-        crate::screen_idle::set_updating(false);
+        crate::screen_idle::set_updating(None);
     }
+}
+
+/// From the Wi-Fi task, before it writes the Wi-Fi chip's firmware (`main/c6_update.h`):
+/// takes the decks and the screen; false, and nothing taken, while a deck plays.
+#[unsafe(no_mangle)]
+pub extern "C" fn ruzina_c6_update_hold() -> bool {
+    Decks::hold(Update::WifiChip)
+}
+
+/// The Wi-Fi chip's update did not start after all: the decks and the screen come back.
+#[unsafe(no_mangle)]
+pub extern "C" fn ruzina_c6_update_release() {
+    Decks.resume();
 }
 
 /// The running slot's name (`ota_0` or `ota_1`).
@@ -291,7 +311,7 @@ mod tests {
             upload.feed(&SAMPLE[..HEADER_SIZE + 24]),
             Err(PushError::Refused)
         );
-        assert!(!crate::screen_idle::updating());
+        assert_eq!(crate::screen_idle::updating(), None);
     }
 
     #[test]
@@ -302,10 +322,10 @@ mod tests {
         // A deck plays: refused, and the screen stays.
         crate::media_signal::playback([false, true], [0; 2]);
         assert!(!Decks.stop_for_update());
-        assert!(!crate::screen_idle::updating());
+        assert_eq!(crate::screen_idle::updating(), None);
         crate::media_signal::playback([false; 2], [0; 2]);
         assert!(Decks.stop_for_update());
-        assert!(crate::screen_idle::updating());
+        assert_eq!(crate::screen_idle::updating(), Some(Update::Firmware));
         // The engine holds a press it is handling: refused too.
         Decks.resume();
         assert!(crate::deck_transport::claim_transport());
@@ -313,7 +333,21 @@ mod tests {
         crate::deck_transport::transport_live(false);
         assert!(Decks.stop_for_update());
         Decks.resume();
-        assert!(!crate::screen_idle::updating());
+        assert_eq!(crate::screen_idle::updating(), None);
+        // The Wi-Fi chip's update takes the decks the same way, with its own text, and
+        // neither takes them from the other.
+        crate::media_signal::playback([true, false], [0; 2]);
+        assert!(!ruzina_c6_update_hold());
+        assert_eq!(crate::screen_idle::updating(), None);
+        crate::media_signal::playback([false; 2], [0; 2]);
+        assert!(ruzina_c6_update_hold());
+        assert_eq!(crate::screen_idle::updating(), Some(Update::WifiChip));
+        assert!(!Decks.stop_for_update());
+        assert_eq!(crate::screen_idle::updating(), Some(Update::WifiChip));
+        ruzina_c6_update_release();
+        assert_eq!(crate::screen_idle::updating(), None);
+        assert!(crate::deck_transport::claim_transport());
+        crate::deck_transport::transport_live(false);
         crate::media_signal::playback(before, [0; 2]);
     }
 
