@@ -258,6 +258,9 @@ Each step creates recorded HARDWARE_VERIFIED evidence; later steps do not retroa
 
 ## 11. R1 release gate
 
+This gate is for the native firmware on silicon 3.2. The ESP-IDF firmware for the JC1060 with
+silicon 1.3 has its own: [Release 1.0](RELEASE_1_0.md).
+
 M1 Rust R1 is releasable only when:
 
 - every MUST requirement is closed with the required evidence class;

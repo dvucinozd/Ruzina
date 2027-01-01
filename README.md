@@ -55,7 +55,8 @@ wired as [below](#connect-the-system).
   ([updates](#web-remote-and-updates)).
 - **A board with its factory firmware:** [install it from the browser](https://ruzina.top/install.html)
   (Chrome or Edge), or use the zip with esptool. Neither has been tried on a factory board yet. Back up the whole flash first and read
-  the [recovery guide](docs/boards/JC1060_LEGACY_RECOVERY.md).
+  the [recovery guide](docs/boards/JC1060_LEGACY_RECOVERY.md), then bring the board's
+  [Wi-Fi chip](docs/boards/JC1060_C6_WIFI_FIRMWARE.md) up to date.
 
 ## Supported DJ controllers
 
@@ -201,7 +202,7 @@ build number, so it always asks: answer yes
 
 ## Current state
 
-Ruzina is in **beta**. The owner's JC1060 runs the ESP-IDF path; which image it keeps, and
+Ruzina is in **beta**; [what 1.0 needs](docs/RELEASE_1_0.md) is written down. The owner's JC1060 runs the ESP-IDF path; which image it keeps, and
 the last one measured, is on the
 [status page](docs/DEVELOPMENT_STATUS.md#the-boards-images). Every point has a dated review with its device evidence: a log with counters, the owner's observation on
 the board, or both. The long soaks (35 to 42 minutes, 0/0 underruns) were scripted, with
@@ -280,9 +281,11 @@ variants of October and November 2026 are in the tag `bringup-archive`.
 - [Releases](https://github.com/dvucinozd/Ruzina/releases)
 - [Development status](docs/DEVELOPMENT_STATUS.md): each feature with its evidence, and
   the board's images
+- [Release 1.0](docs/RELEASE_1_0.md): what has to be true before it, and what is still open
 - [Handoff](docs/HANDOFF.md): the full log, newest last
 - [Legacy JC1060 path](firmware-idf/legacy-jc1060/README.md)
 - [JC1060 recovery](docs/boards/JC1060_LEGACY_RECOVERY.md)
+- [JC1060 Wi-Fi chip firmware](docs/boards/JC1060_C6_WIFI_FIRMWARE.md)
 - [ruzina-apta](https://github.com/dvucinozd/ruzina-apta): the native firmware, the desktop simulator and their plan
 - [M2.5 parity audit](docs/M2_5_PARITY_PLAN.md)
 - [Architecture decisions](docs/adr/)

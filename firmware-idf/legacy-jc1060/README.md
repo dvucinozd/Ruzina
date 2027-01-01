@@ -104,6 +104,8 @@ python ../tools/full_screens.py /absolute/out ../../../docs/manual --webp
 
 ### Publishing a release
 
+For 1.0, first meet its [gate](../../docs/RELEASE_1_0.md).
+
 1. Build the play image from a clean checkout of `main`, with the release's name as
    `--version`. The Web Remote compares only names that start with `s` and a number, so it
    asks before installing any other name.

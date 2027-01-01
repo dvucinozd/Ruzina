@@ -58,7 +58,7 @@
 </section>
 <section class="band screens">
   <div class="open">
-    <div><h3>Wi-Fi on a factory board</h3><p>The board has a second chip for Wi-Fi, with firmware of its own that this page does not update. Factory boards came with an older version, so the Web Remote may not work on them.</p></div>
+    <div><h3>Wi-Fi on a factory board</h3><p>The board has a second chip for Wi-Fi, with firmware of its own that this page does not update. Factory boards came with an older version, so the Web Remote may not work on them. <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/boards/JC1060_C6_WIFI_FIRMWARE.md">Update that chip first</a>; the guide is new and has not been tried as written.</p></div>
     <div><h3>Going back</h3><p>Hold BOOT as above, then write your backup with <a href="https://docs.espressif.com/projects/esptool/en/latest/esp32p4/">esptool</a>:</p><pre class="cmd">esptool --chip esp32p4 write-flash 0 backup.bin</pre></div>
     <div><h3>Already running Ruzina?</h3><p>The <a href="https://docs.ruzina.top/#odrzavanje">Web Remote update</a> is easier and needs no cable. Use this page if the deck no longer starts.</p></div>
   </div>
