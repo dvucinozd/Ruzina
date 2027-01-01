@@ -123,6 +123,19 @@ progress{width:100%;height:14px;appearance:none;border:0;background:#38251e}prog
 .next{background:var(--o);color:var(--k);padding:clamp(20px,3vw,36px);margin-top:20px}.next p{margin-top:12px;max-width:75ch}
 details{margin-top:28px;color:var(--mute)}summary{cursor:pointer;min-height:44px;display:flex;align-items:center}pre{overflow:auto;font:14px/1.5 ui-monospace,Consolas,monospace}#log{max-height:320px;white-space:pre-wrap}
 .cmd{background:var(--k);color:var(--bone);padding:12px 14px;margin:12px 0 0}.small{font-size:15px;margin-top:48px;max-width:90ch}
+/* The pictures stay small: the whole route should fit in a few screens. */
+.inst .band{padding-block:clamp(32px,3.6vw,48px)}.inst header.band{padding-top:0}
+.inst h2{font-size:clamp(22px,2.2vw,28px)}.inst .lead{font-size:17px;margin-top:12px}.inst h1{font-size:clamp(26px,2.9vw,38px)}.inst h3{font-size:16px}
+.inst .intro{grid-template-columns:minmax(0,1fr) 320px 230px;gap:24px 32px;margin-top:12px}.inst .rel{margin:12px 0 18px;font-size:16px}
+.map{display:contents}.inst .map figcaption{margin:0;font-size:15px}.inst .map ol{grid-template-columns:minmax(0,1fr);gap:8px;margin-top:10px}
+.inst .how{gap:20px 32px;margin-top:20px}.how figure{display:grid;grid-template-columns:170px minmax(0,1fr);gap:18px;align-items:center}.inst .how figcaption{padding:0}.how p{font-size:16px;margin-top:6px}
+.inst .boot{padding:18px 20px;margin-top:24px}.inst .boot ol{margin-top:12px}.boot li{display:grid;grid-template-columns:165px minmax(0,1fr);gap:12px;align-items:center}.inst .boot li p{margin:0;font-size:15px;line-height:1.4;gap:8px}.inst .boot li b{font-size:18px}
+.inst .warn{margin-top:20px;padding:14px 18px;font-size:16px}
+.inst .steps{gap:10px}.inst .steps li{padding:18px 22px;grid-template-columns:minmax(0,1fr) 220px;gap:16px 32px}.steps li>div:first-child{gap:10px}.inst .steps h2,.inst .next h2{font-size:20px}
+.inst .pick{padding:12px;font-size:12px;gap:8px 6px;line-height:1.35}.pick span{padding:6px 8px;margin-bottom:6px}.pick i{padding:3px 10px}
+.inst .next{padding:18px 22px;margin-top:10px}.inst details{margin-top:14px}
+.inst .wired{grid-template-columns:400px minmax(0,1fr);gap:20px 40px;margin-top:16px}.inst .wired ul{margin:10px 0 12px;display:flex;flex-wrap:wrap;gap:10px 28px}.inst .wired li{margin:0;padding:0 12px;border-left-width:8px;font-size:16px}
+.inst .open{margin-top:0;gap:20px 36px;font-size:16px}.inst .small{margin-top:28px}
 
 @media(max-width:900px){
  .intro,.steps li,.wired{grid-template-columns:minmax(0,1fr)}.steps li>svg{max-width:380px;justify-self:center}
@@ -139,5 +152,13 @@ details{margin-top:28px;color:var(--mute)}summary{cursor:pointer;min-height:44px
  .n{padding:10px;font-size:15px}.n span{font-size:14px}.c{flex-basis:10px;min-width:8px}.port{min-width:44px;padding:10px 6px;font-size:15px}.w.hub{display:grid;grid-template-columns:auto minmax(8px,1fr) auto;padding-bottom:14px}.w.hub .n:first-child{grid-column:1/3}
  .w.hub .c:nth-child(2){grid-column:1/4;width:7px;min-width:0;height:18px;margin-left:36px}
  #fx{grid-template-columns:repeat(2,minmax(0,1fr))} #player{display:flex;flex-direction:column}.mix{order:1}.decks{order:2}
+}
+@media(max-width:900px){
+ .inst .intro{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.intro>div{grid-column:1/-1}.inst .how,.inst .boot ol{grid-template-columns:minmax(0,1fr)}.inst .boot ol{gap:14px}
+ .inst .wired{grid-template-columns:minmax(0,1fr)}.wired svg{max-width:400px}
+}
+@media(max-width:680px){
+ .inst .intro{grid-template-columns:minmax(0,1fr)}.map svg{max-width:300px}.how figure{grid-template-columns:120px minmax(0,1fr);gap:14px}.boot li{grid-template-columns:110px minmax(0,1fr)}
+ .inst .steps li{grid-template-columns:minmax(0,1fr);padding:16px}.inst .steps li>svg,.inst .pick{max-width:200px;justify-self:start}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
