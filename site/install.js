@@ -4,7 +4,7 @@ import { md5, hex } from './md5.js';
 
 const $ = id => document.getElementById(id);
 const FLASH = 0x1000000, CHUNK = 0x40000; // the board's 16 MiB, read 256 KiB at a time
-let release, loader, transport, lost, busy = false, saved = false, writing = false, log = '';
+let release, loader, transport, lost, busy = false, saved = false, writing = false, installed = false, log = '';
 
 const terminal = {
   clean() {}, write(t) { log += t; },
@@ -22,10 +22,10 @@ function progress(id, done, total, started) {
 
 function explain(e) {
   if (e instanceof Refusal) return e.message;
-  if (writing) return 'The installation did not finish, so the board may not start. It can be installed again: use the BOOT button as described above, connect and repeat this step.';
-  if (e.name === 'NotFoundError') return 'No board was chosen. If the list was empty, use the BOOT button as described above, then try again.';
+  if (writing) return 'The installation did not finish, so the board may not start. It can be installed again: use the BOOT button as shown above, connect and repeat this step.';
+  if (e.name === 'NotFoundError') return 'No board was chosen. If the list was empty, use the BOOT button as shown above, then try again.';
   if (e.name === 'InvalidStateError' || e.name === 'NetworkError') return 'The browser could not open the board. Close any other program or tab that uses it, plug the cable in again and retry.';
-  return `The board stopped answering (${e.message || e}). Use the BOOT button as described above, then connect again.`;
+  return `The board stopped answering (${e.message || e}). Use the BOOT button as shown above, then connect again.`;
 }
 
 /* One job at a time, ended at once if the cable comes out. */
@@ -56,6 +56,11 @@ function update() {
   $('backup').disabled = busy || !loader;
   $('go').disabled = busy || !loader || !$('isboard').checked || !(saved || $('hasbackup').checked);
   $('isboard').disabled = $('hasbackup').disabled = busy;
+  const ready = saved || $('hasbackup').checked, at = installed ? 0 : !loader ? 1 : !ready ? 2 : 3; // the step to look at
+  [1, 2, 3].forEach(n => {
+    $('s' + n).classList.toggle('now', n === at);
+    $('s' + n).classList.toggle('done', installed || (n === 1 && !!loader) || (n === 2 && saved));
+  });
 }
 
 /* Reads flash and compares it with the MD5 the board sends after the data. */
@@ -70,7 +75,7 @@ async function read(address, size, onBytes = () => {}) {
 }
 
 async function connect() {
-  await close();
+  await close(); installed = false;
   const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a, usbProductId: 0x1001 }] });
   say('m1', 'Connecting…');
   transport = new Transport(port);
@@ -130,7 +135,7 @@ async function install() {
   });
   writing = false;
   $('p3').value = $('p3').max;
-  await close();
+  await close(); installed = true;
   say('m3', `Ruzina ${release.version} is installed, and every file matched its checksum on the board.`, 'good');
   $('next').hidden = false; $('next').focus();
 }

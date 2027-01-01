@@ -24,6 +24,9 @@ nav a{flex:none;text-decoration:none;min-height:44px;display:flex;align-items:ce
 .deck{position:relative;margin:clamp(-88px,-5.4vw,-20px) -3vw 0 0}
 .deck::before{content:"";position:absolute;inset:62% -8% -6% 6%;background:#7a2c00;opacity:.55;filter:blur(26px);clip-path:none;transform:skewX(-38deg)}
 .deck img{position:relative;width:100%}
+.deck canvas{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}
+.deck button{position:absolute;left:0;bottom:0;width:44px;height:44px;border:0;background:none;display:grid;place-items:center;color:var(--k)}
+.deck button::before{content:"";width:16px;height:18px;background:linear-gradient(90deg,currentColor 36%,transparent 36% 64%,currentColor 64%)}.deck button.off::before{background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
 
 /* Playable decks: the deck screen's own colours */
 .play-band{background:var(--k);color:var(--bone);color-scheme:dark}
@@ -98,11 +101,20 @@ blockquote{margin:0;font-size:22px;color:#d6cbc5}blockquote cite{display:block;f
 .foot{display:flex;flex-wrap:wrap;gap:20px 48px;justify-content:space-between;border-top:1px solid var(--line);padding-top:28px;font-size:15px}.foot nav{flex-wrap:wrap;padding:0;font-size:15px;color:var(--bone)}
 
 /* Installer */
-.ihead{background:var(--o);padding-top:0}.ihead h1{font-size:clamp(28px,4.4vw,56px);margin-top:clamp(28px,5vw,64px)}
-.gapup{margin-top:56px}.warn:first-child{margin-top:0}
-.prep{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 40px;margin:28px 0 0;padding:0;list-style:none}.prep b{display:block;font-size:19px}
-.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
-.steps li{border:2px solid #574b45;padding:clamp(18px,2.2vw,28px);display:flex;flex-direction:column;gap:14px;align-items:start}.steps h2,.next h2{font-size:24px}.steps p{font-size:16px}
+.ihead{background:var(--o)}header.ihead{padding-top:0}.ihead h1{font-size:clamp(28px,3.6vw,48px)}.defs{position:absolute}
+.intro{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:32px 64px;align-items:center;margin-top:clamp(20px,3vw,40px)}
+.rel{margin:20px 0 28px}figure{margin:0}.map svg,.how svg,.boot svg,.wired svg,.steps svg{display:block;width:100%;height:auto}
+.ld{stroke:var(--bone);stroke-width:1.4;fill:none}.mk{fill:var(--bone);stroke:var(--k);stroke-width:1.6}.mt{font:700 10px "Instrument Sans",sans-serif;text-anchor:middle;fill:var(--k)}
+.map figcaption{margin-top:16px}.map ol{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px}
+.map li{display:flex;gap:10px;font-size:15px;line-height:1.4}.map li b{flex:none;width:28px;height:28px;border-radius:50%;background:var(--bone);border:2px solid var(--k);display:grid;place-items:center}.map strong{display:block;font-size:16px}
+.how{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 24px;margin-top:36px}.how svg{background:#ffd3b0}.how figcaption{padding-top:18px}.how p{margin-top:8px}
+.boot{border:2px solid var(--k);padding:clamp(18px,2.6vw,32px);margin-top:48px}.boot ol{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.boot li p{margin-top:12px;font-size:16px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px}.boot li b{font:400 24px/1 "Krona One",sans-serif;color:#b23e00}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+.steps li{border:2px solid #574b45;padding:clamp(18px,2.6vw,36px);display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px 48px;align-items:center}
+.steps li>div:first-child{display:flex;flex-direction:column;gap:14px;align-items:start}.steps h2,.next h2{font-size:24px}.steps p{font-size:16px}
+.steps li.now{border-color:var(--o)}.steps li>svg,.pick{opacity:.45}.steps li.now>svg,.now .pick{opacity:1}.steps li.done h2::after{content:" ✓";color:#5dff9b}.ft{font:700 12px "Instrument Sans",sans-serif;text-anchor:middle;fill:var(--k)}
+.pick{background:var(--bone);color:var(--k);padding:18px;display:grid;grid-template-columns:1fr auto auto;gap:14px 8px;font-size:14px;border-radius:10px;width:100%;max-width:380px;justify-self:center}.pick b,.pick span{grid-column:1/-1}.pick span{background:#ffd9bd;padding:10px 12px;margin-bottom:22px}.pick i{font-style:normal;padding:6px 14px;border-radius:99px;border:1px solid #a3958e}.pick i:nth-of-type(1){grid-column:2;background:var(--k);color:var(--bone)}
+.wired{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:28px 56px;align-items:center;margin-top:32px}.wired ul{list-style:none;padding:0;margin:16px 0 20px}.wired li{border-left:10px solid var(--cc);padding:4px 14px;margin-top:10px}.wired li b{display:block}
 .act{min-height:50px;padding:0 22px;border:0;background:var(--o);color:var(--k);font-weight:700}.act:hover:not(:disabled){background:var(--bone)}.act:disabled{background:#38251e;color:#a3958e;cursor:not-allowed}
 .msg{font-weight:600;overflow-wrap:anywhere}.msg:empty{display:none}.msg.good{color:#5dff9b}.msg.bad{color:#ff9a8a}
 .ck{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;font-size:16px;cursor:pointer}.ck input{width:24px;height:24px;margin:0;accent-color:var(--o)}
@@ -113,12 +125,13 @@ details{margin-top:28px;color:var(--mute)}summary{cursor:pointer;min-height:44px
 .cmd{background:var(--k);color:var(--bone);padding:12px 14px;margin:12px 0 0}.small{font-size:15px;margin-top:48px;max-width:90ch}
 
 @media(max-width:900px){
- .steps,.prep{grid-template-columns:minmax(0,1fr)}
+ .intro,.steps li,.wired{grid-template-columns:minmax(0,1fr)}.steps li>svg{max-width:380px;justify-self:center}
  .tour{grid-template-columns:minmax(0,1fr)}#rail{grid-auto-flow:column;grid-auto-columns:1fr;border:0}#rail button{border-left:0;border-bottom:4px solid transparent}
  .pane,.rgrid,.two{grid-template-columns:minmax(0,1fr)}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.open{grid-template-columns:minmax(0,1fr)}
  .pads{grid-template-columns:repeat(4,minmax(0,1fr))}.two{gap:20px}
 }
 @media(max-width:680px){
+ .how,.boot ol,.map ol{grid-template-columns:minmax(0,1fr)}
  .stage{grid-template-columns:minmax(0,1fr)}.deck{order:-1;margin:-14px -20px 0 0}.say{padding-top:32px}nav .gap{margin-left:0}
  .decks,.mix,.tips,.ways{grid-template-columns:minmax(0,1fr)}#both{width:100%}
  #rail{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}

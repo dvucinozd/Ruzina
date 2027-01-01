@@ -24,42 +24,81 @@
 </head>
 <body>
 <a class="skip" href="#installer">Skip to the installer</a>
+<svg width="0" height="0" class="defs" aria-hidden="true"><defs>
+<symbol id="bd" viewBox="0 0 182 114" overflow="visible">
+<rect width="181.8" height="113.7" rx="5" fill="#0e0c0b"/><rect x="1.3" y="1.3" width="179.2" height="111.1" rx="4" fill="#1f1b19"/>
+<g fill="#0e0c0b" stroke="#574b45" stroke-width=".8"><circle cx="7.9" cy="7.4" r="2.7"/><circle cx="173.9" cy="7.4" r="2.7"/><circle cx="7.9" cy="106.4" r="2.7"/><circle cx="173.9" cy="106.4" r="2.7"/></g>
+<rect x="28.5" y="19.8" width="124.6" height="74.5" rx="5.5" fill="#35302d" stroke="#0e0c0b" stroke-width="1.6"/>
+<g fill="#a3958e"><circle cx="41.5" cy="26" r="1.8"/><circle cx="141" cy="26" r="1.8"/><circle cx="41.5" cy="88" r="1.8"/><circle cx="141" cy="88" r="1.8"/></g>
+<rect x="32.3" y="40" width="6" height="34" fill="#0e0c0b"/><path d="M33.9 41.3V74M36.7 41.3V74" stroke="#d8b25a" stroke-width="1.2" stroke-dasharray="1.2 1.4"/>
+<rect x="49" y="39" width="29" height="27" rx="1" fill="#b9b1ab"/><text x="63.5" y="54" font-size="4.6" font-weight="700" text-anchor="middle" fill="#35302d">ESP32-P4</text>
+<path d="M82 72h18v22H82z" fill="#c8772e"/><rect x="80" y="69" width="22" height="4" fill="#e6dfd9"/>
+<rect x="85" y="21" width="14" height="14" rx="1" fill="#b9b1ab"/><rect x="68" y="21.3" width="8" height="5" fill="#e6dfd9"/><rect x="106" y="21.3" width="9" height="5" fill="#e6dfd9"/>
+<rect x="112.6" y="44.3" width="17" height="16.3" fill="#b9b1ab"/><rect x="115.6" y="47" width="11" height="9" fill="#0e0c0b"/>
+<circle cx="112.6" cy="82" r="8" fill="#b9b1ab" stroke="#c8772e" stroke-width="1.6"/>
+<g fill="#e6dfd9"><rect x="143.5" y="32" width="4" height="9"/><rect x="143.5" y="71.4" width="4" height="9"/><rect x="137" y="76.7" width="3.3" height="6.6"/></g>
+<g fill="#b9b1ab"><rect x="117.2" y="17.4" width="3.6" height="4"/><rect x="50.8" y="17.4" width="3.6" height="4"/></g>
+</symbol>
+<symbol id="fs" overflow="visible"><rect x="135.7" y="32" width="6.4" height="12" rx="3.2"/><rect x="137.6" y="34" width="2.6" height="8" rx="1.3" fill="#0e0c0b"/></symbol>
+<symbol id="hs" overflow="visible"><rect x="135.7" y="45" width="6.4" height="12" rx="3.2"/><rect x="137.6" y="47" width="2.6" height="8" rx="1.3" fill="#0e0c0b"/></symbol>
+<symbol id="cn" overflow="visible"><rect x="136.2" y="61" width="4.6" height="9.4"/><path d="M138.5 62.4v6.8" stroke="#0e0c0b" stroke-width="1.6" stroke-dasharray="1 .9" fill="none"/></symbol>
+<symbol id="bo" overflow="visible"><rect x="44.6" y="16.6" width="4.4" height="5"/></symbol>
+<symbol id="plug" overflow="visible"><rect x="-5" y="-7.5" width="10" height="15" rx="3.5"/></symbol>
+<symbol id="lap" overflow="visible"><rect x="3" width="40" height="26" rx="2.5" fill="#0e0c0b"/><rect x="6" y="3" width="34" height="20" fill="#ff6a00"/><path d="M-2 28h50l-3 5H1z" fill="#0e0c0b"/></symbol>
+<symbol id="fin" overflow="visible"><path d="M-5.5-28V-5.5a5.5 5.5 0 0 0 11 0V-28z" fill="#f5f0ed" stroke="#0e0c0b" stroke-width="1.6"/><path d="M-3-4.6a3 3 0 0 1 6 0" fill="none" stroke="#0e0c0b" stroke-width="1.2"/></symbol>
+</defs></svg>
 <header class="band ihead">
   <nav aria-label="Main"><a href="./">Ruzina</a><a class="gap" href="https://docs.ruzina.top/">Manual</a><a href="https://github.com/dvucinozd/Ruzina">GitHub</a></nav>
-  <h1>Install Ruzina from your browser</h1>
-  <p class="lead">For the Guition JC1060P470C_I_W_Y with ESP32-P4 revision 1.3. You need a computer with Chrome or Edge, and a USB-C data cable.</p>
-  <p class="lead">Release: <b id="version">loading…</b></p>
+  <div class="intro">
+    <div>
+      <h1>Install Ruzina from your browser</h1>
+      <p class="lead">You need the Guition JC1060P470C_I_W_Y board with ESP32-P4 revision 1.3, a computer with Chrome or Edge, and a USB-C data cable.</p>
+      <p class="rel">Release <b id="version">loading…</b></p>
+      <a class="btn fill" href="#ready">Start</a>
+    </div>
+    <figure class="map"><svg viewBox="-1 -22 212 137" role="img" aria-label="The back of the board, pin header on the left. BOOT is the left button on the top edge. The Full Speed port is the upper of the two USB-C ports on the right. CN2 is the small white connector below them."><use href="#bd" width="182" height="114"/><use href="#fs" fill="#ff6a00"/><use href="#hs" fill="#b9b1ab"/><use href="#cn" fill="#ff6a00"/><use href="#bo" fill="#ff6a00"/><path class="ld" d="M46.8 18L46.8 -12"/><circle class="mk" cx="46.8" cy="-12" r="8"/><text class="mt" x="46.8" y="-8.4">A</text><path class="ld" d="M140 38L201 38"/><circle class="mk" cx="201" cy="38" r="8"/><text class="mt" x="201" y="41.6">B</text><path class="ld" d="M139 66L201 66"/><circle class="mk" cx="201" cy="66" r="8"/><text class="mt" x="201" y="69.6">C</text></svg>
+      <figcaption><p>Turn the board over, with the pin header on the left, and find these three.</p>
+      <ol><li><b>A</b><span><strong>BOOT</strong> The left button on the top edge</span></li><li><b>B</b><span><strong>Full Speed USB</strong> The upper USB-C port</span></li><li><b>C</b><span><strong>CN2</strong> Takes the 5 V supply</span></li></ol></figcaption>
+    </figure>
+  </div>
 </header>
 <main>
-<section class="band screens">
+<section class="band screens" id="ready">
+  <h2>Get the board ready</h2>
+  <div class="how">
+    <figure><svg viewBox="98 4 116 90" role="img" aria-label="The three cables pulled out of the right side of the board"><use href="#bd" width="182" height="114"/><use href="#fs" fill="#b9b1ab"/><use href="#hs" fill="#b9b1ab"/><use href="#cn" fill="#b9b1ab"/><use href="#bo" fill="#b9b1ab"/><path d="M144 38H162" stroke="#f5f0ed" stroke-width="1.2" stroke-dasharray="2.4 2"/><path d="M168 38C193 38 193 31.5 218 31.5" fill="none" stroke="#ff6a00" stroke-width="3.4"/><use href="#plug" transform="translate(168 38) scale(.95 .75)" fill="#ff6a00" stroke="#f5f0ed" stroke-width=".8"/><path d="M144 51H162" stroke="#f5f0ed" stroke-width="1.2" stroke-dasharray="2.4 2"/><path d="M168 51C193 51 193 51.0 218 51.0" fill="none" stroke="#a83a0b" stroke-width="3.4"/><use href="#plug" transform="translate(168 51) scale(.95 .75)" fill="#a83a0b" stroke="#f5f0ed" stroke-width=".8"/><path d="M144 66H162" stroke="#f5f0ed" stroke-width="1.2" stroke-dasharray="2.4 2"/><path d="M168 66C193 66 193 73.5 218 73.5" fill="none" stroke="#a3958e" stroke-width="3.4"/><use href="#plug" transform="translate(168 66) scale(.72 .62)" fill="#a3958e" stroke="#f5f0ed" stroke-width=".8"/></svg><figcaption><h3>Take every cable off</h3><p>That means the 5 V supply, the controller and the USB hub. The computer will power the board, and two supplies at once would be shorted together.</p></figcaption></figure>
+    <figure><svg viewBox="98 4 146 113.3" role="img" aria-label="One USB-C cable from a laptop to the upper of the two USB-C ports"><use href="#bd" width="182" height="114"/><use href="#fs" fill="#ff6a00"/><use href="#hs" fill="#b9b1ab"/><use href="#cn" fill="#b9b1ab"/><use href="#bo" fill="#b9b1ab"/><path d="M139 38C164 38 173 60 198 60" fill="none" stroke="#ff6a00" stroke-width="3.4"/><use href="#plug" transform="translate(139 38)" fill="#ff6a00" stroke="#f5f0ed" stroke-width="1"/><use href="#lap" x="0" y="0" transform="translate(194 38)"/></svg><figcaption><h3>Connect the computer</h3><p>Use the upper USB-C port, Full Speed. The lower one will not work for this.</p></figcaption></figure>
+  </div>
+  <div class="boot" id="boot"><h3>Board not found, or already running Ruzina? Use BOOT</h3>
+    <ol><li><svg viewBox="0 -28 212 143" aria-hidden="true"><use href="#bd" width="182" height="114"/><use href="#fs" fill="#ff6a00"/><use href="#hs" fill="#b9b1ab"/><use href="#cn" fill="#b9b1ab"/><use href="#bo" fill="#ff6a00"/><path d="M147 38H176" stroke="#f5f0ed" stroke-width="1.2" stroke-dasharray="2.4 2"/><path d="M184 38C209 38 189 38 214 38" fill="none" stroke="#ff6a00" stroke-width="3.4"/><use href="#plug" transform="translate(184 38)" fill="#ff6a00" stroke="#f5f0ed"/><use href="#fin" transform="translate(46.8 16)"/><path d="M62 -14V-2M57-7l5 6 5-6" fill="none" stroke="#a83a0b" stroke-width="3"/></svg><p><b>1</b> Unplug the cable. Press BOOT and keep it pressed.</p></li><li><svg viewBox="0 -28 212 143" aria-hidden="true"><use href="#bd" width="182" height="114"/><use href="#fs" fill="#ff6a00"/><use href="#hs" fill="#b9b1ab"/><use href="#cn" fill="#b9b1ab"/><use href="#bo" fill="#ff6a00"/><path d="M139 38C164 38 189 38 214 38" fill="none" stroke="#ff6a00" stroke-width="3.4"/><use href="#plug" transform="translate(139 38)" fill="#ff6a00" stroke="#f5f0ed"/><use href="#fin" transform="translate(46.8 16)"/><path d="M62 -14V-2M57-7l5 6 5-6" fill="none" stroke="#a83a0b" stroke-width="3"/></svg><p><b>2</b> Plug the cable in, with BOOT still pressed.</p></li><li><svg viewBox="0 -28 212 143" aria-hidden="true"><use href="#bd" width="182" height="114"/><use href="#fs" fill="#ff6a00"/><use href="#hs" fill="#b9b1ab"/><use href="#cn" fill="#b9b1ab"/><use href="#bo" fill="#ff6a00"/><path d="M139 38C164 38 189 38 214 38" fill="none" stroke="#ff6a00" stroke-width="3.4"/><use href="#plug" transform="translate(139 38)" fill="#ff6a00" stroke="#f5f0ed"/><use href="#fin" transform="translate(46.8 2)"/><path d="M62 -2V-14M57-9l5-6 5 6" fill="none" stroke="#a83a0b" stroke-width="3"/></svg><p><b>3</b> Let go of BOOT. The screen may stay dark; that is normal.</p></li></ol></div>
   <p class="warn"><b>New, and not yet tried on a factory board.</b> The same firmware plays on the project’s own deck, but that one was set up another way. Save the backup, and expect that you may need it.</p>
-  <h2 class="gapup">Before you plug it in</h2>
-  <ol class="prep">
-    <li><b>Take everything off the board.</b> No 5 V supply on CN2, no controller and no USB hub. The computer powers the board, and two supplies at once would be shorted together.</li>
-    <li><b>Use the FS port.</b> Connect the computer to the USB-C port marked Full Speed.</li>
-    <li><b>If the board is not found, use BOOT.</b> Unplug the cable, hold the BOOT button, plug the cable in, then let go. A board that already runs Ruzina always needs this.</li>
-  </ol>
 </section>
 <section class="band play-band" id="installer">
   <p class="nope" id="nope" hidden>This browser cannot reach USB devices. Open this page in Chrome or Edge on a computer. Safari, Firefox and phones will not work.</p>
   <ol class="steps">
-    <li><h2>Connect</h2><p>Choose “USB JTAG/serial debug unit” in the browser’s list. The page checks the chip and changes nothing yet.</p>
-      <button class="act" id="connect" type="button" disabled>Connect the board</button><p class="msg" id="m1" role="status"></p></li>
-    <li><h2>Save a backup</h2><p>This copies all 16 MB of the board’s flash to a file. Keep this tab in view while it runs: browsers slow hidden tabs down. The backup is the only way back to the factory firmware.</p>
-      <button class="act" id="backup" type="button" disabled>Save a backup</button><progress id="p2" hidden aria-label="Backup"></progress><p class="msg" id="m2" role="status"></p></li>
-    <li><h2>Install</h2><p>This replaces the firmware on the board. It writes the release and checks every file on the board afterwards. Leave the cable in and this tab in view.</p>
+    <li id="s1"><div><h2>Connect</h2><p>Press the button, choose “USB JTAG/serial debug unit” in the browser’s window, then Connect. The page checks the chip and changes nothing yet.</p>
+      <button class="act" id="connect" type="button" disabled>Connect the board</button><p class="msg" id="m1" role="status"></p></div><div class="pick" aria-hidden="true"><b>ruzina.top wants to connect to a serial port</b><span>USB JTAG/serial debug unit</span><i>Connect</i><i>Cancel</i></div></li>
+    <li id="s2"><div><h2>Save a backup</h2><p>This copies all 16 MB of the board’s flash to a file, the only way back to the factory firmware. Keep this tab in view while it runs: browsers slow hidden tabs down.</p>
+      <button class="act" id="backup" type="button" disabled>Save a backup</button><progress id="p2" hidden aria-label="Backup"></progress><p class="msg" id="m2" role="status"></p></div><svg viewBox="0 0 220 110" aria-hidden="true"><svg x="0" y="14" width="120" height="82" viewBox="0 0 182 114"><use href="#bd" width="182" height="114"/><use href="#fs" fill="#ff6a00"/><use href="#hs" fill="#b9b1ab"/><use href="#cn" fill="#b9b1ab"/><use href="#bo" fill="#b9b1ab"/></svg><path d="M128 55h28m-9-9 9 9-9 9" fill="none" stroke="#ff6a00" stroke-width="5"/><path d="M166 20h30l16 16v56h-46z" fill="#f5f0ed"/><path d="M196 20v16h16z" fill="#a3958e"/><text x="189" y="62" class="ft">16 MB</text><text x="189" y="76" class="ft">.bin</text></svg></li>
+    <li id="s3"><div><h2>Install</h2><p>This replaces the firmware on the board, then checks every file on it. Leave the cable in and this tab in view.</p>
       <label class="ck" for="isboard"><input id="isboard" type="checkbox"> My board is a JC1060P470C_I_W_Y. The page can check the chip, but not the board around it.</label>
       <label class="ck" for="hasbackup"><input id="hasbackup" type="checkbox"> I already have a backup, or I don’t need one.</label>
-      <button class="act" id="go" type="button" disabled>Install Ruzina</button><progress id="p3" hidden aria-label="Installation"></progress><p class="msg" id="m3" role="status"></p></li>
+      <button class="act" id="go" type="button" disabled>Install Ruzina</button><progress id="p3" hidden aria-label="Installation"></progress><p class="msg" id="m3" role="status"></p></div><svg viewBox="0 0 220 110" aria-hidden="true"><g transform="translate(8 28) scale(1.5)"><rect x="3" width="40" height="26" rx="2.5" fill="#f5f0ed"/><rect x="6" y="3" width="34" height="20" fill="#ff6a00"/><path d="M-2 28h50l-3 5H1z" fill="#f5f0ed"/></g><path d="M88 55h28m-9-9 9 9-9 9" fill="none" stroke="#ff6a00" stroke-width="5"/><svg x="124" y="24" width="96" height="62" viewBox="0 0 182 114"><use href="#bd" width="182" height="114"/><use href="#fs" fill="#ff6a00"/><use href="#hs" fill="#b9b1ab"/><use href="#cn" fill="#b9b1ab"/><use href="#bo" fill="#b9b1ab"/></svg><path d="M24 43h32M24 52h20" stroke="#0e0c0b" stroke-width="4"/></svg></li>
   </ol>
-  <div class="next" id="next" tabindex="-1" hidden><h2>Now wire it up</h2>
-    <p><b>Unplug the USB cable first.</b> Ruzina uses that port for the controller. Then connect the DDJ-FLX4, the hub and the 5 V supply <a href="./#hookup">as shown here</a>, and switch it on. The Wi-Fi password is 12345678 until you change it in Setup.</p></div>
+  <div class="next" id="next" tabindex="-1" hidden><h2>Ruzina is on the board</h2>
+    <p><b>Unplug the USB cable first.</b> Then connect everything as in the picture below.</p></div>
   <details><summary>Technical log</summary><button class="act" id="copylog" type="button">Copy the log</button><pre id="log" tabindex="0"></pre></details>
+</section>
+<section class="band ihead" id="wire">
+  <h2>Then wire it up</h2>
+  <div class="wired"><svg viewBox="-1 -2 310 118" role="img" aria-label="The controller on the upper USB-C port, the USB hub with two sticks on the lower one, and the 5 V supply on CN2"><use href="#bd" width="182" height="114"/><use href="#fs" fill="#b9b1ab"/><use href="#hs" fill="#b9b1ab"/><use href="#cn" fill="#b9b1ab"/><use href="#bo" fill="#b9b1ab"/><path d="M139 38C164 38 208 23 233 23" fill="none" stroke="#f5f0ed" stroke-width="3.4"/><path d="M139 51C164 51 208 58 233 58" fill="none" stroke="#a83a0b" stroke-width="3.4"/><path d="M139 66C164 66 208 91 233 91" fill="none" stroke="#574b45" stroke-width="3.4"/><use href="#plug" transform="translate(139 38) scale(1 .8)" fill="#f5f0ed" stroke="#0e0c0b"/><use href="#plug" transform="translate(139 51) scale(1 .8)" fill="#a83a0b" stroke="#f5f0ed"/><use href="#plug" transform="translate(139 66) scale(.8 .7)" fill="#574b45" stroke="#f5f0ed"/><g><rect x="232" y="6" width="74" height="34" rx="3" fill="#0e0c0b"/><circle cx="248" cy="21" r="10" fill="#574b45"/><circle cx="290" cy="21" r="10" fill="#574b45"/><path d="M264 12v18M269 12v18M274 12v18" stroke="#b9b1ab" stroke-width="2"/></g><g><rect x="232" y="50" width="44" height="16" rx="3" fill="#a83a0b"/><rect x="280" y="49" width="20" height="7" rx="1" fill="#0e0c0b"/><rect x="280" y="60" width="20" height="7" rx="1" fill="#0e0c0b"/><path d="M276 52.5h4M276 63.5h4" stroke="#b9b1ab" stroke-width="5"/></g><g><rect x="232" y="78" width="34" height="26" rx="3" fill="#574b45"/><text x="249" y="95" font-size="11" font-weight="700" text-anchor="middle" fill="#f5f0ed">5 V</text></g></svg>
+  <div><p>With the computer’s cable out:</p><ul><li style="--cc:#f5f0ed"><b>Upper USB-C</b> DDJ-FLX4</li><li style="--cc:#a83a0b"><b>Lower USB-C</b> USB hub with your sticks</li><li style="--cc:#574b45"><b>CN2</b> 5 V supply, last</li></ul>
+  <p>Switch it on. The Wi-Fi password is 12345678 until you change it in Setup. The <a href="./#hookup">hook-up guide</a> has the supply’s details and other controllers.</p></div></div>
 </section>
 <section class="band screens">
   <div class="open">
     <div><h3>Wi-Fi on a factory board</h3><p>The board has a second chip for Wi-Fi, with firmware of its own that this page does not update. Factory boards came with an older version, so the Web Remote may not work on them. <a href="https://github.com/dvucinozd/Ruzina/blob/main/docs/boards/JC1060_C6_WIFI_FIRMWARE.md">Update that chip first</a>; the guide is new and has not been tried as written.</p></div>
-    <div><h3>Going back</h3><p>Hold BOOT as above, then write your backup with <a href="https://docs.espressif.com/projects/esptool/en/latest/esp32p4/">esptool</a>:</p><pre class="cmd">esptool --chip esp32p4 write-flash 0 backup.bin</pre></div>
+    <div><h3>Going back</h3><p><a href="#boot">Start the board with BOOT</a>, then write your backup with <a href="https://docs.espressif.com/projects/esptool/en/latest/esp32p4/">esptool</a>:</p><pre class="cmd">esptool --chip esp32p4 write-flash 0 backup.bin</pre></div>
     <div><h3>Already running Ruzina?</h3><p>The <a href="https://docs.ruzina.top/#odrzavanje">Web Remote update</a> is easier and needs no cable. Use this page if the deck no longer starts.</p></div>
   </div>
   <p class="small">Ruzina is free software under <a href="firmware/licenses/LICENSE.txt">GPL-3.0</a>, with no warranty. <a id="source" href="https://github.com/dvucinozd/Ruzina">Source of this release</a> and <a href="firmware/licenses/THIRD_PARTY.md">third-party licences</a>. Your board is written by <a href="https://github.com/espressif/esptool-js">esptool-js</a> from Espressif (<a href="vendor/esptool-js-LICENSE.txt">Apache-2.0</a>). Nothing from the board leaves your computer.</p>

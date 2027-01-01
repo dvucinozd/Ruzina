@@ -67,7 +67,7 @@
     "@id": "https://ruzina.top/#firmware"
    },
    "primaryImageOfPage": "https://ruzina.top/img/share.jpg",
-   "dateModified": "2027-01-01"
+   "dateModified": "2027-01-02"
   },
   {
    "@type": "SoftwareApplication",
@@ -123,7 +123,7 @@
       <p>Plug in a USB stick from rekordbox and a DDJ-FLX4, and mix. The laptop stays at home. Ruzina is open source and runs on one ESP32-P4.</p>
       <div class="acts"><a class="btn fill" href="#play">Try two decks</a><a class="btn" href="#firmware">Get the firmware</a></div>
     </div>
-    <div class="deck"><img src="img/deck.webp" width="928" height="636" fetchpriority="high" alt="Render of the Ruzina deck: a touchscreen showing two waveforms, in a black wrap-around case with orange sides"></div>
+    <div class="deck"><img src="img/deck.webp" width="928" height="636" fetchpriority="high" alt="Render of the Ruzina deck: a touchscreen showing two waveforms, in a black wrap-around case with orange sides"><canvas aria-hidden="true" hidden></canvas><button type="button" hidden></button></div>
   </div>
 </header>
 
@@ -255,12 +255,13 @@
     <blockquote>“Without music, life would be a mistake.”<cite>Friedrich Nietzsche, on the deck’s screensaver</cite></blockquote>
   </div>
   <div class="foot">
-    <p>© 2026 The Ruzina Contributors. Free software under GPL-3.0, with no warranty. Ruzina began as a Rust rewrite of <a href="https://github.com/dvucinozd/Pajoniiir">Pajoniiir</a>. Product names belong to their owners.</p>
+    <p>© 2027 The Ruzina Contributors. Free software under GPL-3.0, with no warranty. Ruzina began as a Rust rewrite of <a href="https://github.com/dvucinozd/Pajoniiir">Pajoniiir</a>. Product names belong to their owners.</p>
     <nav aria-label="Footer"><a href="https://docs.ruzina.top/">Manual</a><a href="https://github.com/dvucinozd/Ruzina">GitHub</a><a href="https://github.com/dvucinozd/Ruzina/releases">Releases</a><a href="#top">Back to top</a></nav>
   </div>
 </footer>
 
 <div id="mini" hidden><span>The decks are playing</span><button id="ministop" type="button">Stop</button></div>
+<script src="hero.js"></script>
 <script src="player.js"></script>
 </body>
 </html>
