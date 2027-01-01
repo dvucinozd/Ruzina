@@ -55,8 +55,9 @@ wired as [below](#connect-the-system).
   ([updates](#web-remote-and-updates)).
 - **A board with its factory firmware:** [install it from the browser](https://ruzina.top/install.html)
   (Chrome or Edge), or use the zip with esptool. Neither has been tried on a factory board yet. Back up the whole flash first and read
-  the [recovery guide](docs/boards/JC1060_LEGACY_RECOVERY.md), then bring the board's
-  [Wi-Fi chip](docs/boards/JC1060_C6_WIFI_FIRMWARE.md) up to date.
+  the [recovery guide](docs/boards/JC1060_LEGACY_RECOVERY.md). With 0.1.0-beta.3 or older,
+  also bring the board's [Wi-Fi chip](docs/boards/JC1060_C6_WIFI_FIRMWARE.md) up to date;
+  later releases do it themselves.
 
 ## Supported DJ controllers
 

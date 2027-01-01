@@ -102,6 +102,16 @@ python ../tools/full_screens.py /absolute/out ../../../docs/manual --webp
   build checks of the pushed source. A CI image is not the image the board keeps, which
   the status page names by its app hash.
 
+### The Wi-Fi chip's firmware
+
+Images with Wi-Fi carry the ESP32-C6's firmware, `c6/esp32c6.bin.zz`
+([notice](c6/NOTICE.md)), and write it to a C6 with an older one at start
+(`main/c6_update.h`). It must be the version of the vendored ESP-Hosted host. To change both:
+
+```sh
+python firmware-idf/legacy-jc1060/tools/pack_c6.py esp32c6-vX.Y.Z.bin --sha256 PUBLISHED
+```
+
 ### Publishing a release
 
 For 1.0, first meet its [gate](../../docs/RELEASE_1_0.md).

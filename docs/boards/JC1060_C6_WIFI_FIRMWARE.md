@@ -2,19 +2,55 @@
 
 The JC1060 has a second chip for Wi-Fi, an ESP32-C6, with firmware of its own. Ruzina is
 built for **ESP-Hosted 2.12.11** on it. Boards come from the factory with an older one
-(2.3.2 on the owner's). Installing Ruzina does not change the C6.
+(2.3.2 on the owner's).
+
+There are two ways to bring it up to date:
+
+- **The deck does it itself**, in every release after 0.1.0-beta.3: [below](#the-decks-own-update).
+  Nothing to do but wait.
+- **By hand**, with an Arduino sketch and a computer: [the steps](#do-you-need-the-sketch).
+  For 0.1.0-beta.3 and older, which do not change the C6, or if the deck's own update fails.
+
+Neither has run on a board yet.
+
+## The deck's own update
+
+Ruzina carries the C6's firmware inside its own. At start, before its network comes up, it
+asks the C6 for its version. If that is older than 2.12.11:
+
+1. The screen shows **UPDATING WI-FI CHIP**. Keep the deck switched on. The decks do not play
+   meanwhile.
+2. The deck restarts by itself, and its network comes up with the new firmware.
+
+LAST RESTART in SETTINGS then says `RESTART for the updated Wi-Fi chip`. If it says
+`RESTART, Wi-Fi chip not updated`, the C6 refused a step. The deck does not try again until
+it is next started, so switch it off and on.
+
+It needs no internet, computer or second cable, and it leaves the same version or a newer one
+alone.
+
+- **If the power goes during it,** the C6 starts its old firmware: the new one goes to its
+  other slot, and the C6 changes over only once all of it is in and passes its own check.
+- **After an update from the Web Remote,** the deck first keeps its own new firmware. The
+  C6's turn comes at the start after that.
+- **What is not known:** whether the factory's 2.3.2 works with it on the board. Espressif's
+  source has the same update commands, with the same numbers, in 2.0.17 and in 2.12.11, and
+  the smaller slots of 2.0.17 still hold the new firmware. The sources of 2.3.2 itself were
+  not found.
+
+The file and its licences: [notice](../../firmware-idf/legacy-jc1060/c6/NOTICE.md).
+
+## Do you need the sketch?
 
 **Not yet tried as written.** The owner's C6 went from 2.3.2 to 2.12.11 on 2026-11-27,
 through an Arduino program on the ESP32-P4 that was not recorded. The sketch here does the
 same job from the same Espressif file. It has passed a compiler check only, and has not run on a board.
 
-## Do you need it?
-
-- **A factory board:** yes, do this before you install Ruzina. Whether Ruzina's Wi-Fi works
+- **A factory board and 0.1.0-beta.3 or older:** yes, do this before you install Ruzina. Whether Ruzina's Wi-Fi works
   with the factory's 2.3.2 is not known. Without Wi-Fi the deck has no Web Remote and no
   updates over the air.
 - **A deck whose Web Remote already opens:** no.
-- **A deck that runs Ruzina without Wi-Fi:** yes. This replaces Ruzina on the board, so
+- **A deck that runs Ruzina without Wi-Fi:** yes, if its own update did not help. This replaces Ruzina on the board, so
   install it again afterwards. The network's password can go back to the default.
 
 ## What you need
