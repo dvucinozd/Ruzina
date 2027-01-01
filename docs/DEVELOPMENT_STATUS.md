@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 2026-12-31. This page is the one place that names the board's images; the other
+Updated 2027-01-01. This page is the one place that names the board's images; the other
 documents link here.
 
 ## Releases
@@ -20,9 +20,10 @@ documents link here.
 ## The board's images
 
 - **On the board:** the public `0.1.0-beta.3`, in slot ota_1: main `17bccb08` with the flags
-  of s327. Sent from the PC over Wi-Fi on 2026-12-31, it came up
-  with the FLX4 and a stick ready. The owner: "sve radi". It has not been switched off and on
-  yet.
+  of s327. Sent from the PC over Wi-Fi on 2026-12-31, it came up with the FLX4 and a
+  stick ready. The owner: "sve radi". Switched off and on, it was still the beta, with LAST
+  RESTART at POWER ON. On 2027-01-01 the owner played the S2 MK3 and the Inpulse 500 on it:
+  "sve radi bezprijekorno".
 - **Before it:**
   - s327 (version `s327`), in the other slot: s326 with the page rail's Beat FX and Settings
     icons swapped, built from `aea1a768`. Sent over Wi-Fi on 2026-12-31; it ran 2813 s with no
@@ -47,8 +48,8 @@ documents link here.
     commands match what the engine holds.
 
     A seek with the number of the start before was refused ("Deck restarted: try again"),
-    both decks were seen playing, and the owner: "sve radi na ploči". **UNAVAILABLE** has not
-    been seen on the board: it needs the S2 MK3 or the Inpulse 500.
+    both decks were seen playing, and the owner: "sve radi na ploči". **UNAVAILABLE** had not
+    been seen on the board then: it needs the S2 MK3 or the Inpulse 500.
   - s322 (version `s322`), no longer in a slot: built from `4f60aad9` (#295), with
     **Last restart** on the deck's SETTINGS page. The owner read the row on the screen,
     switched the deck off and on (still s322), moved the new power cable while a deck played,
@@ -454,7 +455,7 @@ them. The owner's listening checks are separate, shorter runs. The
 | Playlists and covers | Rekordbox's playlist tree in the Library, each deck's cover; since s293 a cover is read after the decks' audio, in 4 KiB steps from its own queue slot, and waits while a playing deck has less than 250 ms of audio ready | [playlists and covers](reviews/2026-11-16-playlists-covers.md), [media turns](reviews/2026-12-12-media-turns.md) |
 | Settings | LOAD LOCK, VINYL/CDJ, brightness, MAIN trim, headphones STEREO or SPLIT (master left, cue right; s287), MAIN OUT on the controller or an external DAC (s298; a PCM5102A plays since 2026-12-22, s317, with no click heard, [wiring](boards/JC1060_PCM5102A_WIRING.md)), screensaver wait, kept on flash | [settings](reviews/2026-11-17-settings.md), [screensaver](reviews/2026-11-21-screensaver.md), [split mono](reviews/2026-12-08-cue-split.md) |
 | USB layout and power | Both USB ports are hosts (`--fs-host`, s319): the FLX4 alone on the FS port at full speed, the hub with the sticks on HS, and the board's power on CN2 with no computer attached. Images without the flag run everything on the HS port | [still to come](#still-to-come), [USB topology](boards/JC1060_USB_TOPOLOGY.md) |
-| Controllers | The FLX4, the controller of every image on the board but for one run of the S2 MK3; checked control by control on s304 (2026-12-14). Master Volume and Headphone Level start at a quarter only for a knob the profile reports (s308). DDJ-400, DJ2GO2 Touch, S2 MK3, Inpulse 500 and DDJ-SB3 profiles are chosen by VID:PID; of these only the S2 MK3 has run on this hardware. The DDJ-SB3 gets 16-bit audio where its descriptor says 24-bit, and its VINYL button flips the jog setting. Audio for the Inpulse 500 (UAC1 at 44.1 kHz with explicit feedback, native headphones) and the S2 MK3 (UAC2 at high speed, clock negotiated, 125 µs packets) is written and host-tested against their captured descriptors. The S2 MK3 played on s312 (2026-12-19), its headphones 12 dB too quiet at the top of its knob: the deck's −12 dB headphone ceiling now holds only while the deck sets their level (#285), which the owner has not yet heard on the S2. The Inpulse 500 has not played on this board. When the deck refuses a controller's audio it logs why. The Web Remote's SETUP lists the profiles | [profiles](reviews/2026-11-21-controller-profiles.md), [in SETUP](reviews/2026-11-25-profiles-and-polish.md), [S2 and Inpulse audio](reviews/2026-11-26-s2-inpulse-audio.md), [DDJ-SB3](reviews/2026-12-08-ddj-sb3.md) |
+| Controllers | The FLX4, the controller of every image on the board, checked control by control on s304 (2026-12-14). The S2 MK3 (s312, beta 3) and the Inpulse 500 (beta 3) have played on it too. Master Volume and Headphone Level start at a quarter only for a knob the profile reports (s308). DDJ-400, DJ2GO2 Touch, S2 MK3, Inpulse 500 and DDJ-SB3 profiles are chosen by VID:PID; of these the S2 MK3 and the Inpulse 500 have run on this hardware. The DDJ-SB3 gets 16-bit audio where its descriptor says 24-bit, and its VINYL button flips the jog setting. Audio for the Inpulse 500 (UAC1 at 44.1 kHz with explicit feedback, native headphones) and the S2 MK3 (UAC2 at high speed, clock negotiated, 125 µs packets) is written and host-tested against their captured descriptors. The S2 MK3 played on s312 (2026-12-19), its headphones 12 dB too quiet at the top of its knob: the deck's −12 dB headphone ceiling now holds only while the deck sets their level (#285), which is in beta 3. On 2027-01-01 the owner played both on beta 3: "sve radi bezprijekorno"; the S2's headphone level was not reported separately. When the deck refuses a controller's audio it logs why. The Web Remote's SETUP lists the profiles | [profiles](reviews/2026-11-21-controller-profiles.md), [in SETUP](reviews/2026-11-25-profiles-and-polish.md), [S2 and Inpulse audio](reviews/2026-11-26-s2-inpulse-audio.md), [DDJ-SB3](reviews/2026-12-08-ddj-sb3.md) |
 | Boot screen and screensaver | The owner's wordmark with a shine sliding across it; the screensaver on black with one of the owner's sayings each minute; a press only wakes it, from the screen, the Web Remote or the FLX4 (the owner, 2026-12-12) | [screensaver](reviews/2026-11-21-screensaver.md), [GUI pass](reviews/2026-11-26-gui-pass.md) |
 | Wi-Fi and Web Remote | The deck's own network (C6 via ESP-Hosted, 2.12.11 on both sides since s244). A console page that works upright and sideways: overviews, meters, Hot Cues 1–8, EQ knobs, mixer, a library of USB 1 or USB 2, four connections, soft takeover; a SETUP view for the deck's settings and information, the network's password, the controller profiles and firmware updates. A new password goes to the access point first and is kept only once it runs (s309) | [network](reviews/2026-11-15-wifi-in-the-deck-image.md), [takeover](reviews/2026-11-15-fader-takeover.md), [connections](reviews/2026-11-16-web-connections.md), [console](reviews/2026-11-22-web-remote-console.md), [SETUP](reviews/2026-11-25-web-remote-setup.md), [password](reviews/2026-11-25-web-remote-network.md) |
 | Clock (RTC) | The Epson RX8025T at 0x32 on I2C0, the touch panel's bus, with a CR1220 backup battery since 2026-12-05: it keeps the time switched off (`vlf=0 valid=1`). The deck sets its clock from it at start; the Web Remote's page sends its own time when the deck's is unset or more than 5 s off, SETUP shows it, and the Wi-Fi report (every 30 s) ends in `clock=` with the time in UTC, or `none` | [review fixes](reviews/2026-12-04-review-fixes.md) |
@@ -556,8 +557,9 @@ them. The owner's listening checks are separate, shorter runs. The
   - **Inpulse 500:** a full-speed device, so on the FS port with `--fs-host`, whose FIFO
     split holds its 540-byte packet; without the flag directly on the HS port. Never behind
     the hub: esp-usb has no transaction translator. Expect
-    `rate=44100` and `usb_uac_feedback ep=81` with its counters.
-  - **S2 MK3:** on the HS port, since its audio needs high speed; it played on s312. In MIDI mode (hold left FLX while plugging it in). Expect
+    `rate=44100` and `usb_uac_feedback ep=81` with its counters. It played on beta 3 on
+    2027-01-01, with no log.
+  - **S2 MK3:** on the HS port, since its audio needs high speed; it played on s312 and, on 2027-01-01, on beta 3. In MIDI mode (hold left FLX while plugging it in). Expect
     `usb_uac_clock … state=READY` and `packets_per_transfer=48`. Watch `packet_errors`:
     the donor saw HS ISO loss and a bus drop under jog use.
   - **DDJ-400 and DJ2GO2 Touch:** neither has been tried.
@@ -631,14 +633,16 @@ them. The owner's listening checks are separate, shorter runs. The
 - **Final USB layout, not measured:** the fills and underruns with the FLX4 on the FS port.
   That needs a serial log: an adapter on CN2's TX0 and GND while the supply feeds VIN
   ([service link](boards/JC1060_UART0_SERVICE.md#a-log-while-cn2-carries-the-power)).
-- **S2 MK3:** its headphones at full level (#285) and its run on the HS hub with
-  `--fs-host` both wait for the S2.
+- **S2 MK3 and Inpulse 500:** both played on beta 3 on 2027-01-01 without a fault, by ear.
+  Not reported one by one: the S2's headphone level (#285), its run on the HS hub beside the
+  sticks, and EXT DAC reading UNAVAILABLE. Their fills and packet errors are not measured.
 - **Hub:** a stick seated badly attaches at full speed and stops the hub's events until a
   warm restart.
 - **Boot:** on the hub, the FLX4 drops and enumerates again once at every boot
   (`Enqueue URB error: ESP_ERR_INVALID_STATE`); it then works. Not known on the FS port.
-- **Left from the outside reviews:** V-06 of 2026-12-14, which needs a Hercules or an S2 on
-  the board.
+- **Left from the outside reviews:** V-06 of 2026-12-14, the recovery of an audio stream
+  with feedback. It needs a fault in the stream of a Hercules or an S2; none was reported on
+  2027-01-01.
 - **SD (SD build only):** an SD clock failure at the first boot after a flash.
   - Since s132 the card is tried three times ([retry](reviews/2026-11-18-sd-retry.md)).
     This has not yet been seen working on a failing boot.

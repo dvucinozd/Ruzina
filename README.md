@@ -60,7 +60,7 @@ wired as [below](#connect-the-system).
 ## Supported DJ controllers
 
 Profiles are chosen by the controller's VID:PID. The FLX4 is the controller in use; the S2
-MK3 has played on this board once.
+MK3 and the Inpulse 500 have played on this board too.
 
 | DJ controller | Status | Audio | Record |
 | --- | --- | --- | --- |
@@ -68,8 +68,8 @@ MK3 has played on this board once.
 | Pioneer DDJ-400 | Profile; untested on this board | Not checked on this board | [profiles](docs/reviews/2026-11-21-controller-profiles.md) |
 | Numark DJ2GO2 Touch | Profile; untested on this board | Not checked on this board | [profiles](docs/reviews/2026-11-21-controller-profiles.md) |
 | Pioneer DDJ-SB3 | Profile; untested on this board | 16-bit audio; its VINYL button flips the jog | [DDJ-SB3](docs/reviews/2026-12-08-ddj-sb3.md) |
-| Hercules DJControl Inpulse 500 | Profile and audio; host-tested only | UAC1 at 44.1 kHz with explicit feedback, its own headphone mix | [S2 and Inpulse audio](docs/reviews/2026-11-26-s2-inpulse-audio.md) |
-| Native Instruments Traktor Kontrol S2 MK3 | Played on this board (2026-12-19); its headphones, too quiet then, are not yet checked again | UAC2 at high speed, in MIDI mode, on the HS port | [S2 and Inpulse audio](docs/reviews/2026-11-26-s2-inpulse-audio.md) |
+| Hercules DJControl Inpulse 500 | Plays on this board (2027-01-01) | UAC1 at 44.1 kHz with explicit feedback, its own headphone mix; on the FS port | [S2 and Inpulse audio](docs/reviews/2026-11-26-s2-inpulse-audio.md) |
+| Native Instruments Traktor Kontrol S2 MK3 | Plays on this board (2026-12-19, 2027-01-01) | UAC2 at high speed, in MIDI mode, on the HS port | [S2 and Inpulse audio](docs/reviews/2026-11-26-s2-inpulse-audio.md) |
 
 ## Supported boards
 
@@ -210,8 +210,9 @@ counters only; the owner's listening checks are separate, shorter runs.
 **Open:**
 - With the FLX4 on the FS port, audio plays without audible faults, but its timing and
   underruns are not yet measured.
-- The S2 MK3's headphones at full level, and the S2 on the hub in this layout, are not yet
-  checked. The other controllers have not been on this board.
+- The S2 MK3 and the Inpulse 500 played without a fault on 2027-01-01, checked by ear only.
+  The S2's headphone level and its run on the hub are not confirmed one by one. The
+  DDJ-400, DJ2GO2 Touch and DDJ-SB3 have not been on this board.
 - A badly seated stick can stop the hub until the deck is restarted.
 - USB audio stops while a firmware update is written (both decks are stopped).
 - A headphone DAC (TLV320DAC3100) is planned
