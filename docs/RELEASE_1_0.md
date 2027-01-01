@@ -22,7 +22,7 @@ done again on the release candidate. **Open** has never been done.
 |---|---|---|
 | 1 | **First installation.** A board with its factory firmware is backed up and installed from [ruzina.top](https://ruzina.top/install.html) with the published release. It starts, reads a stick and plays | Open: the page has only run against a simulated chip |
 | 2 | **Way back.** That backup, written back, starts the factory firmware again | Open |
-| 3 | **Wi-Fi on a factory board.** The deck [updates the C6 itself](boards/JC1060_C6_WIFI_FIRMWARE.md#the-decks-own-update) from the factory's 2.3.2. Then the Web Remote opens on a phone | Open: written and tested on the PC, not run on a board |
+| 3 | **Wi-Fi on a factory board.** The deck [updates the C6 itself](boards/JC1060_C6_WIFI_FIRMWARE.md#the-decks-own-update) from the factory's 2.3.2. Then the Web Remote opens on a phone | Open: the update has run on the PC only. On the owner's board s328 had nothing to update |
 | 4 | **A whole set.** At least 2 hours of real mixing by the owner in the [final layout](boards/JC1060_USB_TOPOLOGY.md): power on CN2, the FLX4 on FS, two sticks on the hub; with Master Tempo, scratching, loops and FX. No audible fault, no restart (LAST RESTART unchanged), and 0 underruns on both decks in SETTINGS | Open: the long soaks were 35 to 45 minutes, scripted, with nobody listening |
 | 5 | **Badly seated stick.** It no longer stops the hub, or the screen or the manual tells the player what happened and what to do | Open: it stops the hub until a restart |
 | 6 | **Plugging while playing.** The FLX4 and a stick are pulled out and put back while the other deck plays | Repeat: done on s319 |

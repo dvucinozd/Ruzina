@@ -11,7 +11,8 @@ There are two ways to bring it up to date:
 - **By hand**, with an Arduino sketch and a computer: [the steps](#do-you-need-the-sketch).
   For 0.1.0-beta.3 and older, which do not change the C6, or if the deck's own update fails.
 
-Neither has run on a board yet.
+Neither has updated a C6 yet. The first image with the deck's own update, s328, runs on the
+owner's board since 2027-01-01, but that C6 already had 2.12.11, so there was nothing to do.
 
 ## The deck's own update
 

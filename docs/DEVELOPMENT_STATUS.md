@@ -20,13 +20,20 @@ documents link here.
 
 ## The board's images
 
-- **On the board:** the public `0.1.0-beta.3`, in slot ota_1: main `17bccb08` with the flags
-  of s327. Sent from the PC over Wi-Fi on 2026-12-31, it came up with the FLX4 and a
-  stick ready. The owner: "sve radi". Switched off and on, it was still the beta, with LAST
-  RESTART at POWER ON. On 2027-01-01 the owner played the S2 MK3 and the Inpulse 500 on it:
-  "sve radi bezprijekorno".
+- **On the board:** s328 (app `22315e7e…`, version `s328`), in slot ota_0: beta 3 with the
+  [update of the Wi-Fi chip](boards/JC1060_C6_WIFI_FIRMWARE.md#the-decks-own-update), built
+  with the same flags from `d530be32` (#306). Sent from the PC over Wi-Fi on 2027-01-01, it
+  came up with its network, the FLX4 and both sticks ready. The owner switched the deck off
+  and on: still s328. The owner's C6 already has 2.12.11, and the deck did not restart to
+  update it, as it should not; the update itself has not run. Nothing has been played on it
+  yet.
 - **Before it:**
-  - s327 (version `s327`), in the other slot: s326 with the page rail's Beat FX and Settings
+  - The public `0.1.0-beta.3`, in the other slot, ota_1: main `17bccb08` with the flags of
+    s327. Sent from the PC over Wi-Fi on 2026-12-31, it came up with the FLX4 and a stick ready.
+    The owner: "sve radi". Switched off and on, it was still the beta, with LAST RESTART at
+    POWER ON. On 2027-01-01 the owner played the S2 MK3 and the Inpulse 500 on it: "sve radi
+    bezprijekorno".
+  - s327 (version `s327`), no longer in a slot: s326 with the page rail's Beat FX and Settings
     icons swapped, built from `aea1a768`. Sent over Wi-Fi on 2026-12-31; it ran 2813 s with no
     reset.
   - s326 (version `s326`), no longer in a slot: s325 with the Overview's meters
@@ -652,7 +659,7 @@ them. The owner's listening checks are separate, shorter runs. The
 - **Web Remote:**
   - SETUP covers the deck's settings, its network's password, a list of the controller profiles and firmware updates; profiles cannot be uploaded, and the network's name stays.
   - Firmware updates: a `.ddjota` bundle signed with the Ruzina key (`ruz-001`) goes to the slot the deck is not running, with rollback (tried on s210 to s213; every image since has come this way). During an upload the screen shows UPDATING FIRMWARE and USB audio stalls; there is no pull from a server.
-  - The C6's firmware: since s328 the deck carries ESP-Hosted 2.12.11 for it and writes it at start over an older one ([how](boards/JC1060_C6_WIFI_FIRMWARE.md)). Tested on the PC only; whether the factory's 2.3.2 takes it is not known.
+  - The C6's firmware: since s328 the deck carries ESP-Hosted 2.12.11 for it and writes it at start over an older one ([how](boards/JC1060_C6_WIFI_FIRMWARE.md)). The update has run on the PC only, against a made-up C6; on the board s328 rightly left the owner's C6 alone, which has 2.12.11 already. Whether the factory's 2.3.2 takes it is not known.
   - The network's default password is a build setting; the owner's own is kept in NVS.
 
 ## Evidence layers
