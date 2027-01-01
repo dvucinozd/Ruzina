@@ -18,7 +18,9 @@
 //!
 //! The screen task sees the other task's activity once a frame ([`Saver::tick`]); until
 //! then the screensaver stays up, and a second press in that frame only wakes it too.
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+#[cfg(any(feature = "web-remote", all(feature = "slint-ui", not(test))))]
+use core::sync::atomic::AtomicU8;
+use core::sync::atomic::{AtomicBool, Ordering};
 use ruzina_controller_core::{ControlEvent, ControlValue};
 #[cfg(any(test, feature = "slint-ui"))]
 use ruzina_ui_model::idle::{IdleAction, IdleScreen, InputSource};
