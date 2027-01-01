@@ -671,6 +671,10 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   SETTINGS page has its first part (#295). A bad cable read as `POWER ON` and as `WATCHDOG`,
   so neither alone means a firmware fault
   ([status](DEVELOPMENT_STATUS.md#the-boards-images)).
+- **The deck updates its own Wi-Fi chip (2027-01-01, #306):** the image carries the C6's
+  ESP-Hosted 2.12.11 and writes it at start over an older one (`main/c6_update.h`). s328 has
+  it and is on the board, where the C6 needed nothing. Still to try: a C6 on the factory's
+  2.3.2 ([guide](boards/JC1060_C6_WIFI_FIRMWARE.md)).
 - **S2 MK3 and Inpulse 500 on the board (2027-01-01):** the owner played both with
   `0.1.0-beta.3`, the Inpulse for the first time here: "sve radi bezprijekorno". By ear only,
   with no log ([controllers](DEVELOPMENT_STATUS.md#open)).
