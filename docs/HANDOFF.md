@@ -671,6 +671,9 @@ the [status page](DEVELOPMENT_STATUS.md#the-boards-images), with the current sum
   SETTINGS page has its first part (#295). A bad cable read as `POWER ON` and as `WATCHDOG`,
   so neither alone means a firmware fault
   ([status](DEVELOPMENT_STATUS.md#the-boards-images)).
+- **S2 MK3 and Inpulse 500 on the board (2027-01-01):** the owner played both with
+  `0.1.0-beta.3`, the Inpulse for the first time here: "sve radi bezprijekorno". By ear only,
+  with no log ([controllers](DEVELOPMENT_STATUS.md#open)).
 - **Third beta (2026-12-31):** [0.1.0-beta.3](https://github.com/dvucinozd/Ruzina/releases/tag/v0.1.0-beta.3)
   is main `17bccb08` with s327's flags: the Midnight Club screen and Web Remote. This build
   itself was played on the board before it was published
