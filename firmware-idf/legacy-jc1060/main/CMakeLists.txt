@@ -8,6 +8,8 @@ set(probe_sources probe.c reset_note.c)
 if("$ENV{RUZINA_WIFI}" STREQUAL "1")
     list(APPEND probe_requires esp_hosted esp_wifi esp_netif esp_event lwip nvs_flash app_update)
     list(APPEND probe_sources wifi_remote.c ota_slot.c)
+    # The Wi-Fi chip's own firmware (c6/NOTICE.md), for its update at start (c6_update.h).
+    set(probe_files "${CMAKE_CURRENT_LIST_DIR}/../c6/esp32c6.bin.zz")
 endif()
 if(CONFIG_RUZINA_UAC_PROFILE)
     list(APPEND probe_sources uac_profile_sched.c uac_profile_irq.c)
@@ -21,7 +23,8 @@ if(CONFIG_RUZINA_SLINT_UI)
     list(APPEND probe_sources main_dac.c)
 endif()
 set(probe_includes ".")
-idf_component_register(SRCS ${probe_sources} INCLUDE_DIRS ${probe_includes} REQUIRES ${probe_requires})
+idf_component_register(SRCS ${probe_sources} INCLUDE_DIRS ${probe_includes} REQUIRES ${probe_requires}
+    EMBED_FILES ${probe_files})
 
 # reset_note.c keeps where a crash was, then runs IDF's own panic handler.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

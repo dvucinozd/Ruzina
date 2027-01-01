@@ -1857,8 +1857,8 @@ export component Overview inherits Window {
                 @image-url("wordmark/A.png"),
             ]: Image {
                 source: letter;
-                // A little dimmed, so the shine shows; steady under UPDATING FIRMWARE.
-                opacity: root.cover == 3 ? 1.0 : 0.75;
+                // A little dimmed, so the shine shows; steady under the UPDATING texts.
+                opacity: root.cover >= 3 ? 1.0 : 0.75;
             }
         }
         // The shine: the word brightened (`wordmark/shine.py`), seen through a band that
@@ -1898,16 +1898,16 @@ export component Overview inherits Window {
             font-size: 16px;
             horizontal-alignment: center;
         }
-        if root.cover == 3: Text {
+        if root.cover >= 3: Text {
             y: 420px;
             width: 1024px;
-            text: "UPDATING FIRMWARE";
+            text: root.cover == 4 ? "UPDATING WI-FI CHIP" : "UPDATING FIRMWARE";
             color: Tone.coral;
             font-size: 24px;
             font-weight: 700;
             horizontal-alignment: center;
         }
-        if root.cover == 3: Text {
+        if root.cover >= 3: Text {
             y: 470px;
             width: 1024px;
             text: "Keep the deck switched on. It restarts when the update is in.";

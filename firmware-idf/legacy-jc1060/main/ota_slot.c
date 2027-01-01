@@ -101,7 +101,8 @@ const char *ruzina_ota_running_slot(void)
     return running ? running->label : "?";
 }
 
-static bool pending(void)
+/* Whether this image is new and not yet kept. */
+bool ruzina_ota_pending(void)
 {
     esp_ota_img_states_t state;
     return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
@@ -112,7 +113,7 @@ static bool pending(void)
 void ruzina_ota_report(void)
 {
     const esp_app_desc_t *app = esp_app_get_description();
-    printf("ota running=%s version=%s pending=%d\n", ruzina_ota_running_slot(), app->version, pending());
+    printf("ota running=%s version=%s pending=%d\n", ruzina_ota_running_slot(), app->version, ruzina_ota_pending());
 }
 
 /* Keeps a pending image once the Web Remote's server listens (`healthy`), or rolls back

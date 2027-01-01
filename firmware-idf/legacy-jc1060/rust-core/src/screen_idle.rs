@@ -18,7 +18,7 @@
 //!
 //! The screen task sees the other task's activity once a frame ([`Saver::tick`]); until
 //! then the screensaver stays up, and a second press in that frame only wakes it too.
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use ruzina_controller_core::{ControlEvent, ControlValue};
 #[cfg(any(test, feature = "slint-ui"))]
 use ruzina_ui_model::idle::{IdleAction, IdleScreen, InputSource};
@@ -31,23 +31,39 @@ pub(crate) const BOOT_MS: u32 = 3_000;
 static ACTIVITY: AtomicBool = AtomicBool::new(false);
 /// The screensaver shows: the screen task's word, for the USB client task.
 static SHOWN: AtomicBool = AtomicBool::new(false);
-/// A firmware update is being written (`deck_ota`), from the web task.
+/// The update being written, if any (`deck_ota`): an [`Update`], or 0.
 #[cfg(any(feature = "web-remote", all(feature = "slint-ui", not(test))))]
-static UPDATING: AtomicBool = AtomicBool::new(false);
+static UPDATING: AtomicU8 = AtomicU8::new(0);
 
-/// From the web task: a firmware update starts writing its slot, or ends unfinished. While
-/// it is written the screen shows UPDATING FIRMWARE over everything and, once that is
-/// drawn, draws nothing more: writing flash stalls the screen's tasks, and frames drawn
-/// across the stalls flickered (s211).
-#[cfg(feature = "web-remote")]
-pub(crate) fn set_updating(on: bool) {
-    UPDATING.store(on, Ordering::Release);
+/// What an update writes.
+#[cfg(any(feature = "web-remote", all(feature = "slint-ui", not(test))))]
+#[cfg_attr(not(feature = "web-remote"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum Update {
+    /// The deck's own firmware, from the web task.
+    Firmware = 1,
+    /// The Wi-Fi chip's, from the Wi-Fi task at start.
+    WifiChip = 2,
 }
 
-/// A firmware update is being written.
+/// From the web task or the Wi-Fi task: an update starts, or ends unfinished. While
+/// it is written the screen shows UPDATING FIRMWARE or UPDATING WI-FI CHIP over everything
+/// and, once that is drawn, draws nothing more: writing flash stalls the screen's tasks, and frames drawn
+/// across the stalls flickered (s211).
+#[cfg(feature = "web-remote")]
+pub(crate) fn set_updating(update: Option<Update>) {
+    UPDATING.store(update.map_or(0, |update| update as u8), Ordering::Release);
+}
+
+/// The update being written.
 #[cfg(any(feature = "web-remote", all(feature = "slint-ui", not(test))))]
-pub(crate) fn updating() -> bool {
-    UPDATING.load(Ordering::Acquire)
+pub(crate) fn updating() -> Option<Update> {
+    match UPDATING.load(Ordering::Acquire) {
+        1 => Some(Update::Firmware),
+        2 => Some(Update::WifiChip),
+        _ => None,
+    }
 }
 
 /// What the screen shows over the deck.
@@ -60,6 +76,9 @@ pub(crate) enum Cover {
     /// A firmware update is being written (`updating`); only the screen shows it.
     #[cfg_attr(test, allow(dead_code))]
     Updating,
+    /// The Wi-Fi chip's firmware is being written; only the screen shows it.
+    #[cfg_attr(test, allow(dead_code))]
+    UpdatingWifi,
 }
 
 /// A controller event, on the USB client task: whether it goes on to the deck. While the

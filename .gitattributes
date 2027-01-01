@@ -36,3 +36,5 @@ firmware-idf/legacy-jc1060/rust-core/ui/wordmark/make.sh text eol=lf
 firmware-idf/legacy-jc1060/rust-core/ui/icons/make.sh text eol=lf
 # Captured USB descriptors are raw bytes.
 firmware-rust/crates/ruzina-uac/tests/fixtures/*.bin binary
+# The Wi-Fi chip's packed firmware.
+firmware-idf/legacy-jc1060/c6/*.zz binary

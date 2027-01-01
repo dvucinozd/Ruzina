@@ -1,0 +1,16 @@
+/* The Wi-Fi chip's firmware inside the deck's: Espressif's ESP-Hosted slave for the
+ * ESP32-C6, unchanged (c6/NOTICE.md). Written by tools/pack_c6.py with the packed file:
+ * do not edit. */
+#pragma once
+#include <stdint.h>
+
+#define C6_FIRMWARE_MAJOR 2
+#define C6_FIRMWARE_MINOR 12
+#define C6_FIRMWARE_PATCH 11
+#define C6_FIRMWARE_BYTES 1226800u
+static const uint8_t c6_firmware_sha256[32] = {
+    0x5b, 0x05, 0xe1, 0x53, 0x0e, 0x12, 0x28, 0x81,
+    0xff, 0xee, 0xea, 0x3c, 0xe2, 0xe9, 0x30, 0x96,
+    0x3c, 0xef, 0x6f, 0xcc, 0x79, 0xf9, 0x30, 0xcf,
+    0x09, 0x94, 0xbf, 0x9c, 0xb9, 0xd7, 0x09, 0xcb,
+};
